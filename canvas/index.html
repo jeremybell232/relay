@@ -27,6 +27,40 @@
       </div>
     </div>
 
+    <!-- Pages panel, left (Figma-style) -->
+    <aside id="sidebar" class="sidebar" aria-label="Pages">
+      <header class="side-head">
+        <span id="project" class="project">relay</span>
+        <button id="sidebar-close" class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar">
+          <!-- Lucide: panel-left -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg>
+        </button>
+      </header>
+      <section class="side-section">
+        <div class="side-label">
+          <button id="pages-toggle" class="label-btn" aria-expanded="true" aria-controls="pages">
+            Pages
+            <!-- Lucide: chevron-down -->
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          <button id="add-page" class="icon-btn" aria-label="Add page" title="Add page">
+            <!-- Lucide: plus -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+          </button>
+        </div>
+        <ul id="pages" class="rows"></ul>
+      </section>
+      <hr class="side-rule" />
+      <section class="side-section frames-section">
+        <div class="side-label"><span>Frames</span></div>
+        <ul id="frames" class="rows"></ul>
+        <p id="frames-empty" class="side-empty">Snapshots you take land on the page you're viewing.</p>
+      </section>
+    </aside>
+    <button id="sidebar-open" class="sidebar-open icon-btn" aria-label="Show sidebar" title="Show sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg>
+    </button>
+
     <!-- Tools, bottom centre -->
     <nav class="toolbar" role="toolbar" aria-label="Tools">
       <button data-tool="select" aria-label="Move" data-tip="Move" data-key="V">
@@ -63,9 +97,11 @@
     </div>
 
     <div id="empty" hidden>
-      <p class="h">No snapshots yet</p>
-      <p>Add this to the page you're working on, then press <kbd>⌥⇧S</kbd> or click <b>Snap</b>:</p>
-      <code id="snippet"></code>
+      <p class="h first">No snapshots yet</p>
+      <p class="h on-page">Nothing on this page yet</p>
+      <p class="on-page">New snapshots (<kbd>⌥⇧S</kbd> or <b>Snap</b>) land on the page you're viewing.</p>
+      <p class="first">Add this to the page you're working on, then press <kbd>⌥⇧S</kbd> or click <b>Snap</b>:</p>
+      <code id="snippet" class="first"></code>
     </div>
 
     <div id="view-only" class="view-only" hidden>

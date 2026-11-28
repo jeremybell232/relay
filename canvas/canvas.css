@@ -205,3 +205,70 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
   border: 1px solid var(--border); color: var(--foreground); font: 12px ui-monospace, monospace;
   user-select: all; pointer-events: auto; overflow-wrap: anywhere;
 }
+
+/* ---- pages sidebar: Figma's left panel. The canvas starts to its right. */
+:root { --sidebar-w: 240px; --side-hover: #0000000a; --side-active: #0000000f; }
+:root[data-theme="dark"] { --side-hover: #ffffff0d; --side-active: #ffffff14; }
+body.sidebar-closed { --sidebar-w: 0px; }
+#viewport { left: var(--sidebar-w); }
+.toolbar, #empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
+.view-only { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
+
+.sidebar {
+  position: fixed; left: 0; top: 0; bottom: 0; z-index: 5; width: var(--sidebar-w); display: flex; flex-direction: column;
+  background: var(--card); border-right: 1px solid var(--border); color: var(--foreground); font-size: 13px;
+  user-select: none;
+}
+body.sidebar-closed .sidebar { display: none; }
+.side-head { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); }
+.project { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.icon-btn {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: var(--muted-foreground); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
+}
+.icon-btn:hover { background: var(--side-hover); color: var(--foreground); }
+.icon-btn svg { width: 16px; height: 16px; }
+
+.side-section { padding: 8px; }
+.side-label { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-weight: 600; }
+.label-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: -4px; padding: 0 4px; border: 0; border-radius: 5px;
+  background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.label-btn:hover { background: var(--side-hover); }
+.label-btn .chev { width: 14px; height: 14px; color: var(--muted-foreground); transition: transform var(--dur-fast); }
+.sidebar.pages-collapsed .label-btn .chev { transform: rotate(-90deg); }
+.sidebar.pages-collapsed #pages { display: none; }
+
+.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.row {
+  height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 5px;
+  color: var(--muted-foreground); cursor: default; transition: background var(--dur-fast);
+}
+.row:hover { background: var(--side-hover); }
+.row svg { width: 16px; height: 16px; flex: none; }
+.row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row[aria-current="page"] { color: var(--foreground); font-weight: 500; }
+.row .check { color: var(--foreground); }
+.row.frame[aria-selected="true"] { background: color-mix(in oklab, var(--select) 14%, transparent); color: var(--foreground); }
+.row input {
+  flex: 1; min-width: 0; height: 24px; margin: 0 -4px; padding: 0 4px; border: 1px solid var(--select); border-radius: 4px;
+  background: var(--card); color: var(--foreground); font: inherit; outline: none;
+}
+.side-rule { margin: 0 16px; border: 0; border-top: 1px solid var(--border); }
+.frames-section { flex: 1; min-height: 0; overflow-y: auto; }
+.side-empty { margin: 4px 8px; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.side-empty[hidden] { display: none; }
+
+.sidebar-open {
+  position: fixed; left: 12px; top: 12px; z-index: 5; width: 32px; height: 32px; display: none;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--chrome-shadow);
+}
+body.sidebar-closed .sidebar-open { display: grid; }
+
+/* Empty states: first run explains the toolbar; an empty extra page says where snaps go. */
+#empty .on-page, #empty.page-empty .first { display: none; }
+#empty.page-empty .on-page { display: block; }
+#empty.page-empty code { display: none; }
+body.is-view-only #add-page { display: none; }

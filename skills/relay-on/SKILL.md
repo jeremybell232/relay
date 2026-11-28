@@ -58,7 +58,8 @@ That's the relay-off skill (`/relay:relay-off`, or `/relay-off`): `node "<base d
   clearing a folder or deleting every snapshot. Deleting is permanent.
 - Snapshots are frozen HTML of the full page, with styles and same-origin assets inlined and scripts
   removed. Hover states and stylesheets that can't be read cross-origin aren't captured.
-- The data files are `<project>.relay/canvas.json` (layout and annotations) and
+- The data files are `<project>.relay/canvas.json` (`pages`, each with its own `name`, `layout` and
+  `annotations`) and
   `<project>.relay/snaps/<id>.{html,json}`. Read them if the user asks what's on the canvas. An
   annotation point attached to an element looks like `{snap, path, dx, dy, label}`:
   - `label` is a readable tag such as `button#clear`.

@@ -142,6 +142,17 @@ card to scroll them.
 New snapshots appear immediately. Snapshots of the same URL go in the same row; a new URL starts a
 new row.
 
+### Pages
+
+The panel on the left works like Figma's. It shows the project, its **Pages**, and the frames on the
+page you're viewing.
+- The canvas starts with **Page 1**. **+** adds a page and puts its name straight into edit mode.
+  Double-click a page to rename it.
+- Each page has its own snapshots, annotations and view. New snapshots land on the page you're viewing.
+- Click a frame in the list to select it and zoom to it.
+- The panel button hides the sidebar; the button in the top-left corner brings it back.
+- Canvases from before pages open with everything on Page 1. Pages can't be deleted yet.
+
 ## Files
 
 Relay saves into a folder named after the project it runs in, in that project's root, so
@@ -161,7 +172,7 @@ over automatically.
 ```
 <project>.relay/canvas.html       open this: live canvas if relay is running, otherwise view only
 <project>.relay/.gitignore        "*": the folder ignores itself, and no tracked file is touched
-<project>.relay/canvas.json       theme, camera, card positions, annotations (with their element anchors)
+<project>.relay/canvas.json       theme and pages; each page has its camera, card positions and annotations
 <project>.relay/snaps/<id>.html   frozen page
 <project>.relay/snaps/<id>.json   url, title, label, viewport, scroll position, time
 <project>.relay/trash/           deleted snapshots, kept a week so undo can bring them back

@@ -31,7 +31,10 @@ const draftEl = $("#draft");
 const hoverEl = $("#hover");
 
 const snaps = new Map(); // id -> meta from the server
-let doc = { version: 1, camera: null, layout: {}, annotations: [] };
+// The canvas is split into pages, like Figma's. Each page has its own snapshots
+// (layout), annotations and camera. `doc.layout` and `doc.annotations` always mean
+// the page you're viewing, so the rest of this file doesn't need to know about pages.
+let doc = withPages({ version: 2, theme: null, activePage: "p1", pages: [newPage("p1", "Page 1")] });
 let camera = { x: 80, y: 120, z: 0.5 };
 let tool = "select";
 let selection = null; // { kind: "snap" | "ann", id }
@@ -40,6 +43,20 @@ let editingNote = null;
 let loaded = false;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+function newPage(id, name) {
+  return { id, name, camera: null, layout: {}, annotations: [] };
+}
+function withPages(d) {
+  const page = () => d.pages.find((p) => p.id === d.activePage) || d.pages[0];
+  // Not enumerable, so they never end up in canvas.json.
+  Object.defineProperties(d, {
+    page: { get: page, configurable: true },
+    layout: { get: () => page().layout, set: (v) => (page().layout = v), configurable: true },
+    annotations: { get: () => page().annotations, set: (v) => (page().annotations = v), configurable: true },
+  });
+  return d;
+}
+const pageOfSnap = (id) => doc.pages.find((p) => p.layout[id]);
 const ann = (id) => doc.annotations.find((a) => a.id === id);
 // Cards show the whole page. Its height starts as what the capture measured and is
 // corrected once the frozen page has loaded and can be measured directly.
@@ -68,7 +85,7 @@ function save() {
   dirty = true;
   saveTimer = setTimeout(() => {
     dirty = false;
-    doc.camera = camera;
+    doc.page.camera = camera;
     fetch("/api/canvas", {
       method: "PUT",
       headers: { "Content-Type": "application/json", "X-Relay-Tab": TAB_ID },
@@ -81,7 +98,8 @@ const past = [];
 const future = [];
 // History states include which snapshots exist, so deleting a frame is undoable
 // (the server keeps deleted snapshots in a trash folder for a week).
-const snapshotState = () => JSON.stringify({ layout: doc.layout, annotations: doc.annotations, snaps: [...snaps.keys()] });
+const snapshotState = () =>
+  JSON.stringify({ page: doc.page.id, layout: doc.layout, annotations: doc.annotations, snaps: [...snaps.keys()] });
 
 // Call before a change, with the state from before it.
 function pushHistory(before = snapshotState()) {
@@ -91,6 +109,8 @@ function pushHistory(before = snapshotState()) {
 }
 async function restore(state) {
   const s = JSON.parse(state);
+  // Undo takes you back to the page the change was made on.
+  if (s.page && s.page !== doc.page.id && doc.pages.some((p) => p.id === s.page)) showPage(s.page);
   // Bring back snapshots this state had and delete ones it didn't (undo/redo of deletes).
   const want = new Set(s.snaps || [...snaps.keys()]);
   for (const id of want) {
@@ -122,8 +142,9 @@ function redo() {
 
 // ------------------------------------------------------------------ layout
 
+// A snapshot that isn't on any page yet goes on the one you're viewing.
 function place(meta) {
-  if (doc.layout[meta.id]) return;
+  if (pageOfSnap(meta.id)) return;
   const path = pathOf(meta);
   const placed = [...snaps.values()].filter((m) => m.id !== meta.id && doc.layout[m.id]);
   const row = placed.filter((m) => pathOf(m) === path);
@@ -171,7 +192,7 @@ function bounds() {
 
 function fit(box = bounds()) {
   if (!box) return;
-  camera = zoomToBox(box, { width: innerWidth, height: innerHeight }, 80);
+  camera = zoomToBox(box, { width: viewport.clientWidth, height: viewport.clientHeight }, 80);
   applyCamera();
 }
 
@@ -275,7 +296,11 @@ function renderCards() {
     el.classList.toggle("live", liveCard === meta.id);
   }
   for (const el of [...cardsEl.children]) if (!seen.has(el.dataset.id)) el.remove();
-  $("#empty").hidden = snaps.size > 0;
+  // Nothing at all yet: how to add the toolbar. An empty page: where snapshots will go.
+  const empty = $("#empty");
+  empty.hidden = seen.size > 0;
+  empty.classList.toggle("page-empty", snaps.size > 0);
+  renderSidebar();
 }
 
 const svg = (tag, attrs) => {
@@ -1137,13 +1162,167 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   el.addEventListener("pointerleave", () => (tip.hidden = true));
 }
 
-// Project name in the tab title.
+// ------------------------------------------------------------------ sidebar
+//
+// Figma's left panel: the project, its pages (the open one ticked), and the
+// frames on the open page.
+
+const sidebar = $("#sidebar");
+const pagesEl = $("#pages");
+const framesEl = $("#frames");
+const SIDEBAR_W = 240;
+let renamingPage = null;
+
+// Project name in the panel header and the tab title.
 (async () => {
   const root = STATIC ? STATIC.root : (await fetch("/api/info").then((r) => r.json()).catch(() => null))?.root;
   if (!root) return;
   const name = root.split(/[\\/]/).filter(Boolean).pop();
   document.title = `${name} · relay`;
+  $("#project").textContent = name;
+  $("#project").title = root;
 })();
+
+function showPage(id, { keep = false } = {}) {
+  if (!keep) doc.page.camera = camera;
+  doc.activePage = id;
+  selection = null;
+  liveCard = null;
+  hover = null;
+  hoveredNote = null;
+  if (editingNote) document.activeElement?.blur();
+  render();
+  if (doc.page.camera) {
+    camera = doc.page.camera;
+    applyCamera();
+  } else if (bounds()) fit();
+  else {
+    camera = { x: 80, y: 120, z: 0.5 };
+    applyCamera();
+  }
+  save();
+}
+
+function addPage() {
+  const taken = new Set(doc.pages.map((p) => p.name));
+  let n = doc.pages.length + 1;
+  while (taken.has(`Page ${n}`)) n++;
+  let id;
+  do id = `p${uid()}`;
+  while (doc.pages.some((p) => p.id === id));
+  doc.pages.push(newPage(id, `Page ${n}`));
+  showPage(id);
+  renamePage(id); // straight into naming it, like Figma
+}
+
+function renamePage(id) {
+  if (VIEW_ONLY) return;
+  renamingPage = id;
+  renderSidebar();
+  const input = pagesEl.querySelector("input");
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const page = doc.pages.find((p) => p.id === id);
+    const name = input.value.trim();
+    renamingPage = null;
+    if (commit && page && name && name !== page.name) {
+      page.name = name;
+      save();
+    }
+    renderSidebar();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+    e.stopPropagation();
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+const icon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICON_FILE = icon('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />');
+const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5" />');
+const ICON_FRAME = icon('<line x1="22" x2="2" y1="6" y2="6" /><line x1="22" x2="2" y1="18" y2="18" /><line x1="6" x2="6" y1="2" y2="22" /><line x1="18" x2="18" y1="2" y2="22" />');
+
+function renderSidebar() {
+  if (renamingPage && pagesEl.querySelector("input")) return; // don't wipe the name being typed
+  pagesEl.replaceChildren(
+    ...doc.pages.map((p) => {
+      const row = document.createElement("li");
+      row.className = "row page";
+      row.dataset.page = p.id;
+      const active = p.id === doc.page.id;
+      row.setAttribute("aria-current", active ? "page" : "false");
+      row.innerHTML = `${ICON_FILE}<span class="name"></span>${active ? ICON_CHECK.replace("<svg", '<svg class="check"') : ""}`;
+      if (p.id === renamingPage) {
+        const input = Object.assign(document.createElement("input"), { value: p.name, spellcheck: false, "aria-label": "Page name" });
+        row.querySelector(".name").replaceWith(input);
+      } else row.querySelector(".name").textContent = p.name;
+      return row;
+    }),
+  );
+  const frames = [...snaps.values()]
+    .filter((m) => doc.layout[m.id])
+    .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
+  framesEl.replaceChildren(
+    ...frames.map((m) => {
+      const row = document.createElement("li");
+      row.className = "row frame";
+      row.dataset.snap = m.id;
+      row.setAttribute("aria-selected", String(selection?.kind === "snap" && selection.id === m.id));
+      row.innerHTML = `${ICON_FRAME}<span class="name"></span>`;
+      row.querySelector(".name").textContent = m.label || m.title || "Untitled";
+      row.title = pathOf(m);
+      return row;
+    }),
+  );
+  $("#frames-empty").hidden = frames.length > 0;
+}
+
+pagesEl.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-page]");
+  if (row && !e.target.closest("input") && row.dataset.page !== doc.page.id) showPage(row.dataset.page);
+});
+pagesEl.addEventListener("dblclick", (e) => {
+  const row = e.target.closest("[data-page]");
+  if (row && !e.target.closest("input")) renamePage(row.dataset.page);
+});
+framesEl.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-snap]");
+  if (!row) return;
+  select({ kind: "snap", id: row.dataset.snap });
+  fit(selectionBox());
+});
+$("#add-page").addEventListener("click", addPage);
+$("#pages-toggle").addEventListener("click", () => {
+  const open = sidebar.classList.toggle("pages-collapsed");
+  $("#pages-toggle").setAttribute("aria-expanded", String(!open));
+});
+
+// Hide or show the panel. The canvas slides with it, so what you're looking at stays put.
+function setSidebar(open, { remember = true } = {}) {
+  const was = !document.body.classList.contains("sidebar-closed");
+  document.body.classList.toggle("sidebar-closed", !open);
+  if (remember) {
+    try {
+      localStorage.setItem("relay-sidebar", open ? "open" : "closed");
+    } catch {}
+  }
+  if (was !== open && loaded) {
+    camera = { ...camera, x: camera.x + (open ? -SIDEBAR_W : SIDEBAR_W) };
+    applyCamera();
+  }
+}
+$("#sidebar-close").addEventListener("click", () => setSidebar(false));
+$("#sidebar-open").addEventListener("click", () => setSidebar(true));
+try {
+  if (localStorage.getItem("relay-sidebar") === "closed") setSidebar(false, { remember: false });
+} catch {}
 
 // ------------------------------------------------------------------ background
 
@@ -1190,26 +1369,43 @@ function addSnap(meta, focus = false) {
 
 function removeSnap(id) {
   snaps.delete(id);
-  delete doc.layout[id];
-  doc.annotations = doc.annotations.filter((a) => !snapsOf(a).includes(id));
+  for (const p of doc.pages) {
+    delete p.layout[id];
+    p.annotations = p.annotations.filter((a) => !snapsOf(a).includes(id));
+  }
   if (selection?.id === id) selection = null;
   if (liveCard === id) liveCard = null;
   render();
   save();
 }
 
-function normalise(saved) {
-  const d = { version: 1, camera: null, layout: {}, annotations: [], ...saved };
+function normaliseAnnotations(list) {
   // Forgiving load: drop anything malformed instead of refusing the whole file.
-  d.annotations = (d.annotations || [])
+  return (list || [])
     .filter((a) => a && a.id && ["note", "arrow", "box"].includes(a.type))
     .map(migrate)
     .map(({ side, ...a }) => a) // card sides are always chosen by the layout now
     .filter((a) => a.type !== "note" || a.text.trim()); // an empty note is an abandoned edit
-  for (const at of Object.values(d.layout)) delete at.hideViewport; // retired setting
-  if (!d.theme && /^#[0-9a-f]{6}$/i.test(d.background || "")) d.theme = themeFromColour(d.background);
-  delete d.background; // replaced by the light/dark theme
-  return d;
+}
+
+function normalise(saved) {
+  saved = saved || {};
+  // Canvases from before pages had one layout; it becomes Page 1.
+  const pages = Array.isArray(saved.pages) && saved.pages.length
+    ? saved.pages
+    : [{ id: "p1", name: "Page 1", camera: saved.camera || null, layout: saved.layout || {}, annotations: saved.annotations || [] }];
+  const d = {
+    version: 2,
+    theme: saved.theme || null,
+    activePage: saved.activePage,
+    pages: pages
+      .filter((p) => p && p.id)
+      .map((p) => ({ ...newPage(p.id, p.name || "Untitled"), camera: p.camera || null, layout: p.layout || {}, annotations: normaliseAnnotations(p.annotations) })),
+  };
+  for (const p of d.pages) for (const at of Object.values(p.layout)) delete at.hideViewport; // retired setting
+  if (!d.pages.some((p) => p.id === d.activePage)) d.activePage = d.pages[0].id;
+  if (!d.theme && /^#[0-9a-f]{6}$/i.test(saved.background || "")) d.theme = themeFromColour(saved.background); // replaced by light/dark
+  return withPages(d);
 }
 
 // Another canvas tab saved: take its layout, annotations and background (this tab
@@ -1218,9 +1414,15 @@ async function syncFromServer() {
   if (dirty || gesture || editingNote) return;
   const next = normalise(await fetch("/api/canvas").then((r) => r.json()));
   if (dirty || gesture || editingNote) return;
-  doc.layout = next.layout;
-  doc.annotations = next.annotations;
+  // Pages, their names and contents come from the other tab; where you are and how
+  // you're looking at each page stay this tab's own.
+  const cameras = new Map(doc.pages.map((p) => [p.id, p.camera]));
+  for (const p of next.pages) if (cameras.has(p.id)) p.camera = cameras.get(p.id);
+  const here = doc.page.id;
+  doc.pages = next.pages;
   doc.theme = next.theme;
+  if (doc.pages.some((p) => p.id === here)) doc.activePage = here;
+  else showPage(doc.pages[0].id, { keep: true });
   if (selection?.kind === "ann" && !ann(selection.id)) selection = null;
   for (const meta of snaps.values()) place(meta);
   applyTheme();
@@ -1238,8 +1440,8 @@ async function load() {
     place(meta);
   }
   applyTheme();
-  if (doc.camera) {
-    camera = doc.camera;
+  if (doc.page.camera) {
+    camera = doc.page.camera;
     applyCamera();
   } else fit();
   render();
