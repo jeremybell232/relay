@@ -239,7 +239,6 @@ body.is-view-only .toolbar .tidy { display: none; }
   text-align: center; color: var(--muted-foreground); pointer-events: none;
 }
 #empty .h { color: var(--foreground); font-size: 16px; font-weight: 600; margin-bottom: 8px; }
-#empty.page-empty .h { margin: 0; }
 #empty code {
   display: block; margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: var(--card);
   border: 1px solid var(--border); color: var(--foreground); font: 12px ui-monospace, monospace;
@@ -372,9 +371,6 @@ body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
 }
 
 /* Empty states: first run explains the toolbar; an empty extra page says where snaps go. */
-#empty .on-page, #empty.page-empty .first { display: none; }
-#empty.page-empty .on-page { display: block; }
-#empty.page-empty code { display: none; }
 body.is-view-only #add-page { display: none; }
 
 /* The gliding hover highlight: sits behind the rows and follows the pointer between them. */

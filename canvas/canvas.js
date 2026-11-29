@@ -523,10 +523,9 @@ function renderCards() {
     if (reducedMotion()) el.remove();
     else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(() => el.remove());
   }
-  // Nothing at all yet: how to add the toolbar. An empty page: where snapshots will go.
+  // Nothing at all yet: how to add the toolbar.
   const empty = $("#empty");
-  empty.hidden = seen.size > 0;
-  empty.classList.toggle("page-empty", snaps.size > 0);
+  empty.hidden = seen.size > 0 || snaps.size > 0; // only before the first snapshot; an empty page is just blank
   renderSidebar();
 }
 
