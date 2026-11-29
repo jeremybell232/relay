@@ -313,6 +313,9 @@
       input:hover { background: #3e3e3e; }
       input:focus { background: #383838; box-shadow: inset 0 0 0 1px var(--blue); }
       input::placeholder { color: var(--muted); }
+      /* The reset above uses line-height 1, which draws an empty field's caret shorter
+         than a filled one's. Text fields get a normal line box. */
+      input, .sizer { line-height: 16px; }
       .snap { background: var(--blue); }
       .snap:hover { background: #0b88e2; }
       /* Screen sizes: a recessed segmented group, like Figma's. */
