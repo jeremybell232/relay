@@ -1436,9 +1436,12 @@ function renderSidebar() {
   const selected = selection?.kind === "snap" ? selection.id : null;
   const key = JSON.stringify([
     doc.page.id, renamingPage, renamingFrame, doc.pages.map((p) => [p.id, p.name]),
-    frames.map((m) => [m.id, m.label || m.title]), selected,
+    frames.map((m) => [m.id, m.label || m.title]),
   ]);
-  if (key === sidebarKey) return;
+  // Selecting a frame only moves the highlight; rebuilding the rows would swap the
+  // element between the two clicks of a double-click (and cut transitions short).
+  const markSelected = () => framesEl.querySelectorAll("[data-snap]").forEach((r) => r.setAttribute("aria-selected", String(r.dataset.snap === selected)));
+  if (key === sidebarKey) return markSelected();
   sidebarKey = key;
   const first = seenRows === null; // nothing animates on first paint
   seenRows ||= new Map();
@@ -1516,9 +1519,14 @@ pagesEl.addEventListener("dblclick", (e) => {
 });
 framesEl.addEventListener("click", (e) => {
   const row = e.target.closest("[data-snap]");
-  if (!row) return;
+  if (!row || e.target.closest("input")) return;
   select({ kind: "snap", id: row.dataset.snap });
   fit(selectionBox());
+});
+// Double-click a frame to rename it, like a page.
+framesEl.addEventListener("dblclick", (e) => {
+  const row = e.target.closest("[data-snap]");
+  if (row && !e.target.closest("input")) renameFrame(row.dataset.snap);
 });
 $("#add-page").addEventListener("click", addPage);
 // Right-click a page or a frame for Rename and Delete.
