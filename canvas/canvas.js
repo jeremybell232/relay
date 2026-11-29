@@ -480,6 +480,7 @@ function renderCards() {
     if (!el) cardsEl.appendChild((el = cardFor(meta)));
     el.style.transform = `translate(${at.x}px, ${at.y}px)`;
     el.classList.toggle("selected", selectedSnaps.has(meta.id));
+    tidyButton.disabled = selectedSnaps.size < 2;
     el.classList.toggle("live", liveCard === meta.id);
   }
   scheduleDetail();
@@ -1400,6 +1401,70 @@ function scrollInside(card, e, dx, dy) {
 // Stop the browser zooming the whole page on pinch outside the viewport.
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 
+// ------------------------------------------------------------------ tidy up
+//
+// Like Figma's Tidy up: the selected snapshots are read into rows by where they are
+// now, then laid out left to right, tops aligned, with the same even spacing relay
+// uses when it places snapshots (room for annotation columns between them), starting
+// from the selection's top-left corner. They glide there, annotations riding along,
+// and one undo puts them back.
+
+const tidyButton = document.querySelector(".toolbar .tidy");
+function tidyUp() {
+  const items = [...selectedSnaps]
+    .map((id) => ({ id, at: doc.layout[id], meta: snaps.get(id) }))
+    .filter((it) => it.at && it.meta)
+    .map((it) => ({ ...it, ...sizeOf(it.meta), x: it.at.x, y: it.at.y }));
+  if (items.length < 2) return;
+  // Rows: down the page, a snapshot starts a new row once its top is below the middle
+  // of the row's first snapshot.
+  items.sort((a, b) => a.y - b.y || a.x - b.x);
+  const rows = [];
+  for (const it of items) {
+    const row = rows.at(-1);
+    if (row && it.y < row[0].y + row[0].h / 2) row.push(it);
+    else rows.push([it]);
+  }
+  const left = Math.min(...items.map((it) => it.x));
+  let top = Math.min(...items.map((it) => it.y));
+  const target = new Map();
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x);
+    let x = left;
+    for (const it of row) {
+      target.set(it.id, { x: Math.round(x), y: Math.round(top) });
+      x += it.w + GAP_X;
+    }
+    top += Math.max(...row.map((it) => it.h)) + GAP_Y;
+  }
+  const moving = items.filter((it) => target.get(it.id).x !== it.x || target.get(it.id).y !== it.y);
+  if (!moving.length) return;
+  pushHistory();
+  // Glide (cards and their annotations together), then settle exactly on the grid.
+  const from = new Map(moving.map((it) => [it.id, { x: it.x, y: it.y }]));
+  const t0 = performance.now();
+  const D = reducedMotion() ? 0 : 320;
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  const step = () => {
+    const t = D ? Math.min(1, (performance.now() - t0) / D) : 1;
+    const k = ease(t);
+    for (const it of moving) {
+      const a = from.get(it.id);
+      const b = target.get(it.id);
+      const at = doc.layout[it.id];
+      if (!at) continue;
+      at.x = t === 1 ? b.x : a.x + (b.x - a.x) * k;
+      at.y = t === 1 ? b.y : a.y + (b.y - a.y) * k;
+    }
+    renderCards();
+    renderInk();
+    if (t < 1) requestAnimationFrame(step);
+    else save();
+  };
+  requestAnimationFrame(step);
+}
+tidyButton.addEventListener("click", tidyUp);
+
 // ------------------------------------------------------------------ keyboard
 
 addEventListener("keydown", (e) => {
@@ -1423,6 +1488,10 @@ addEventListener("keydown", (e) => {
     return e.shiftKey ? redo() : undo();
   }
   if (mod && e.key.toLowerCase() === "y") return redo();
+  if (e.ctrlKey && e.altKey && e.code === "KeyT") {
+    e.preventDefault();
+    return tidyUp(); // ⌃⌥T, as in Figma
+  }
   if (mod) return;
   if (e.key === " ") {
     spaceDown = true;
