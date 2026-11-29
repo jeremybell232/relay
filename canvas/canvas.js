@@ -192,7 +192,10 @@ function bounds() {
 
 function fit(box = bounds()) {
   if (!box) return;
-  camera = zoomToBox(box, { width: viewport.clientWidth, height: viewport.clientHeight }, 80);
+  // The sidebar floats over the canvas, so fit into the space to its right.
+  const side = document.body.classList.contains("sidebar-closed") ? 0 : SIDEBAR_W;
+  camera = zoomToBox(box, { width: viewport.clientWidth - side, height: viewport.clientHeight }, 80);
+  camera.x += side;
   applyCamera();
 }
 
@@ -1186,6 +1189,9 @@ let renamingPage = null;
 function showPage(id, { keep = false } = {}) {
   if (!keep) doc.page.camera = camera;
   doc.activePage = id;
+  world.classList.remove("page-in");
+  void world.offsetWidth; // restart the fade
+  world.classList.add("page-in");
   selection = null;
   liveCard = null;
   hover = null;
@@ -1249,16 +1255,42 @@ const ICON_FILE = icon('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0
 const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5" />');
 const ICON_FRAME = icon('<line x1="22" x2="2" y1="6" y2="6" /><line x1="22" x2="2" y1="18" y2="18" /><line x1="6" x2="6" y1="2" y2="22" /><line x1="18" x2="18" y1="2" y2="22" />');
 
+// Rebuilt only when something it shows changes (not on every drag frame), so hover
+// and press transitions aren't cut short. New rows and a newly ticked page animate in.
+let sidebarKey = "";
+let seenRows = null; // row ids already shown, so only new ones animate
+let lastActive = null;
 function renderSidebar() {
   if (renamingPage && pagesEl.querySelector("input")) return; // don't wipe the name being typed
+  const frames = [...snaps.values()]
+    .filter((m) => doc.layout[m.id])
+    .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
+  const selected = selection?.kind === "snap" ? selection.id : null;
+  const key = JSON.stringify([
+    doc.page.id, renamingPage, doc.pages.map((p) => [p.id, p.name]),
+    frames.map((m) => [m.id, m.label || m.title]), selected,
+  ]);
+  if (key === sidebarKey) return;
+  sidebarKey = key;
+  const first = seenRows === null; // nothing animates on first paint
+  seenRows ||= new Set();
+  const fresh = (id) => {
+    const isNew = !first && !seenRows.has(id);
+    seenRows.add(id);
+    return isNew;
+  };
+  const ticked = lastActive !== null && lastActive !== doc.page.id;
+  lastActive = doc.page.id;
+
   pagesEl.replaceChildren(
     ...doc.pages.map((p) => {
       const row = document.createElement("li");
       row.className = "row page";
+      if (fresh(`page:${p.id}`)) row.classList.add("enter");
       row.dataset.page = p.id;
       const active = p.id === doc.page.id;
       row.setAttribute("aria-current", active ? "page" : "false");
-      row.innerHTML = `${ICON_FILE}<span class="name"></span>${active ? ICON_CHECK.replace("<svg", '<svg class="check"') : ""}`;
+      row.innerHTML = `${ICON_FILE}<span class="name"></span>${active ? ICON_CHECK.replace("<svg", `<svg class="check${ticked ? " pop" : ""}"`) : ""}`;
       if (p.id === renamingPage) {
         const input = Object.assign(document.createElement("input"), { value: p.name, spellcheck: false, "aria-label": "Page name" });
         row.querySelector(".name").replaceWith(input);
@@ -1266,15 +1298,19 @@ function renderSidebar() {
       return row;
     }),
   );
-  const frames = [...snaps.values()]
-    .filter((m) => doc.layout[m.id])
-    .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
+  // A different page's frames come in as a gentle cascade; one new snapshot just slides in.
+  const pageChanged = framesEl.dataset.page !== doc.page.id;
+  framesEl.dataset.page = doc.page.id;
   framesEl.replaceChildren(
-    ...frames.map((m) => {
+    ...frames.map((m, i) => {
       const row = document.createElement("li");
       row.className = "row frame";
+      if (fresh(`snap:${m.id}`) || (pageChanged && !first)) {
+        row.classList.add("enter");
+        row.style.animationDelay = `${Math.min(i, 8) * 18}ms`;
+      }
       row.dataset.snap = m.id;
-      row.setAttribute("aria-selected", String(selection?.kind === "snap" && selection.id === m.id));
+      row.setAttribute("aria-selected", String(selected === m.id));
       row.innerHTML = `${ICON_FRAME}<span class="name"></span>`;
       row.querySelector(".name").textContent = m.label || m.title || "Untitled";
       row.title = pathOf(m);
@@ -1305,17 +1341,13 @@ $("#pages-toggle").addEventListener("click", () => {
 });
 
 // Hide or show the panel. The canvas slides with it, so what you're looking at stays put.
+// The panel floats over the canvas and slides; the canvas itself never moves.
 function setSidebar(open, { remember = true } = {}) {
-  const was = !document.body.classList.contains("sidebar-closed");
   document.body.classList.toggle("sidebar-closed", !open);
   if (remember) {
     try {
       localStorage.setItem("relay-sidebar", open ? "open" : "closed");
     } catch {}
-  }
-  if (was !== open && loaded) {
-    camera = { ...camera, x: camera.x + (open ? -SIDEBAR_W : SIDEBAR_W) };
-    applyCamera();
   }
 }
 $("#sidebar-close").addEventListener("click", () => setSidebar(false));

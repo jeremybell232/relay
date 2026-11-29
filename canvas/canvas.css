@@ -216,7 +216,9 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
   --side-hover: #ffffff0d; --side-active: #ffffff14;
 }
 body.sidebar-closed { --sidebar-w: 0px; }
-#viewport { left: var(--sidebar-w); }
+/* Registered so the toolbar can glide when --sidebar-w changes. */
+@property --sidebar-w { syntax: "<length>"; inherits: true; initial-value: 240px; }
+body { transition: --sidebar-w var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1); }
 .toolbar, #empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 .view-only { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 
@@ -225,7 +227,9 @@ body.sidebar-closed { --sidebar-w: 0px; }
   background: var(--side-bg); border-right: 1px solid var(--side-rule); color: var(--side-fg);
   font: 400 13px/1.3 var(--font-sans); letter-spacing: -0.003em; user-select: none;
 }
-body.sidebar-closed .sidebar { display: none; }
+.sidebar { transition: transform var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity var(--dur-slow, 250ms) ease, visibility 0s; }
+body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.4, 0, 1, 1), opacity 160ms ease, visibility 0s 200ms; }
 .side-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--side-rule); }
 .side-head .logo { width: 16px; height: 16px; flex: none; }
 .side-head .logo rect:first-child { fill: var(--side-muted); opacity: 0.55; }
@@ -237,6 +241,12 @@ body.sidebar-closed .sidebar { display: none; }
   background: none; color: var(--side-fg); cursor: pointer; transition: background var(--dur-fast);
 }
 .icon-btn:hover { background: var(--side-hover); }
+.icon-btn:active { transform: scale(0.92); }
+.icon-btn { transition: background var(--dur-fast), transform 120ms ease; }
+.icon-btn svg { transition: transform var(--dur-slow, 250ms) cubic-bezier(0.3, 1.4, 0.6, 1); }
+#add-page:hover svg { transform: rotate(90deg); }
+.label-btn:active .chev { transform: scale(0.85); }
+.sidebar.pages-collapsed .label-btn:active .chev { transform: rotate(-90deg) scale(0.85); }
 .icon-btn svg { width: 16px; height: 16px; stroke-width: 1.5; }
 
 .side-section { padding: 8px 8px 10px; }
@@ -248,7 +258,10 @@ body.sidebar-closed .sidebar { display: none; }
 .label-btn:hover { background: var(--side-hover); }
 .label-btn .chev { width: 14px; height: 14px; stroke-width: 1.75; color: var(--side-muted); transition: transform var(--dur-slow, 250ms) ease; }
 .sidebar.pages-collapsed .label-btn .chev { transform: rotate(-90deg); }
-.sidebar.pages-collapsed #pages { display: none; }
+/* Pages fold away by animating the row track from 1fr to 0fr. */
+.collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease; }
+.collapse > .rows { min-height: 0; overflow: hidden; }
+.sidebar.pages-collapsed .collapse { grid-template-rows: 0fr; opacity: 0; }
 
 /* Rows line their icons up under the section label, after the chevron column. */
 .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
@@ -257,6 +270,15 @@ body.sidebar-closed .sidebar { display: none; }
   color: var(--side-fg); cursor: default; transition: background var(--dur-fast);
 }
 .row:hover { background: var(--side-hover); }
+.row:active { transform: scale(0.985); background: var(--side-active); }
+.row, .row svg { transition: background var(--dur-fast), color var(--dur-fast), transform 120ms ease; }
+.row:hover svg { color: var(--side-fg); }
+.row.enter { animation: row-in 260ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+@keyframes row-in { from { opacity: 0; transform: translateY(-4px); } }
+.row .check.pop { animation: check-pop 320ms cubic-bezier(0.3, 1.5, 0.6, 1) backwards; }
+@keyframes check-pop { from { opacity: 0; transform: scale(0.4) rotate(-12deg); } }
+.row input { animation: field-in 160ms ease both; }
+@keyframes field-in { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--figma-blue) 35%, transparent); } to { box-shadow: 0 0 0 3px color-mix(in oklab, var(--figma-blue) 18%, transparent); } }
 .row svg { width: 15px; height: 15px; flex: none; stroke-width: 1.5; color: var(--side-muted); }
 .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .check { color: var(--side-fg); stroke-width: 2; }
@@ -271,10 +293,22 @@ body.sidebar-closed .sidebar { display: none; }
 .side-empty[hidden] { display: none; }
 
 .sidebar-open {
-  position: fixed; left: 12px; top: 12px; z-index: 5; width: 32px; height: 32px; display: none;
+  position: fixed; left: 12px; top: 12px; z-index: 5; width: 32px; height: 32px;
   background: var(--side-bg); border: 1px solid var(--side-rule); border-radius: 8px; box-shadow: var(--chrome-shadow);
 }
-body.sidebar-closed .sidebar-open { display: grid; }
+.sidebar-open { display: grid; opacity: 0; transform: scale(0.85); visibility: hidden; pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 0s 150ms; }
+body.sidebar-closed .sidebar-open { opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: opacity 200ms ease 120ms, transform 240ms cubic-bezier(0.3, 1.4, 0.6, 1) 120ms, visibility 0s; }
+body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
+
+/* Switching pages fades the new page's canvas in. */
+#world.page-in { animation: page-in 220ms ease both; }
+@keyframes page-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar *, .sidebar-open, #world, body { animation: none !important; transition: none !important; }
+}
 
 /* Empty states: first run explains the toolbar; an empty extra page says where snaps go. */
 #empty .on-page, #empty.page-empty .first { display: none; }
