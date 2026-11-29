@@ -7,7 +7,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { watchFile } from "node:fs";
 import os from "node:os";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -455,4 +456,24 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`relay → http://localhost:${PORT}
   saving to ${path.relative(process.cwd(), DIR) || "."}/
   add to your page: <script src="http://localhost:${PORT}/relay.js" defer></script>`);
+});
+
+// Updating relay (a plugin update, a git pull) changes this file. A relay left running
+// would keep serving the old server code next to the new page and canvas code, so it
+// restarts itself: stop listening, then start a fresh copy with the same arguments.
+let restarting = false;
+watchFile(fileURLToPath(import.meta.url), { interval: 2000 }, (now, before) => {
+  if (restarting || now.mtimeMs === before.mtimeMs || !now.mtimeMs) return;
+  restarting = true;
+  console.log("relay: code updated, restarting…");
+  server.close(() => {
+    // The new copy can only take the port once this one has let it go.
+    spawn(process.execPath, [fileURLToPath(import.meta.url), ...args.filter((a) => a !== "--open")], {
+      cwd: process.cwd(),
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+    process.exit(0);
+  });
+  server.closeAllConnections(); // open canvases and toolbars hold event streams; they reconnect
 });

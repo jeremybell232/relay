@@ -965,7 +965,16 @@
       window.__relay = false;
       delete window.relay;
     });
-    events.onerror = () => events.close(); // relay stopped; don't keep retrying
+    // Relay restarts itself when it's updated, so ride out a short gap (the browser
+    // reconnects on its own); only give up if it stays gone.
+    let failures = 0;
+    events.onopen = () => {
+      if (failures) loadPages(); // back after a restart: pages may have changed meanwhile
+      failures = 0;
+    };
+    events.onerror = () => {
+      if (++failures > 5) events.close();
+    };
   } catch {}
 
   const mount = () => {
