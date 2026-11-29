@@ -1352,7 +1352,6 @@ function renderSidebar() {
       return row;
     }),
   );
-  $("#frames-empty").hidden = frames.length > 0;
 }
 
 pagesEl.addEventListener("click", (e) => {
