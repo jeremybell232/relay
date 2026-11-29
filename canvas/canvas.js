@@ -1513,11 +1513,8 @@ addEventListener("hashchange", () => applyLink()); // a link pasted into the add
 const linkButton = document.getElementById("copy-link"); // in the sidebar header
 function updateLinkButton() {
   const snap = selection?.kind === "snap" && snaps.has(selection.id);
-  const tip = snap ? "Copy link to snapshot" : "Copy link to page";
-  if (linkButton.title !== tip) {
-    linkButton.title = tip;
-    linkButton.setAttribute("aria-label", tip);
-  }
+  const label = snap ? "Copy link to snapshot" : "Copy link to page";
+  if (linkButton.getAttribute("aria-label") !== label) linkButton.setAttribute("aria-label", label);
 }
 linkButton.addEventListener("click", () => {
   const snap = selection?.kind === "snap" && snaps.has(selection.id) ? selection.id : null;
@@ -1643,6 +1640,7 @@ const tip = $("#tip");
 for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   el.addEventListener("pointerenter", () => {
     tip.replaceChildren(el.dataset.tip, ...(el.dataset.key ? [Object.assign(document.createElement("kbd"), { textContent: el.dataset.key })] : []));
+    tip.classList.remove("below"); // toolbar tips sit above, tail down
     tip.hidden = false;
     const r = el.getBoundingClientRect();
     tip.style.left = `${Math.round(Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2))}px`;
@@ -1960,6 +1958,23 @@ try {
   handle.addEventListener("dblclick", () => setSidebarWidth(SIDE_DEFAULT));
 }
 let renamingPage = null;
+
+// The header's Copy link has the canvas's own tooltip, below it with the tail pointing up.
+for (const el of document.querySelectorAll(".side-head [data-tip]")) {
+  el.addEventListener("pointerenter", () => {
+    tip.replaceChildren(el.dataset.tip);
+    tip.classList.add("below");
+    tip.hidden = false;
+    const r = el.getBoundingClientRect();
+    tip.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2)))}px`;
+    tip.style.top = `${Math.round(r.bottom + 8)}px`;
+  });
+  el.addEventListener("pointerleave", () => {
+    tip.hidden = true;
+    tip.classList.remove("below");
+  });
+  el.addEventListener("click", () => (tip.hidden = true));
+}
 
 // Project name in the panel header and the tab title.
 (async () => {

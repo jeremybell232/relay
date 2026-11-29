@@ -230,6 +230,8 @@ body.is-view-only .toolbar .tidy { display: none; }
   background: #1e1e1e; clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .tip[hidden] { display: none; }
+/* Under a control at the top of the screen: the tail points up. */
+.tip.below::after { top: auto; bottom: calc(100% - 1px); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tip kbd { margin-left: 8px; font: inherit; color: #ffffff73; opacity: 1; }
 
 #empty {
