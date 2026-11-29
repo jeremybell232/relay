@@ -1258,7 +1258,8 @@ const ICON_FRAME = icon('<line x1="22" x2="2" y1="6" y2="6" /><line x1="22" x2="
 // Rebuilt only when something it shows changes (not on every drag frame), so hover
 // and press transitions aren't cut short. New rows and a newly ticked page animate in.
 let sidebarKey = "";
-let seenRows = null; // row ids already shown, so only new ones animate
+let seenRows = null; // row id -> when it first appeared (0 = was there on first paint)
+const ENTER_MS = 420;
 let lastActive = null;
 function renderSidebar() {
   if (renamingPage && pagesEl.querySelector("input")) return; // don't wipe the name being typed
@@ -1273,12 +1274,17 @@ function renderSidebar() {
   if (key === sidebarKey) return;
   sidebarKey = key;
   const first = seenRows === null; // nothing animates on first paint
-  seenRows ||= new Set();
-  const fresh = (id) => {
-    const isNew = !first && !seenRows.has(id);
-    seenRows.add(id);
-    return isNew;
+  seenRows ||= new Map();
+  const now = performance.now();
+  // How far into its entrance a row is, or null if it's settled. The list is often
+  // rebuilt mid-animation (a new page goes straight into rename), so a rebuilt row
+  // resumes its animation where it was instead of restarting or vanishing.
+  const age = (id) => {
+    if (!seenRows.has(id)) seenRows.set(id, first ? 0 : now);
+    const born = seenRows.get(id);
+    return born && now - born < ENTER_MS ? now - born : null;
   };
+  const fresh = (id) => age(id) !== null;
   const ticked = lastActive !== null && lastActive !== doc.page.id;
   lastActive = doc.page.id;
 
@@ -1286,7 +1292,11 @@ function renderSidebar() {
     ...doc.pages.map((p) => {
       const row = document.createElement("li");
       row.className = "row page";
-      if (fresh(`page:${p.id}`)) row.classList.add("enter");
+      const t = age(`page:${p.id}`);
+      if (t !== null) {
+        row.classList.add("enter", "grow");
+        row.style.animationDelay = `${-t}ms`;
+      }
       row.dataset.page = p.id;
       const active = p.id === doc.page.id;
       row.setAttribute("aria-current", active ? "page" : "false");
