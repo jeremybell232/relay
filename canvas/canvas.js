@@ -1587,6 +1587,9 @@ function movePill(row) {
 sidebar.addEventListener("mouseover", (e) => {
   const row = e.target.closest(".row");
   if (row) movePill(row);
+  // Off the lists (the Pages label, +, the header) it fades out, since those have their
+  // own hover; in the hairline gaps between rows it stays, so gliding isn't interrupted.
+  else if (!e.target.closest(".rows")) movePill(null);
 });
 // pointerleave, not mouseleave: it fires before the canvas's pointerover, so moving
 // straight from the list onto a snapshot doesn't hide the highlight that just moved.
