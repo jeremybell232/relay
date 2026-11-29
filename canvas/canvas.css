@@ -282,10 +282,7 @@ body.resizing-sidebar .side-resize::after { opacity: 1; transition-delay: 0s; }
 .sidebar { transition: transform var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity var(--dur-slow, 250ms) ease, visibility 0s; }
 body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibility: hidden; pointer-events: none;
   transition: transform 200ms cubic-bezier(0.4, 0, 1, 1), opacity 160ms ease, visibility 0s 200ms; }
-.side-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--side-rule); }
-.side-head .logo { width: 16px; height: 16px; flex: none; }
-.side-head .logo rect:first-child { fill: var(--side-muted); opacity: 0.55; }
-.side-head .logo rect:last-child { fill: var(--side-muted); }
+.side-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--side-rule); }
 .project { flex: 1; min-width: 0; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .icon-btn {
