@@ -481,6 +481,7 @@ function renderCards() {
     el.style.transform = `translate(${at.x}px, ${at.y}px)`;
     el.classList.toggle("selected", selectedSnaps.has(meta.id));
     tidyButton.disabled = selectedSnaps.size < 2;
+    updateLinkButton();
     el.classList.toggle("live", liveCard === meta.id);
   }
   scheduleDetail();
@@ -1506,6 +1507,22 @@ function applyLink() {
 }
 addEventListener("popstate", () => applyLink());
 addEventListener("hashchange", () => applyLink()); // a link pasted into the address bar
+
+// The toolbar's Copy link: the selected snapshot (the last one picked, if several),
+// otherwise the page you're on. Its tooltip says which.
+const linkButton = document.querySelector(".toolbar .link");
+function updateLinkButton() {
+  const snap = selection?.kind === "snap" && snaps.has(selection.id);
+  const tip = snap ? "Copy link to snapshot" : "Copy link to page";
+  if (linkButton.dataset.tip !== tip) {
+    linkButton.dataset.tip = tip;
+    linkButton.setAttribute("aria-label", tip);
+  }
+}
+linkButton.addEventListener("click", () => {
+  const snap = selection?.kind === "snap" && snaps.has(selection.id) ? selection.id : null;
+  copyLink(snap ? `snap=${encodeURIComponent(snap)}` : `page=${encodeURIComponent(doc.page.id)}`);
+});
 
 async function copyLink(hash) {
   const url = `${location.href.split("#")[0]}#${hash}`;
