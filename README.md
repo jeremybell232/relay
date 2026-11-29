@@ -157,7 +157,7 @@ page you're viewing.
   Double-click a page to rename it.
 - Each page has its own snapshots, annotations and view. New snapshots land on the page picked in the
   toolbar, which follows the page you're viewing until you pick one.
-- Click a frame in the list to select it and zoom to it.
+- Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots
   (to the trash) and annotations; ⌘Z brings it all back. The last page can't be deleted.

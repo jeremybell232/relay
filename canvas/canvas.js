@@ -1528,8 +1528,7 @@ pagesEl.addEventListener("dblclick", (e) => {
 framesEl.addEventListener("click", (e) => {
   const row = e.target.closest("[data-snap]");
   if (!row || e.target.closest("input")) return;
-  select({ kind: "snap", id: row.dataset.snap });
-  fit(selectionBox());
+  select({ kind: "snap", id: row.dataset.snap }); // just selects; the view stays put (F zooms to it)
 });
 // Hovering a frame in the list outlines its snapshot on the canvas, as hovering the
 // snapshot itself does.
