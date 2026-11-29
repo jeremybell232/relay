@@ -1297,6 +1297,7 @@ function openMenu(x, y, kind, id) {
   const rename = menu.querySelector('[data-action="rename"]');
   const del = menu.querySelector('[data-action="delete"]');
   rename.hidden = kind === "ann";
+  menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann";
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
@@ -1336,6 +1337,7 @@ menu.addEventListener("click", (e) => {
   if (!action) return;
   closeMenu();
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
+  if (action === "copy-link") return copyLink(kind === "page" ? `page=${encodeURIComponent(id)}` : `snap=${encodeURIComponent(id)}`);
   if (kind === "page") deletePage(id);
   else if (kind === "snap" || kind === "frame") deleteSnapshots(selectedSnaps.has(id) ? [...selectedSnaps] : [id]);
   else deleteAnnotation(id);
@@ -1467,6 +1469,67 @@ function tidyUp() {
   requestAnimationFrame(step);
 }
 tidyButton.addEventListener("click", tidyUp);
+
+// ------------------------------------------------------------------ links
+//
+// #page=<id> opens a page; #snap=<id> opens a snapshot's page and zooms to it. The
+// address follows the page you're on (back and forward step between pages), and
+// right-click → Copy link copies either kind. canvas.html understands them too, and
+// carries them over when it hands off to the live canvas.
+
+let applyingLink = false;
+function setLink(hash, push = false) {
+  if (location.hash === `#${hash}`) return;
+  history[push ? "pushState" : "replaceState"](null, "", `#${hash}`);
+}
+function applyLink() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const snap = q.get("snap");
+  const page = q.get("page");
+  applyingLink = true;
+  try {
+    if (snap && snaps.has(snap)) {
+      const on = pageOfSnap(snap);
+      if (on && on.id !== doc.page.id) showPage(on.id);
+      select({ kind: "snap", id: snap });
+      fit(selectionBox());
+      return true;
+    }
+    if (page && doc.pages.some((p) => p.id === page)) {
+      if (page !== doc.page.id) showPage(page);
+      return true;
+    }
+  } finally {
+    applyingLink = false;
+  }
+  return false;
+}
+addEventListener("popstate", () => applyLink());
+addEventListener("hashchange", () => applyLink()); // a link pasted into the address bar
+
+async function copyLink(hash) {
+  const url = `${location.href.split("#")[0]}#${hash}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Link copied");
+  } catch {
+    showToast("Couldn't copy the link");
+  }
+}
+const toastEl = document.getElementById("toast");
+let toastTimer;
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  toastEl.classList.remove("show");
+  void toastEl.offsetWidth;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove("show");
+    setTimeout(() => (toastEl.hidden = true), 200);
+  }, 1600);
+}
 
 // ------------------------------------------------------------------ keyboard
 
@@ -1891,7 +1954,8 @@ let renamingPage = null;
   $("#project").title = root;
 })();
 
-function showPage(id, { keep = false } = {}) {
+function showPage(id, { keep = false, push = false } = {}) {
+  if (!applyingLink) setLink(`page=${encodeURIComponent(id)}`, push); // the address follows the page
   if (!keep) doc.page.camera = camera;
   doc.activePage = id;
   world.classList.remove("page-in");
@@ -2237,7 +2301,7 @@ function renderSidebar() {
 
 pagesEl.addEventListener("click", (e) => {
   const row = e.target.closest("[data-page]");
-  if (row && !e.target.closest("input") && row.dataset.page !== doc.page.id) showPage(row.dataset.page);
+  if (row && !e.target.closest("input") && row.dataset.page !== doc.page.id) showPage(row.dataset.page, { push: true }); // back/forward step between pages
 });
 pagesEl.addEventListener("dblclick", (e) => {
   const row = e.target.closest("[data-page]");
@@ -2614,6 +2678,8 @@ async function load() {
     camera = doc.page.camera;
     applyCamera();
   } else fit();
+  // Opened from a link? Go there. Otherwise the address shows the page you're on.
+  if (!applyLink()) setLink(`page=${encodeURIComponent(doc.page.id)}`);
   render();
   save();
 }

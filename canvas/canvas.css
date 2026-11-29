@@ -434,3 +434,12 @@ body.is-view-only #add-page { display: none; }
 body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }
 .drop-line { position: absolute; z-index: 4; height: 2px; border-radius: 1px; background: var(--figma-blue, #0d99ff); pointer-events: none; }
 .drop-line[hidden] { display: none; }
+
+/* A small confirmation above the toolbar ("Link copied"), in the tooltip's style. */
+.toast {
+  position: fixed; left: 50%; bottom: 76px; z-index: 20; transform: translate(-50%, 4px); padding: 7px 11px; border-radius: 8px;
+  background: #1e1e1e; color: #ffffffeb; font: 400 12px/1.2 var(--font-sans); box-shadow: 0 4px 12px #00000029;
+  opacity: 0; transition: opacity 160ms ease, transform 160ms ease; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast[hidden] { display: none; }

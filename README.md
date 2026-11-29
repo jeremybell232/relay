@@ -167,6 +167,11 @@ page you're viewing.
   Annotate tool, just pointing at an element expands its frame and reveals the line.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
+- **Links:** `#page=<id>` opens a page and `#snap=<id>` opens a snapshot's page and zooms to it
+  (right-click a page or snapshot → **Copy link**). The address follows the page you're on, so back
+  and forward step between pages. A `localhost` link works on a machine running relay for the
+  project; to share, send `canvas.html` with the same `#…` on the end (it opens there, or hands the
+  link on to the live canvas if relay is running).
 - Drag a page or a frame to reorder the list (a blue line shows where it lands; ⌘Z undoes it).
   Reordering frames changes only the list, saved per page; the snapshots stay put on the canvas.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots

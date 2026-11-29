@@ -196,7 +196,7 @@ async function writeStaticCanvas() {
       for (const port of new Set(ports)) {
         try {
           const info = await fetch("http://localhost:" + port + "/api/info", { signal: AbortSignal.timeout(300) }).then((r) => r.json());
-          if (info.dir === ${safeJson(DIR)}) return location.replace("http://localhost:" + port + "/");
+          if (info.dir === ${safeJson(DIR)}) return location.replace("http://localhost:" + port + "/" + location.hash); // keep a #page= / #snap= link
         } catch {}
       }
     })();`;
