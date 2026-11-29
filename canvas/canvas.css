@@ -270,20 +270,19 @@ body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibil
   height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 24px; border-radius: 6px;
   color: var(--side-fg); cursor: default; transition: background var(--dur-fast);
 }
-.row:hover { background: var(--side-hover); }
-.row:active { transform: scale(0.985); background: var(--side-active); }
+/* Hover is one shared highlight that glides from row to row (see .hover-pill). */
+.row { position: relative; z-index: 1; }
+.row:active { transform: scale(0.985); }
 .row, .row svg { transition: background var(--dur-fast), color var(--dur-fast), transform 120ms ease; }
 .row:hover svg { color: var(--side-fg); }
 .row.enter { animation: row-in 260ms cubic-bezier(0.2, 0, 0, 1) backwards; }
 @keyframes row-in { from { opacity: 0; transform: translateY(-4px); } }
-/* A new page opens up its own space (the rows below ease down), fades and slides in,
-   and holds a soft blue wash that fades as it settles. */
+/* A new page opens up its own space (the rows below ease down), then fades and slides in. */
 .row.page.grow { overflow: hidden; animation: page-grow 420ms cubic-bezier(0.2, 0, 0, 1) backwards; }
 .row.page.grow .name, .row.page.grow input, .row.page.grow svg { animation: page-content 420ms cubic-bezier(0.2, 0, 0, 1) backwards; animation-delay: inherit; }
 @keyframes page-grow {
-  0% { height: 0; opacity: 0; background: color-mix(in oklab, var(--figma-blue) 14%, transparent); }
-  45% { height: 30px; opacity: 1; background: color-mix(in oklab, var(--figma-blue) 14%, transparent); }
-  100% { height: 30px; background: transparent; }
+  from { height: 0; opacity: 0; }
+  60% { height: 30px; opacity: 1; }
 }
 @keyframes page-content { 0%, 15% { opacity: 0; transform: translateY(-6px); } 60% { opacity: 1; transform: none; } }
 .row .check.pop { animation: check-pop 320ms cubic-bezier(0.3, 1.5, 0.6, 1) backwards; }
@@ -319,7 +318,7 @@ body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
 @keyframes page-in { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar, .sidebar *, .sidebar-open, #world, body { animation: none !important; transition: none !important; }
+  .sidebar, .sidebar *, .hover-pill, .sidebar-open, #world, body { animation: none !important; transition: none !important; }
 }
 
 /* Empty states: first run explains the toolbar; an empty extra page says where snaps go. */
@@ -327,3 +326,13 @@ body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
 #empty.page-empty .on-page { display: block; }
 #empty.page-empty code { display: none; }
 body.is-view-only #add-page { display: none; }
+
+/* The gliding hover highlight: sits behind the rows and follows the pointer between them. */
+.hover-pill {
+  position: absolute; left: 0; top: 0; z-index: 0; border-radius: 6px; background: var(--side-hover);
+  opacity: 0; pointer-events: none; will-change: transform;
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), width 180ms cubic-bezier(0.2, 0, 0, 1),
+    height 180ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease;
+}
+.hover-pill.on { opacity: 1; }
+.hover-pill.jump { transition: opacity 140ms ease; } /* appearing: no glide in from where it last was */

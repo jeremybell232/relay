@@ -1348,6 +1348,37 @@ framesEl.addEventListener("click", (e) => {
   fit(selectionBox());
 });
 $("#add-page").addEventListener("click", addPage);
+
+// Hover glides: one highlight behind the rows slides to whichever row is under the
+// pointer, rather than each row lighting up on its own.
+const pill = Object.assign(document.createElement("div"), { className: "hover-pill" });
+sidebar.prepend(pill);
+let pillRow = null;
+function movePill(row) {
+  if (!row) {
+    pill.classList.remove("on");
+    pillRow = null;
+    return;
+  }
+  const r = row.getBoundingClientRect();
+  const s = sidebar.getBoundingClientRect();
+  const appearing = !pill.classList.contains("on");
+  pill.classList.toggle("jump", appearing);
+  if (appearing) void pill.offsetWidth; // place it before fading in
+  pill.style.transform = `translate(${r.left - s.left}px, ${r.top - s.top}px)`;
+  pill.style.width = `${r.width}px`;
+  pill.style.height = `${r.height}px`;
+  pill.classList.add("on");
+  pillRow = row;
+}
+sidebar.addEventListener("pointermove", (e) => {
+  const row = e.target.closest(".row");
+  // Rows are rebuilt when the list changes; follow the new element at the same spot.
+  if (row !== pillRow || (row && !row.isConnected)) movePill(row);
+});
+sidebar.addEventListener("pointerleave", () => movePill(null));
+$(".frames-section").addEventListener("scroll", () => movePill(null), { passive: true });
+$("#pages-toggle").addEventListener("click", () => movePill(null));
 $("#pages-toggle").addEventListener("click", () => {
   const open = sidebar.classList.toggle("pages-collapsed");
   $("#pages-toggle").setAttribute("aria-expanded", String(!open));
