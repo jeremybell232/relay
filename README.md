@@ -167,6 +167,8 @@ page you're viewing.
   Annotate tool, just pointing at an element expands its frame and reveals the line.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
+- Drag a page or a frame to reorder the list (a blue line shows where it lands; ⌘Z undoes it).
+  Reordering frames changes only the list, saved per page; the snapshots stay put on the canvas.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots
   (to the trash) and annotations; ⌘Z brings it all back. The last page can't be deleted.
 - Canvases from before pages open with everything on Page 1.

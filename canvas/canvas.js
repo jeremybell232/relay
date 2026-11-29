@@ -2124,11 +2124,24 @@ function foldAway(list, before, key) {
   }
 }
 
+// The page's snapshots in list order: the order you've dragged them into, if any
+// (page.order), then the rest by position, top to bottom, left to right.
+function framesInOrder() {
+  const order = doc.page.order || [];
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return [...snaps.values()]
+    .filter((m) => doc.layout[m.id])
+    .sort(
+      (a, b) =>
+        (rank.has(a.id) ? rank.get(a.id) : Infinity) - (rank.has(b.id) ? rank.get(b.id) : Infinity) ||
+        doc.layout[a.id].y - doc.layout[b.id].y ||
+        doc.layout[a.id].x - doc.layout[b.id].x,
+    );
+}
+
 function renderSidebar() {
   if ((renamingPage || renamingFrame) && sidebar.querySelector(".rows input")) return; // don't wipe the name being typed
-  const frames = [...snaps.values()]
-    .filter((m) => doc.layout[m.id])
-    .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
+  const frames = framesInOrder();
   const selected = selectedSnaps; // a set
   const key = JSON.stringify([
     doc.page.id, renamingPage, renamingFrame, doc.pages.map((p) => [p.id, p.name]),
@@ -2264,6 +2277,122 @@ sidebar.addEventListener("contextmenu", (e) => {
   } else openMenu(e.clientX, e.clientY, "page", row.dataset.page);
 });
 
+// ------------------------------------------------------------------ drag to reorder
+//
+// Drag a page or a snapshot in the sidebar to reorder it, Figma style: the row lifts
+// and follows the pointer, a blue line shows where it will land, and on release the
+// rows glide into their new order. A plain click still works (a drag starts after a
+// few pixels). Undoable. Snapshots keep their place on the canvas; only the list
+// order changes (saved per page).
+
+const dropLine = Object.assign(document.createElement("div"), { className: "drop-line", hidden: true });
+sidebar.append(dropLine);
+let suppressClick = false;
+sidebar.addEventListener("click", (e) => {
+  if (suppressClick) {
+    suppressClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
+
+// Glide rows from where they were drawn to where they are now (after a rebuild).
+function glideRows(list, key, before) {
+  if (reducedMotion()) return;
+  for (const row of list.querySelectorAll(`[data-${key}]`)) {
+    const was = before.get(row.dataset[key]);
+    if (was === undefined) continue;
+    const dy = was - row.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  }
+}
+
+function makeReorderable(list, key, apply) {
+  list.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || VIEW_ONLY) return;
+    const row = e.target.closest(`.row[data-${key}]`);
+    if (!row || e.target.closest("input, button, .el-tree")) return;
+    const startY = e.clientY;
+    let drag = null;
+    const rows = () => [...list.querySelectorAll(`.row[data-${key}]`)];
+    const begin = () => {
+      document.body.classList.add("reordering");
+      movePill(null);
+      row.classList.add("dragging");
+      return { from: rows().indexOf(row), to: null };
+    };
+    const move = (ev) => {
+      if (ev.pointerType === "mouse" && !(ev.buttons & 1)) return end(ev);
+      if (!drag) {
+        if (Math.abs(ev.clientY - startY) < 4) return;
+        drag = begin();
+      }
+      row.style.transform = `translateY(${ev.clientY - startY}px)`;
+      // Where it would land: before the first row whose middle is below the pointer.
+      const others = rows();
+      let to = others.length;
+      for (let i = 0; i < others.length; i++) {
+        if (others[i] === row) continue;
+        const r = others[i].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) {
+          to = i;
+          break;
+        }
+      }
+      drag.to = to;
+      const s = sidebar.getBoundingClientRect();
+      const ref = others[to] && others[to] !== row ? others[to].getBoundingClientRect() : null;
+      const last = others.filter((r) => r !== row).at(-1)?.getBoundingClientRect();
+      const y = ref ? ref.top : last ? last.bottom : s.top;
+      const box = list.getBoundingClientRect();
+      Object.assign(dropLine.style, { top: `${Math.round(y - s.top - 1)}px`, left: `${box.left - s.left + 6}px`, width: `${box.width - 12}px` });
+      dropLine.hidden = false;
+    };
+    const end = () => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", end, true);
+      removeEventListener("pointercancel", end, true);
+      removeEventListener("blur", end);
+      if (!drag) return;
+      suppressClick = true; // the click that ends a drag isn't a click on the row
+      setTimeout(() => (suppressClick = false), 0);
+      document.body.classList.remove("reordering");
+      dropLine.hidden = true;
+      // Positions as drawn (the dragged row where it was let go), for the glide.
+      const before = new Map(rows().map((r) => [r.dataset[key], r.getBoundingClientRect().top]));
+      row.classList.remove("dragging");
+      row.style.transform = "";
+      let to = drag.to ?? drag.from;
+      if (to > drag.from) to--; // its own slot closes up
+      if (to === drag.from) return;
+      apply(row.dataset[key], to);
+      glideRows(list, key, before);
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", end, true);
+    addEventListener("pointercancel", end, true);
+    addEventListener("blur", end);
+  });
+}
+
+makeReorderable(pagesEl, "page", (id, to) => {
+  const page = doc.pages.find((p) => p.id === id);
+  if (!page) return;
+  pushHistory();
+  doc.pages = doc.pages.filter((p) => p !== page);
+  doc.pages.splice(to, 0, page);
+  save();
+  renderSidebar();
+});
+makeReorderable(framesEl, "snap", (id, to) => {
+  const ids = framesInOrder().map((m) => m.id).filter((x) => x !== id);
+  ids.splice(to, 0, id);
+  pushHistory();
+  doc.page.order = ids;
+  save();
+  renderSidebar();
+});
+
 // Hover glides like the panel redesign's nav rail: one highlight travels between rows
 // instead of one blinking off as the next blinks on. A first hover appears where it
 // is (no flying in from wherever it was last); leaving fades it out in place.
@@ -2290,6 +2419,7 @@ function movePill(row) {
   pill.style.opacity = "1";
 }
 sidebar.addEventListener("mouseover", (e) => {
+  if (document.body.classList.contains("reordering")) return;
   const row = e.target.closest(".row");
   if (row) movePill(row);
   // Off the lists (the Pages label, +, the header) it fades out, since those have their
@@ -2426,7 +2556,13 @@ function normalise(saved) {
     deletedPages: Array.isArray(saved.deletedPages) ? saved.deletedPages.filter((id) => typeof id === "string") : [],
     pages: pages
       .filter((p) => p && p.id)
-      .map((p) => ({ ...newPage(p.id, p.name || "Untitled"), camera: p.camera || null, layout: p.layout || {}, annotations: normaliseAnnotations(p.annotations) })),
+      .map((p) => ({
+        ...newPage(p.id, p.name || "Untitled"),
+        camera: p.camera || null,
+        layout: p.layout || {},
+        annotations: normaliseAnnotations(p.annotations),
+        ...(Array.isArray(p.order) ? { order: p.order.filter((id) => typeof id === "string") } : {}),
+      })),
   };
   for (const p of d.pages) for (const at of Object.values(p.layout)) delete at.hideViewport; // retired setting
   if (!d.pages.some((p) => p.id === d.activePage)) d.activePage = d.pages[0].id;
