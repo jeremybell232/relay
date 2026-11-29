@@ -237,7 +237,7 @@ function bounds() {
 function fit(box = bounds()) {
   if (!box) return;
   // The sidebar floats over the canvas, so fit into the space to its right.
-  const side = document.body.classList.contains("sidebar-closed") ? 0 : SIDEBAR_W;
+  const side = document.body.classList.contains("sidebar-closed") ? 0 : sidebar.offsetWidth;
   camera = zoomToBox(box, { width: viewport.clientWidth - side, height: viewport.clientHeight }, 80);
   camera.x += side;
   applyCamera();
@@ -1242,7 +1242,45 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
 const sidebar = $("#sidebar");
 const pagesEl = $("#pages");
 const framesEl = $("#frames");
-const SIDEBAR_W = 240;
+// The sidebar's width: drag its right edge (200–420px), remembered per browser;
+// double-click the edge for the default.
+const SIDE_DEFAULT = 240;
+const SIDE_MIN = 200;
+const SIDE_MAX = 420;
+function setSidebarWidth(w, remember = true) {
+  w = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w)));
+  document.documentElement.style.setProperty("--sidebar-open-w", `${w}px`);
+  if (remember) {
+    try {
+      localStorage.setItem("relay-sidebar-w", String(w));
+    } catch {}
+  }
+}
+try {
+  const saved = Number(localStorage.getItem("relay-sidebar-w"));
+  if (saved) setSidebarWidth(saved, false);
+} catch {}
+{
+  const handle = document.querySelector(".side-resize");
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = sidebar.offsetWidth;
+    document.body.classList.add("resizing-sidebar");
+    const move = (ev) => setSidebarWidth(startW + ev.clientX - startX, false);
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      document.body.classList.remove("resizing-sidebar");
+      setSidebarWidth(sidebar.offsetWidth);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end, { once: true });
+    handle.addEventListener("pointercancel", end, { once: true });
+  });
+  handle.addEventListener("dblclick", () => setSidebarWidth(SIDE_DEFAULT));
+}
 let renamingPage = null;
 
 // Project name in the panel header and the tab title.

@@ -160,6 +160,7 @@ page you're viewing.
   toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
+- Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots
   (to the trash) and annotations; ⌘Z brings it all back. The last page can't be deleted.
 - Canvases from before pages open with everything on Page 1.

@@ -229,7 +229,7 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
 
 /* ---- pages sidebar: a soft grey panel like Figma's newer UI. The canvas starts to its right. */
 :root {
-  --sidebar-w: 240px; --side-bg: #f3f3f3; --side-fg: #1f1f1f; --side-muted: #8a8a8a; --side-rule: #e3e3e3;
+  --sidebar-open-w: 240px; --sidebar-w: var(--sidebar-open-w); --side-bg: #f3f3f3; --side-fg: #1f1f1f; --side-muted: #8a8a8a; --side-rule: #e3e3e3;
   --side-hover: #0000000a; --side-active: #0000000f;
 }
 :root[data-theme="dark"] {
@@ -240,11 +240,23 @@ body.sidebar-closed { --sidebar-w: 0px; }
 /* Registered so the toolbar can glide when --sidebar-w changes. */
 @property --sidebar-w { syntax: "<length>"; inherits: true; initial-value: 240px; }
 body { transition: --sidebar-w var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1); }
+body.resizing-sidebar { transition: none; cursor: col-resize; } /* follow the drag exactly */
+body.resizing-sidebar * { cursor: col-resize !important; user-select: none; }
+
+/* Drag the sidebar's right edge to resize it: a col-resize cursor and, like Figma's
+   panels, a thin blue line on hover (after a beat) and while dragging. */
+.side-resize { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 2; cursor: col-resize; touch-action: none; }
+.side-resize::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--figma-blue, #0d99ff);
+  opacity: 0; transition: opacity 120ms ease;
+}
+.side-resize:hover::after { opacity: 1; transition-delay: 150ms; }
+body.resizing-sidebar .side-resize::after { opacity: 1; transition-delay: 0s; }
 .toolbar, #empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 .view-only { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 
 .sidebar {
-  position: fixed; left: 0; top: 0; bottom: 0; z-index: 5; width: var(--sidebar-w); display: flex; flex-direction: column;
+  position: fixed; left: 0; top: 0; bottom: 0; z-index: 5; width: var(--sidebar-open-w); display: flex; flex-direction: column;
   background: var(--side-bg); border-right: 1px solid var(--side-rule); color: var(--side-fg);
   font: 400 13px/1.3 var(--font-sans); letter-spacing: -0.003em; user-select: none;
 }
