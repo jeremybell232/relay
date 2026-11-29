@@ -122,6 +122,7 @@ that can't be read cross-origin (these stay linked, which is how Google Fonts ke
 | double-click a snapshot | scroll inside the frozen page (Esc to leave) |
 | ⌫, or right-click → Delete | delete the selected annotation or snapshot, immediately |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
+| double-click a snapshot's name | rename it in place |
 | ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo: annotations, moves and deleted snapshots (Ctrl on Windows) |
 
 Annotations work like Figma's. Each one is a card in a column just outside the snapshot, on the side

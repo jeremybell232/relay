@@ -828,7 +828,7 @@ let spaceDown = false;
 let gesture = null;
 
 viewport.addEventListener("pointerdown", (e) => {
-  if (e.target.closest("[contenteditable=true]")) return;
+  if (e.target.closest("[contenteditable=true], input")) return;
   if (e.button === 2) return; // right-click is handled by contextmenu
   if (e.target.closest("header a, header button")) return;
   if (editingNote) document.activeElement.blur();
@@ -1012,6 +1012,8 @@ viewport.addEventListener("dblclick", (e) => {
   const note = target.closest(".note");
   if (note) return VIEW_ONLY ? undefined : editNote(note.dataset.id);
   const card = target.closest(".card");
+  // Double-click the name above a snapshot to rename it in place.
+  if (card && target.closest("header") && !target.closest("a")) return VIEW_ONLY ? undefined : renameOnCanvas(card.dataset.id);
   if (card && !target.closest("header")) setLive(card.dataset.id);
 });
 
@@ -1360,6 +1362,42 @@ function updateSnap(meta) {
   const label = cardsEl.querySelector(`.card[data-id="${meta.id}"] .label`);
   if (label) label.textContent = meta.label || meta.title || "Untitled";
   renderSidebar();
+}
+
+// Rename from the name above the frame: it's swapped for a field of the same size.
+function renameOnCanvas(id) {
+  const card = cardsEl.querySelector(`.card[data-id="${id}"]`);
+  const label = card?.querySelector("header .label");
+  const meta = snaps.get(id);
+  if (!label || !meta) return;
+  const input = Object.assign(document.createElement("input"), {
+    className: "label-input",
+    value: meta.label || meta.title || "",
+    spellcheck: false,
+  });
+  input.setAttribute("aria-label", "Snapshot name");
+  label.replaceWith(input);
+  card.classList.add("renaming");
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    input.replaceWith(label);
+    card.classList.remove("renaming");
+    const next = input.value.replace(/\s+/g, " ").trim();
+    if (commit && next !== (meta.label || meta.title || "")) {
+      pushHistory();
+      setLabel(id, next); // shows the new name straight away
+    }
+  };
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
 }
 
 let renamingFrame = null;
