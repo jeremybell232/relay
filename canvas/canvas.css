@@ -385,29 +385,32 @@ body.is-view-only #add-page { display: none; }
 }
 #viewport[data-tool].panning { cursor: grabbing; } /* while dragging the view, with any tool */
 
-/* ---- Elements panel (Annotate mode): the snapshot's HTML, DevTools-style. */
+/* ---- HTML trees: a snapshot's elements under its frame row, DevTools-style. */
 :root { --el-tag: #881280; --el-attr: #994500; --el-val: #1a1aa6; --el-text: #303030; --el-hover: #e8f0fe; --el-badge: #e5e5e5; }
 :root[data-theme="dark"] { --el-tag: #5db0d7; --el-attr: #9bbbdc; --el-val: #f29766; --el-text: #e6e6e6; --el-hover: #2c3a4f; --el-badge: #3a3a3a; }
-.elements-section { display: none; flex: 1; min-height: 0; flex-direction: column; padding: 8px 0 0; }
-body.annotating .frames-section { display: none; }
-body.annotating .elements-section { display: flex; }
-.el-label { padding: 0 8px 0 16px; gap: 8px; justify-content: flex-start; }
-.el-snap { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-muted); font-weight: 400; }
-.el-tree {
-  flex: 1; min-height: 0; overflow: auto; padding: 2px 0 12px;
-  font: 11.5px/18px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--el-text); user-select: none;
+/* The chevron in the gutter before the frame icon (Figma's layer disclosure). */
+.row.frame { position: relative; }
+.frame-caret {
+  position: absolute; left: 4px; top: 50%; width: 18px; height: 18px; margin-top: -9px; display: grid; place-items: center;
+  padding: 0; border: 0; border-radius: 4px; background: none; color: var(--side-muted); cursor: pointer;
 }
-.el-row { position: relative; padding-left: calc(8px + var(--d, 0) * 12px); padding-right: 12px; white-space: nowrap; width: max-content; min-width: 100%; cursor: default; }
+.frame-caret:hover { color: var(--side-fg); background: var(--side-hover); }
+.frame-caret svg { width: 12px; height: 12px; stroke-width: 2; transition: transform 160ms ease; }
+.row.frame[aria-expanded="true"] .frame-caret svg { transform: rotate(90deg); }
+.frames-section { overflow: auto; } /* long lines scroll sideways */
+.el-tree { list-style: none; padding: 2px 0 6px; font: 11.5px/18px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--el-text); }
+.el-row { position: relative; padding-left: calc(26px + var(--d, 0) * 12px); padding-right: 12px; white-space: nowrap; width: max-content; min-width: 100%; border-radius: 4px; cursor: default; }
 .el-row:hover, .el-row.hovered { background: var(--el-hover); }
 .el-row .t { color: var(--el-tag); }
 .el-row .an { color: var(--el-attr); }
 .el-row .av { color: var(--el-val); }
 .el-row .tx { color: var(--el-text); }
+.el-row .tx.muted { color: var(--side-muted); }
 /* Disclosure triangle, like DevTools'. */
 .el-row .tw { display: inline-block; width: 12px; height: 18px; vertical-align: top; }
 .el-row .tw[data-toggle] { cursor: pointer; }
 .el-row .tw[data-toggle]::before {
-  content: ""; position: absolute; margin: 6px 0 0 2px; border: 4px solid transparent; border-left: 6px solid var(--side-muted);
+  content: ""; position: absolute; margin: 5px 0 0 2px; border: 4px solid transparent; border-left: 6px solid var(--side-muted);
   border-right: 0; transition: transform 120ms ease; transform-origin: 2px 4px;
 }
 .el-row .tw.open::before { transform: rotate(90deg); }
@@ -419,5 +422,3 @@ body.annotating .elements-section { display: flex; }
   display: inline-block; margin-left: 6px; padding: 0 6px; height: 15px; line-height: 13px; vertical-align: 1px; border-radius: 8px;
   border: 1px solid var(--side-rule); background: var(--el-badge); color: var(--side-fg); font: 500 10px/13px var(--font-sans);
 }
-.el-empty { margin: 4px 16px; color: var(--side-muted); font-size: 12px; }
-.el-empty[hidden] { display: none; }

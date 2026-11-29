@@ -137,9 +137,7 @@ hold their size on screen so they never get oversized.
 - Drag the dot onto another element to re-attach it.
 - Right-click an annotation (card, arrow or box) and choose **Delete**, or select it and press ⌫. ⌘Z brings it back.
 
-With the Annotate tool, hovering outlines the element and shows its tag (`button#clear`, `li.item`). The sidebar also shows
-that snapshot's HTML as a tree, like DevTools' Elements panel: pointing at an element on the canvas
-opens the tree to its line, hovering a line outlines the element, and clicking a line annotates it. Deleting a snapshot deletes the annotations attached to it.
+With the Annotate tool, hovering outlines the element and shows its tag (`button#clear`, `li.item`). Deleting a snapshot deletes the annotations attached to it.
 
 The canvas has a light mode (`#F5F5F5`) and a dark mode (`#313131`). Switch with the sun/moon button
 in the toolbar. The choice is saved with the canvas, and until you pick one it follows your system
@@ -161,6 +159,9 @@ page you're viewing.
 - Each page has its own snapshots, annotations and view. New snapshots land on the page picked in the
   toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
+- Each frame's chevron shows its HTML underneath, as a tree like DevTools' Elements panel: hover a
+  line to outline that element on the canvas. With the Annotate tool, pointing at an element on the
+  canvas expands its frame and reveals the line, and clicking a line annotates that element.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots

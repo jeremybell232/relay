@@ -388,7 +388,7 @@ function showLive(el, meta) {
     // is instant too).
     frame.style.visibility = "";
     requestInk(); // anchored annotations can now find their elements (and remember them)
-    if (inspected?.id === meta.id) renderTree();
+    if (expanded.has(meta.id)) renderTree(meta.id);
     // Measured (an element that can't be found stays unmeasured, but won't keep the
     // page live forever); then it can go back to being a picture if it's small.
     setTimeout(() => {
@@ -433,7 +433,7 @@ function updateDetail() {
     // Annotations remember their element's box so they can draw over a picture; a
     // snapshot with annotations not measured yet (made before pictures) goes live once.
     const unmeasured = !measured.has(id) && doc.annotations.some((a) => pointsOf(a).some((p) => p.snap === id && !p.box));
-    const must = liveCard === id || forcedLive.has(id) || unmeasured;
+    const must = liveCard === id || forcedLive.has(id) || expanded.has(id) || unmeasured;
     const want = must || (visible && z >= LIVE_ZOOM);
     const d = Math.hypot(x + (w * z) / 2 - vw / 2, y + (h * z) / 2 - vh / 2);
     candidates.push({ el, meta, want, must, d });
@@ -929,8 +929,6 @@ function setTool(t) {
   }
   viewport.classList.add("no-target"); // until the pointer reaches an element
   viewport.dataset.tool = t;
-  document.body.classList.toggle("annotating", t === "note");
-  if (t === "note") inspectSnap(selection?.kind === "snap" ? selection.id : inspected?.id || null);
   document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
 }
 
@@ -1097,7 +1095,6 @@ viewport.addEventListener("pointermove", (e) => {
     // Drawing tools highlight the element an annotation would attach to.
     if (tool === "note" && !spaceDown) { // only annotating outlines elements; the Hand tool shows nothing
       const under = e.target.closest?.(".card")?.dataset.id;
-      if (under && under !== inspected?.id) inspectSnap(under);
       if (under && !forcedLive.has(under)) {
         forcedLive.add(under); // annotating needs the live page to find elements
         if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
@@ -1498,34 +1495,29 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   el.addEventListener("pointerleave", () => (tip.hidden = true));
 }
 
-// ------------------------------------------------------------------ elements panel
+// ------------------------------------------------------------------ HTML trees
 //
-// In Annotate mode the sidebar shows the pointed-at snapshot's HTML as a tree, like
-// DevTools' Elements panel. Pointing at an element on the canvas reveals its line;
-// hovering a line outlines the element; clicking a line annotates it. Only opened
-// branches are built, so pages with thousands of elements stay quick.
+// Each snapshot in the sidebar's frame list can be expanded (its chevron) to show
+// its HTML as a tree, like DevTools' Elements panel or Figma's layers. Hovering a
+// line outlines the element on the canvas; with the Annotate tool, clicking a line
+// annotates it, and pointing at an element on the canvas expands its snapshot and
+// reveals the line. Only opened branches are built, so big pages stay quick. An
+// expanded snapshot is kept a live page, since the tree reads it.
 
-const elTree = document.getElementById("el-tree");
-let inspected = null; // { id, open: WeakSet of expanded elements }
+const expanded = new Map(); // snapshot id -> { open: WeakSet of expanded elements, started }
 const MAX_CHILDREN = 300;
 const SKIP_ATTRS = new Set(["data-relay-scroll-el", "data-relay-scroll", "srcdoc"]);
+let rowOf = new Map(); // element -> its tree row (across every open tree)
 
-function inspectSnap(id) {
-  if (!id || !snaps.has(id)) {
-    inspected = null;
-    return renderTree();
-  }
-  if (inspected?.id === id) return;
-  inspected = { id, open: new WeakSet() };
-  if (!forcedLive.has(id)) {
-    forcedLive.add(id); // the tree reads the live page
-    scheduleDetail();
-  }
-  renderTree();
+function toggleExpanded(id, open = !expanded.has(id)) {
+  if (open === expanded.has(id)) return;
+  if (open) expanded.set(id, { open: new WeakSet(), started: false });
+  else expanded.delete(id);
+  scheduleDetail(); // expanded snapshots are live pages
+  renderSidebar();
 }
 
-// The elements an element shows as children: elements and short text; a frozen
-// iframe shows its own page.
+// The children an element shows: elements and text; a frozen iframe shows its page.
 function childrenOf(el) {
   if (el.localName === "iframe") {
     const d = frameDoc(el);
@@ -1572,21 +1564,23 @@ function badge(el) {
   return "";
 }
 
-let rowOf = new Map(); // element -> its tree row
-function renderTree() {
-  const card = inspected && cardsEl.querySelector(`.card[data-id="${inspected.id}"]`);
-  const d = inspected && cardDoc(inspected.id);
-  const meta = inspected && snaps.get(inspected.id);
-  $("#el-snap").textContent = meta ? meta.label || meta.title || "Untitled" : "";
-  $("#el-empty").textContent = !inspected ? "Point at a snapshot to see its HTML." : "Loading…";
-  $("#el-empty").hidden = !!d;
-  rowOf = new Map();
-  if (!d || !card) return elTree.replaceChildren();
+// The tree for one snapshot, as rows to go under its frame row.
+function treeRows(id) {
+  const state = expanded.get(id);
+  const d = cardDoc(id);
+  if (!state) return [];
+  if (!d) {
+    const wait = document.createElement("div");
+    wait.className = "el-row text";
+    wait.style.setProperty("--d", 0);
+    wait.innerHTML = `<span class="tw"></span><span class="tx muted">Loading…</span>`;
+    return [wait];
+  }
   const html = d.documentElement;
-  if (!inspected.started) {
-    inspected.started = true;
-    inspected.open.add(html); // start with <html> and <body> open, like DevTools
-    if (d.body) inspected.open.add(d.body);
+  if (!state.started) {
+    state.started = true;
+    state.open.add(html); // <html> and <body> start open, like DevTools
+    if (d.body) state.open.add(d.body);
   }
   const rows = [];
   const add = (node, depth) => {
@@ -1595,17 +1589,17 @@ function renderTree() {
     row.style.setProperty("--d", depth);
     if (node.nodeType === 3) {
       row.classList.add("text");
-      row.innerHTML = `<span class="tx">${esc(clip(node.textContent.trim().replace(/\s+/g, " "), 80))}</span>`;
+      row.innerHTML = `<span class="tw"></span><span class="tx">${esc(clip(node.textContent.trim().replace(/\s+/g, " "), 80))}</span>`;
       rows.push(row);
       return;
     }
     const el = node;
     row._el = el;
+    row._snap = id;
     rowOf.set(el, row);
-    row.setAttribute("role", "treeitem");
     const kids = childrenOf(el);
     const onlyText = kids.length === 1 && kids[0].nodeType === 3 && kids[0].textContent.trim().length <= 60;
-    const open = inspected.open.has(el);
+    const open = state.open.has(el);
     if (onlyText) {
       // Short text stays on one line: <a href="#">Skip to list</a>
       row.innerHTML = `<span class="tw"></span>${openTag(el)}<span class="tx">${esc(kids[0].textContent.trim())}</span>${closeTag(el)}${badge(el)}`;
@@ -1614,7 +1608,6 @@ function renderTree() {
     }
     const caret = kids.length ? `<span class="tw${open ? " open" : ""}" data-toggle></span>` : `<span class="tw"></span>`;
     row.innerHTML = caret + openTag(el) + (kids.length && !open ? `<span class="more" data-toggle>…</span>${closeTag(el)}` : kids.length ? "" : closeTag(el)) + badge(el);
-    if (kids.length) row.setAttribute("aria-expanded", String(open));
     rows.push(row);
     if (!open || !kids.length) return;
     kids.slice(0, MAX_CHILDREN).forEach((k) => add(k, depth + 1));
@@ -1622,36 +1615,48 @@ function renderTree() {
       const more = document.createElement("div");
       more.className = "el-row text";
       more.style.setProperty("--d", depth + 1);
-      more.innerHTML = `<span class="tx">… ${kids.length - MAX_CHILDREN} more</span>`;
+      more.innerHTML = `<span class="tw"></span><span class="tx muted">… ${kids.length - MAX_CHILDREN} more</span>`;
       rows.push(more);
     }
     const end = document.createElement("div");
     end.className = "el-row";
     end.style.setProperty("--d", depth);
     end._el = el;
+    end._snap = id;
     end.innerHTML = `<span class="tw"></span>${closeTag(el)}`;
     rows.push(end);
   };
   add(html, 0);
-  elTree.replaceChildren(...rows);
+  return rows;
+}
+
+// Re-render one snapshot's tree in place (opening a branch, its page loading).
+function renderTree(id) {
+  const box = framesEl.querySelector(`.el-tree[data-tree="${id}"]`);
+  if (!box) return;
+  for (const [el, row] of rowOf) if (row._snap === id) rowOf.delete(el);
+  box.replaceChildren(...treeRows(id));
   markTreeHover();
 }
 
 function markTreeHover() {
-  elTree.querySelector(".el-row.hovered")?.classList.remove("hovered");
-  const el = hover && inspected && hover.snap === inspected.id && locate(hover.snap, hover.path)?.el;
+  framesEl.querySelector(".el-row.hovered")?.classList.remove("hovered");
+  const el = hover && locate(hover.snap, hover.path)?.el;
   const row = el && rowOf.get(el);
   if (row) row.classList.add("hovered");
   return row;
 }
 
-// Pointing at an element on the canvas: open its ancestors and bring its line into view.
+// Pointing at an element on the canvas (Annotate tool): expand its snapshot, open its
+// ancestors and bring its line into view.
 function revealInTree(target) {
-  if (!inspected || !document.body.classList.contains("annotating")) return;
   if (!target) return markTreeHover();
-  if (target.snap !== inspected.id) inspectSnap(target.snap);
+  if (tool !== "note") return markTreeHover();
   const el = locate(target.snap, target.path)?.el;
   if (!el) return;
+  if (!expanded.has(target.snap)) toggleExpanded(target.snap, true);
+  const state = expanded.get(target.snap);
+  if (!state.started) renderTree(target.snap); // sets up <html>/<body>
   let changed = false;
   for (let cur = el; ; ) {
     let parent = cur.parentElement;
@@ -1661,29 +1666,32 @@ function revealInTree(target) {
       if (!host || host.closest?.(".card")) break;
       parent = host;
     }
-    if (!inspected.open.has(parent)) {
-      inspected.open.add(parent);
+    if (!state.open.has(parent)) {
+      state.open.add(parent);
       changed = true;
     }
     cur = parent;
   }
-  if (changed) renderTree();
+  if (changed) renderTree(target.snap);
   markTreeHover()?.scrollIntoView({ block: "nearest" });
 }
 
-elTree.addEventListener("click", (e) => {
+document.getElementById("frames").addEventListener("click", (e) => {
   const row = e.target.closest(".el-row");
-  if (!row?._el || !inspected) return;
+  if (!row?._el) return;
+  e.stopPropagation();
+  const id = row._snap;
+  const state = expanded.get(id);
   if (e.target.closest("[data-toggle]")) {
-    inspected.open.has(row._el) ? inspected.open.delete(row._el) : inspected.open.add(row._el);
-    return renderTree();
+    state.open.has(row._el) ? state.open.delete(row._el) : state.open.add(row._el);
+    return renderTree(id);
   }
-  // Click a line to annotate that element, as clicking it on the canvas does.
-  const id = inspected.id;
+  if (tool !== "note" || VIEW_ONLY) return;
+  // With the Annotate tool, click a line to annotate that element.
   const path = pathOfElement(row._el);
   const b = locate(id, path);
   const at = doc.layout[id];
-  if (!b || !at || VIEW_ONLY) return;
+  if (!b || !at) return;
   pushHistory();
   const a = {
     id: uid(),
@@ -1696,15 +1704,16 @@ elTree.addEventListener("click", (e) => {
   select(null);
   render();
   editNote(a.id);
-});
-elTree.addEventListener("mouseover", (e) => {
+}, true);
+document.getElementById("frames").addEventListener("mouseover", (e) => {
   const row = e.target.closest(".el-row");
-  if (!row?._el || !inspected) return;
-  const target = { snap: inspected.id, path: pathOfElement(row._el), label: describe(row._el) };
-  setHover(target, true); // outline it on the canvas
+  if (!row?._el) return;
+  setHover({ snap: row._snap, path: pathOfElement(row._el), label: describe(row._el) }, true); // outline it on the canvas
   markTreeHover();
 });
-elTree.addEventListener("mouseleave", () => setHover(null, true));
+document.getElementById("frames").addEventListener("mouseout", (e) => {
+  if (e.target.closest(".el-row") && !e.relatedTarget?.closest?.(".el-row")) setHover(null, true);
+});
 
 // ------------------------------------------------------------------ sidebar
 //
@@ -2026,7 +2035,7 @@ function renderSidebar() {
   const selected = selectedSnaps; // a set
   const key = JSON.stringify([
     doc.page.id, renamingPage, renamingFrame, doc.pages.map((p) => [p.id, p.name]),
-    frames.map((m) => [m.id, m.label || m.title]),
+    frames.map((m) => [m.id, m.label || m.title, expanded.has(m.id)]),
   ]);
   // Selecting a frame only moves the highlight; rebuilding the rows would swap the
   // element between the two clicks of a double-click (and cut transitions short).
@@ -2076,8 +2085,9 @@ function renderSidebar() {
   // A different page's frames come in as a gentle cascade; one new snapshot just slides in.
   const pageChanged = framesEl.dataset.page !== doc.page.id;
   framesEl.dataset.page = doc.page.id;
+  rowOf = new Map();
   framesEl.replaceChildren(
-    ...frames.map((m, i) => {
+    ...frames.flatMap((m, i) => {
       const row = document.createElement("li");
       row.className = "row frame";
       if (fresh(`snap:${m.id}`) || (pageChanged && !first)) {
@@ -2086,15 +2096,24 @@ function renderSidebar() {
       }
       row.dataset.snap = m.id;
       row.setAttribute("aria-selected", String(selected.has(m.id)));
-      row.innerHTML = `${ICON_FRAME}<span class="name"></span>`;
+      const isOpen = expanded.has(m.id);
+      row.setAttribute("aria-expanded", String(isOpen));
+      // The chevron opens the snapshot's HTML underneath, like a layer in Figma.
+      row.innerHTML = `<button class="frame-caret" data-expand aria-label="${isOpen ? "Hide" : "Show"} HTML"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>${ICON_FRAME}<span class="name"></span>`;
       if (m.id === renamingFrame) {
         const input = Object.assign(document.createElement("input"), { value: m.label || m.title || "", spellcheck: false, "aria-label": "Frame name" });
         row.querySelector(".name").replaceWith(input);
       } else row.querySelector(".name").textContent = m.label || m.title || "Untitled";
       row.title = pathOf(m);
-      return row;
+      if (!isOpen) return [row];
+      const tree = document.createElement("li");
+      tree.className = "el-tree";
+      tree.dataset.tree = m.id;
+      tree.append(...treeRows(m.id));
+      return [row, tree];
     }),
   );
+  markTreeHover();
   foldAway(pagesEl, leavingPages, "page");
   if (!pageChanged) foldAway(framesEl, leavingFrames, "snap"); // switching pages swaps the whole list
 }
@@ -2110,6 +2129,7 @@ pagesEl.addEventListener("dblclick", (e) => {
 framesEl.addEventListener("click", (e) => {
   const row = e.target.closest("[data-snap]");
   if (!row || e.target.closest("input")) return;
+  if (e.target.closest("[data-expand]")) return toggleExpanded(row.dataset.snap);
   const id = row.dataset.snap;
   // Just selects (the view stays put; F zooms to it). Shift or ⌘ adds or removes.
   if (e.shiftKey || e.metaKey || e.ctrlKey) {
@@ -2133,7 +2153,7 @@ framesEl.addEventListener("mouseleave", () => hoverFrame(null));
 // Double-click a frame to rename it, like a page.
 framesEl.addEventListener("dblclick", (e) => {
   const row = e.target.closest("[data-snap]");
-  if (row && !e.target.closest("input")) renameFrame(row.dataset.snap);
+  if (row && !e.target.closest("input, [data-expand]")) renameFrame(row.dataset.snap);
 });
 $("#add-page").addEventListener("click", addPage);
 // Right-click a page or a frame for Rename and Delete.
@@ -2177,7 +2197,7 @@ sidebar.addEventListener("mouseover", (e) => {
   if (row) movePill(row);
   // Off the lists (the Pages label, +, the header) it fades out, since those have their
   // own hover; in the hairline gaps between rows it stays, so gliding isn't interrupted.
-  else if (!e.target.closest(".rows")) movePill(null);
+  else if (!e.target.closest(".rows") || e.target.closest(".el-tree")) movePill(null); // tree lines have their own hover
 });
 // pointerleave, not mouseleave: it fires before the canvas's pointerover, so moving
 // straight from the list onto a snapshot doesn't hide the highlight that just moved.
