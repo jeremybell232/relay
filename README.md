@@ -37,7 +37,8 @@ there are plenty of states to snapshot. Its snapshots are saved to `example/exam
 
 ## Claude Code
 
-relay comes as a Claude Code plugin with two commands, **`/relay:relay-on`** and **`/relay:relay-off`**. You need Node
+relay comes as a Claude Code plugin with three commands, **`/relay:relay-on`**, **`/relay:relay-off`** and
+**`/relay:rename-snapshots`**. You need Node
 18 or newer.
 
 1. **Add relay's marketplace.** In Claude Code, run `/plugin marketplace add jeremybell232/relay`. In the
@@ -58,13 +59,18 @@ day). Update with **Settings → Plugins → Relay → Update**, or `/plugin` �
 - `/relay:relay-on` puts the toolbar on your project's pages, starts relay, and replies in a line.
 - Ask Claude to "snap" a state and it takes the snapshot for you.
 - `/relay:relay-off` removes everything again.
+- `/relay:rename-snapshots` names your snapshots after what they show ("Employees · Filters open"),
+  from each page's headings, active tab, open dialog and so on, plus its annotations. It only renames
+  ones with generic names (just the page title, or none) unless you say "all", and open canvases
+  update straight away.
 
 **Working on relay itself?** Link the skills instead, so edits apply straight away. You also get the
-shorter `/relay` and `/relay-off`:
+shorter `/relay`, `/relay-off` and `/rename-snapshots`:
 
 ```
 ln -s "$PWD/skills/relay-on" ~/.claude/skills/relay
 ln -s "$PWD/skills/relay-off" ~/.claude/skills/relay-off
+ln -s "$PWD/skills/rename-snapshots" ~/.claude/skills/rename-snapshots
 ```
 
 `/relay:relay-on` puts the toolbar on every page of the project with as few edits as possible:

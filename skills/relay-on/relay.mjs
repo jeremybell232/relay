@@ -431,9 +431,154 @@ async function off() {
   return out;
 }
 
-const run = { add, off }[cmd];
+// ---------------------------------------------------------------- rename-snapshots
+//
+// `snapshots` prints a compact digest of each snapshot for naming: its current name,
+// page, address, and what the frozen page shows (title, headings, the active tab or nav
+// item, any open dialog, main buttons), plus its annotations. `rename <file>` applies a
+// { id: "new name" } map, through the running relay when there is one (open canvases
+// update), otherwise straight into the snapshot records.
+
+async function relayDir(root) {
+  const named = path.join(root, `${path.basename(root)}.relay`);
+  if (await exists(path.join(named, "canvas.json")) || (await fs.stat(path.join(named, "snaps")).catch(() => null))) return named;
+  for (const e of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (e.isDirectory() && e.name.endsWith(".relay")) return path.join(root, e.name);
+  }
+  return null;
+}
+
+const decode = (t) =>
+  t.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+const textOf = (h) => decode(h.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const uniq = (list, n) => [...new Set(list.filter(Boolean))].slice(0, n);
+
+// What a frozen page shows, in a few short lists (regex over the HTML; no parser needed).
+function digestHtml(html) {
+  const body = html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<template[\s\S]*?<\/template>/gi, "")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, "")
+    .replace(/<iframe[^>]*srcdoc="[^"]*"[^>]*>/gi, "<iframe>");
+  // What isn't showing doesn't describe the state: drop hidden elements (approximate,
+  // to the first matching closing tag) for everything but the dialog check below.
+  const shown = body.replace(/<(\w+)\b[^>]*(?:\shidden(?:[\s=>])|aria-hidden="true"|style="[^"]*display:\s*none)[^>]*>[\s\S]*?<\/\1>/gi, "");
+  const all = (re, from = shown) => [...from.matchAll(re)].map((m) => textOf(m[1] || m[2] || "")).filter((t) => t && t.length < 120);
+  const title = textOf((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "");
+  const headings = uniq(all(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi), 6);
+  // Active tabs / nav items: aria-current, aria-selected, aria-pressed, or an active-ish class.
+  const active = uniq(
+    all(/<(?:a|button|li|div|span)\b[^>]*(?:aria-current="(?!false)[^"]*"|aria-selected="true"|aria-pressed="true"|class="[^"]*\b(?:active|selected|is-active|current|on)\b[^"]*")[^>]*>([\s\S]*?)<\/(?:a|button|li|div|span)>/gi),
+    6,
+  );
+  // Open dialogs, drawers, popovers, menus: a <dialog open>, a dialog/menu role, or a
+  // modal/drawer/popover/sheet that isn't hidden. Named by its id or class and opening text.
+  const dialogs = uniq(
+    [...shown.matchAll(/<(dialog|div|aside|section)\b([^>]*)>([\s\S]{0,400})/gi)]
+      .filter(([, tag, attrs]) =>
+        (tag.toLowerCase() === "dialog" && /\sopen\b/i.test(attrs)) ||
+        /role="(?:dialog|alertdialog|menu)"/i.test(attrs) ||
+        /(?:class|id)="[^"]*\b(?:modal|drawer|popover|dropdown|sheet|dialog|overlay)\b[^"]*"/i.test(attrs),
+      )
+      .map(([, , attrs, inner]) => {
+        const kind = (attrs.match(/(?:id|class)="([^"]*\b(?:modal|drawer|popover|dropdown|sheet|dialog|overlay|menu)[^"\s]*)/i) || [])[1] || "dialog";
+        return `${kind}: ${textOf(inner.replace(/<[^>]*$/, "")).slice(0, 80)}`; // (a cut-off tag at the end isn't text)
+      }),
+    3,
+  );
+  const buttons = uniq(all(/<button\b[^>]*>([\s\S]*?)<\/button>/gi), 10);
+  const fields = uniq([...shown.matchAll(/<input\b[^>]*\b(?:value|placeholder)="([^"]{1,60})"/gi)].map((m) => decode(m[1])), 6);
+  const text = textOf(shown.replace(/<head[\s\S]*?<\/head>/i, "")).slice(0, 280);
+  return { title, headings, active, dialogs, buttons, fields, text };
+}
+
+async function snapshotsDigest() {
+  const dir = await relayDir(ROOT);
+  if (!dir) return { found: false, notes: [`No relay canvas in ${ROOT}. Run with --dir <project>.`] };
+  const canvas = JSON.parse((await read(path.join(dir, "canvas.json"))) || "{}");
+  const pages = Array.isArray(canvas.pages) ? canvas.pages : [{ name: "Page 1", layout: canvas.layout || {}, annotations: canvas.annotations || [] }];
+  const pageOf = new Map();
+  const notes = new Map();
+  for (const p of pages) {
+    for (const id of Object.keys(p.layout || {})) pageOf.set(id, p.name);
+    for (const a of p.annotations || []) {
+      const pts = a.type === "arrow" ? [a.from, a.to] : [a.at];
+      for (const pt of pts) if (pt?.snap && a.text) (notes.get(pt.snap) || notes.set(pt.snap, []).get(pt.snap)).push(`${a.text.trim().replace(/\s+/g, " ").slice(0, 160)}${pt.label ? ` [on ${pt.label}]` : ""}`);
+    }
+  }
+  const files = (await fs.readdir(path.join(dir, "snaps")).catch(() => [])).filter((f) => f.endsWith(".json"));
+  const metas = (await Promise.all(files.map((f) => read(path.join(dir, "snaps", f)).then((t) => JSON.parse(t || "null")).catch(() => null)))).filter(Boolean);
+  metas.sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+  const count = new Map();
+  for (const m of metas) count.set(m.label || m.title || "", (count.get(m.label || m.title || "") || 0) + 1);
+  const snapshots = [];
+  for (const m of metas) {
+    const html = (await read(path.join(dir, "snaps", `${m.id}.html`))) || "";
+    const name = m.label || "";
+    // Generic: no name of its own, just the page title, a placeholder, or shared with others.
+    const generic = !name || name === m.title || /^(untitled|snapshot|screenshot|page \d+)$/i.test(name) || count.get(name || m.title || "") > 1;
+    let where = m.url;
+    try {
+      const u = new URL(m.url);
+      where = u.pathname + u.search + u.hash;
+    } catch {}
+    snapshots.push({
+      id: m.id,
+      name: name || null,
+      generic,
+      page: pageOf.get(m.id) || null,
+      url: where,
+      viewport: m.viewport ? `${m.viewport.w}×${m.viewport.h}` : null,
+      ...digestHtml(html),
+      annotations: notes.get(m.id) || [],
+    });
+  }
+  return { found: true, dir: rel(ROOT, dir), snapshots };
+}
+
+async function renameSnapshots() {
+  const file = args[1] && !args[1].startsWith("--") ? args[1] : null;
+  const input = file ? await read(path.resolve(file)) : await new Promise((res) => {
+    let t = "";
+    process.stdin.on("data", (d) => (t += d)).on("end", () => res(t));
+  });
+  const names = JSON.parse(input || "{}");
+  const out = { renamed: [], failed: [], via: null };
+  const dir = await relayDir(ROOT);
+  const server = (await runningServers()).find((s) => s.root === ROOT);
+  out.via = server ? `relay on port ${server.port}` : "the snapshot files (relay isn't running)";
+  for (const [id, raw] of Object.entries(names)) {
+    const label = String(raw).replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!/^[a-z0-9-]+$/.test(id) || !label) {
+      out.failed.push({ id, why: "bad id or empty name" });
+      continue;
+    }
+    try {
+      if (server) {
+        const r = await fetch(`http://localhost:${server.port}/api/snapshots/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ label }),
+        });
+        if (!r.ok) throw new Error(`relay said ${r.status}`);
+      } else {
+        const f = path.join(dir, "snaps", `${id}.json`);
+        const m = JSON.parse(await fs.readFile(f, "utf8"));
+        m.label = label;
+        await fs.writeFile(f, JSON.stringify(m, null, 2));
+      }
+      out.renamed.push({ id, name: label });
+    } catch (e) {
+      out.failed.push({ id, why: e.message });
+    }
+  }
+  return out;
+}
+
+const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots }[cmd];
 if (!run) {
-  console.error(`Unknown command "${cmd}". Use add or off.`);
+  console.error(`Unknown command "${cmd}". Use add, off, snapshots or rename.`);
   process.exit(1);
 }
 console.log(JSON.stringify(await run(), null, 2));
