@@ -246,10 +246,30 @@ function fit(box = bounds()) {
 // ------------------------------------------------------------------ rendering
 
 let lastZoom = null;
+// Annotation drawing is batched to at most once per frame: wheel and drag events can
+// arrive several times a frame, and drawing once per event was wasted work.
+let inkFrame = 0;
+function requestInk() {
+  if (!inkFrame) inkFrame = requestAnimationFrame(() => {
+    inkFrame = 0;
+    renderInk();
+  });
+}
+
+// While zooming, let the browser stretch the snapshots as already drawn instead of
+// re-rendering every live page at each zoom step (the main cause of zoom lag with many
+// snapshots); they're drawn sharp again a moment after zooming stops, as in Figma.
+let zoomIdle;
+function markZooming() {
+  world.classList.add("zooming");
+  clearTimeout(zoomIdle);
+  zoomIdle = setTimeout(() => world.classList.remove("zooming"), 160);
+}
+
 function applyCamera() {
   if (camera.z !== lastZoom) {
     lastZoom = camera.z;
-    if (loaded) renderInk(); // card sizes depend on zoom past NOTE_MAX_ZOOM
+    if (loaded) requestInk(); // card sizes depend on zoom past NOTE_MAX_ZOOM
   }
   world.style.transform = worldTransform(camera);
   world.style.setProperty("--z", camera.z);
@@ -1094,10 +1114,10 @@ viewport.addEventListener(
     }
     if (w.isZoom) {
       const p = local(e);
+      markZooming();
       camera = zoomAt(camera, p.x, p.y, zoomFactor(w.dy));
     } else camera = panBy(camera, -w.dx, -w.dy);
-    applyCamera();
-    renderInk(); // handle radii track zoom
+    applyCamera(); // redraws annotations (next frame) if the zoom changed
   },
   { passive: false },
 );
