@@ -761,7 +761,7 @@
         // Adding needs a new name: until one is typed, the option says so and is disabled.
         if (o.add) name.append("Add ", Object.assign(document.createElement("b"), { textContent: `“${o.add}”` }));
         else {
-          name.textContent = "Type to add a page";
+          name.textContent = "Type to add a page…";
           el.classList.add("disabled");
           el.setAttribute("aria-disabled", "true");
         }
