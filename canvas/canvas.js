@@ -1589,7 +1589,31 @@ sidebar.addEventListener("mouseover", (e) => {
   const row = e.target.closest(".row");
   if (row) movePill(row);
 });
-sidebar.addEventListener("mouseleave", () => movePill(null));
+// pointerleave, not mouseleave: it fires before the canvas's pointerover, so moving
+// straight from the list onto a snapshot doesn't hide the highlight that just moved.
+sidebar.addEventListener("pointerleave", () => movePill(null));
+
+// The other way round: hovering a snapshot on the canvas glides the highlight to its
+// row (when the canvas would outline it: Move tool, not panning). A row scrolled out of
+// view in the list is left alone rather than highlighted over the header.
+let cardHover = null;
+function hoverCardRow(id) {
+  if (id === cardHover) return;
+  cardHover = id;
+  const row = id && framesEl.querySelector(`[data-snap="${id}"]`);
+  const area = $(".frames-section").getBoundingClientRect();
+  const r = row?.getBoundingClientRect();
+  const visible = r && !document.body.classList.contains("sidebar-closed") && r.top >= area.top && r.bottom <= area.bottom;
+  movePill(visible ? row : null);
+}
+cardsEl.addEventListener("pointerover", (e) => {
+  const card = e.target.closest(".card");
+  const live = viewport.dataset.tool === "select" && !viewport.classList.contains("panning") && !spaceDown;
+  hoverCardRow(live && card ? card.dataset.id : null);
+});
+cardsEl.addEventListener("pointerout", (e) => {
+  if (!e.relatedTarget || !e.relatedTarget.closest?.(".card")) hoverCardRow(null);
+});
 $(".frames-section").addEventListener("scroll", () => movePill(null), { passive: true });
 $("#pages-toggle").addEventListener("click", () => movePill(null));
 $("#pages-toggle").addEventListener("click", () => {
