@@ -1353,15 +1353,33 @@ function copySnapshots(cut = false) {
   return true;
 }
 
+let lastPasteView = null;
+let pasteRepeats = 0;
 async function pasteSnapshots(from = null) {
   const c = from || readClip();
   if (!c?.items?.length || VIEW_ONLY) return;
-  // Beside the originals if they're on this page (each paste a step further right),
-  // otherwise exactly where they were.
   const left = Math.min(...c.items.map((it) => it.x));
   const right = Math.max(...c.items.map((it) => it.x + it.w));
-  const clash = c.items.some((it) => doc.layout[it.id]);
-  const step = clash ? (c.pastes + 1) * (right - left + GAP_X) : 0;
+  const top = Math.min(...c.items.map((it) => it.y));
+  const bottom = Math.max(...c.items.map((it) => it.y + it.h));
+  let dx;
+  let dy = 0;
+  if (from) {
+    // Duplicate: beside the originals, a step further right each time.
+    dx = (c.pastes + 1) * (right - left + GAP_X);
+  } else {
+    // Paste: centred in the part of the canvas you're looking at (beside the sidebar),
+    // arrangement kept. Pasting again without moving the view nudges each one down
+    // and right, so they don't sit exactly on top of each other.
+    const side = document.body.classList.contains("sidebar-closed") ? 0 : sidebar.offsetWidth;
+    const mid = screenToWorld(camera, side + (viewport.clientWidth - side) / 2, viewport.clientHeight / 2);
+    const nudge = 24 / camera.z;
+    const viewKey = `${Math.round(camera.x)},${Math.round(camera.y)},${camera.z}`;
+    const repeats = lastPasteView === viewKey ? ++pasteRepeats : (pasteRepeats = 0);
+    lastPasteView = viewKey;
+    dx = mid.x - (left + right) / 2 + repeats * nudge;
+    dy = mid.y - (top + bottom) / 2 + repeats * nudge;
+  }
   pushHistory();
   const idMap = new Map();
   const reuse = c.mode === "cut" && c.pastes === 0; // the first paste after a cut moves
@@ -1373,7 +1391,7 @@ async function pasteSnapshots(from = null) {
     ownCreated.add(meta.id);
     snaps.set(meta.id, meta);
     for (const p of doc.pages) delete p.layout[meta.id]; // in case another event placed it already
-    doc.layout[meta.id] = { x: it.x + step, y: it.y }; // exactly in line with the originals
+    doc.layout[meta.id] = { x: it.x + dx, y: it.y + dy }; // the group keeps its arrangement
     idMap.set(it.id, meta.id);
   }
   // Annotations, re-attached to the pasted snapshots (the originals' own, after a cut).

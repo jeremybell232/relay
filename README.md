@@ -123,7 +123,7 @@ that can't be read cross-origin (these stay linked, which is how Google Fonts ke
 | **Tidy up** (toolbar) or ⌃⌥T | with 2+ snapshots selected: line them up in rows (tops aligned, even spacing with room for annotations), from the selection's top-left; one ⌘Z undoes it |
 | ⌫, or right-click → Delete | delete the selected annotation or snapshots, immediately |
 | ⌘D (or right-click → Duplicate) | duplicate the selected snapshots with their annotations, right beside them (again to carry on along the row) |
-| ⌘C / ⌘X / ⌘V (or right-click → Cut, Copy) | copy or cut the selected snapshots with their annotations; paste onto the page you're on (beside the originals if they're there; the first paste after a cut moves them) |
+| ⌘C / ⌘X / ⌘V (or right-click → Cut, Copy) | copy or cut the selected snapshots with their annotations; paste into the middle of the view, arrangement kept (again without moving the view nudges each one down and right; the first paste after a cut moves the originals) |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
 | double-click a snapshot's name | rename it in place |
 | ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo: annotations, moves and deleted snapshots (Ctrl on Windows) |
