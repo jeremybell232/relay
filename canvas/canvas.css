@@ -237,7 +237,7 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
   --side-hover: #ffffff0d; --side-active: #ffffff14;
 }
 body.sidebar-closed { --sidebar-w: 0px; }
-/* Registered so the toolbar can glide when --sidebar-w changes. */
+/* Registered so things centred beside the sidebar can glide when --sidebar-w changes. */
 @property --sidebar-w { syntax: "<length>"; inherits: true; initial-value: 240px; }
 body { transition: --sidebar-w var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1); }
 body.resizing-sidebar { transition: none; cursor: col-resize; } /* follow the drag exactly */
@@ -252,7 +252,9 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none; }
 }
 .side-resize:hover::after { opacity: 1; transition-delay: 150ms; }
 body.resizing-sidebar .side-resize::after { opacity: 1; transition-delay: 0s; }
-.toolbar, #empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
+/* The empty-state message centres in the canvas beside the sidebar; the toolbar stays
+   put at the window's centre however the sidebar is sized, hidden or shown. */
+#empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 .view-only { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 
 .sidebar {
