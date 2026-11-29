@@ -165,6 +165,27 @@ page you're viewing.
   (to the trash) and annotations; ⌘Z brings it all back. The last page can't be deleted.
 - Canvases from before pages open with everything on Page 1.
 
+## Performance
+
+A snapshot is a whole page, and a canvas of dozens of live pages lags. So the canvas shows a
+picture of each snapshot and only turns the ones you're looking at closely into live pages:
+- **Live:** on screen at 50% zoom or more (up to 6, nearest the middle first), the one you're
+  scrolling inside, and the one under the pointer with the Annotate tool. Everything else is a
+  picture, and snapshots off screen aren't drawn at all.
+- **Switching:** while you pan or zoom, the canvas moves as one image. Once it stops, pictures and
+  live pages swap, and text is redrawn sharp. A live page replaces its picture only once it has
+  loaded, so nothing flashes.
+- **Pictures:** relay takes them with the Chrome already on your machine, in the background
+  (headless, in a throwaway profile, closed when idle). A new snapshot gets its picture within a
+  second or two, and older snapshots get theirs the first time relay starts after updating. Chrome,
+  Chromium, Edge or Brave are found automatically; set `RELAY_CHROME` to use another. Without one
+  (or on Node older than 22), there are no pictures and snapshots stay live pages, as before.
+- **Annotations:** each remembers its element's position, so it draws correctly over a picture.
+
+Measured with 50 snapshots of a large data table (1710px wide, ~170KB each), compared with every
+snapshot live: zooming at 10% went from 25fps with 230ms hitches to a steady 60fps, panning lost its
+220ms hitches, and the canvas went from 58 live pages to none when zoomed out (3 at 100%).
+
 ## Files
 
 Relay saves into a folder named after the project it runs in, in that project's root, so
@@ -186,7 +207,8 @@ over automatically.
 <project>.relay/.gitignore        "*": the folder ignores itself, and no tracked file is touched
 <project>.relay/canvas.json       theme and pages; each page has its camera, card positions and annotations
 <project>.relay/snaps/<id>.html   frozen page
-<project>.relay/snaps/<id>.json   url, title, label, viewport, scroll position, time
+<project>.relay/snaps/<id>.json   url, title, label, viewport, scroll position, time, page height
+<project>.relay/snaps/<id>.webp   picture of the page, shown when zoomed out (see Performance)
 <project>.relay/trash/           deleted snapshots, kept a week so undo can bring them back
 ```
 

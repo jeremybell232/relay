@@ -60,7 +60,7 @@ That's the relay-off skill (`/relay:relay-off`, or `/relay-off`): `node "<base d
   removed. Hover states and stylesheets that can't be read cross-origin aren't captured.
 - The data files are `<project>.relay/canvas.json` (`pages`, each with its own `name`, `layout` and
   `annotations`) and
-  `<project>.relay/snaps/<id>.{html,json}`. Read them if the user asks what's on the canvas. An
+  `<project>.relay/snaps/<id>.{html,json,webp}` (the `.webp` is a picture of the page; read the `.html`). Read them if the user asks what's on the canvas. An
   annotation point attached to an element looks like `{snap, path, dx, dy, label}`:
   - `label` is a readable tag such as `button#clear`.
   - `path` has one list of child indices per document. Start at `documentElement` of

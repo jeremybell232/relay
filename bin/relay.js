@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
-import { watchFile } from "node:fs";
+import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -238,6 +238,201 @@ const asPages = (doc) => {
 };
 const newId = () => `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 
+// ---------------------------------------------------------------- previews
+//
+// The canvas shows a picture of each snapshot when zoomed out and only keeps the few
+// you're looking at closely as live pages; dozens of live pages are what made big
+// canvases lag. Pictures are taken with the Chrome already installed on this machine,
+// headless, through its DevTools protocol (Node's built-in WebSocket), in a throwaway
+// profile. No Chrome (or an old Node) just means no pictures: everything stays live.
+
+const PREVIEW_VERSION = 1; // bump to re-render every picture after changing how they're taken
+const CHROME_PATHS = {
+  darwin: [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+  ],
+  linux: ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"],
+  win32: [
+    `${process.env["PROGRAMFILES"]}\\Google\\Chrome\\Application\\chrome.exe`,
+    `${process.env["PROGRAMFILES(X86)"]}\\Google\\Chrome\\Application\\chrome.exe`,
+    `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`,
+    `${process.env["PROGRAMFILES(X86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`,
+  ],
+};
+let chromePath;
+async function findChrome() {
+  if (chromePath !== undefined) return chromePath;
+  chromePath = null;
+  if (typeof WebSocket !== "function") return null; // Node 22+
+  for (const p of [process.env.RELAY_CHROME, ...(CHROME_PATHS[process.platform] || [])].filter(Boolean)) {
+    if (await exists(p)) return (chromePath = p);
+  }
+  return null;
+}
+
+// One headless Chrome, started on demand and closed when idle.
+let browser = null; // { proc, ws, send, on, session }
+let browserIdle;
+async function getBrowser() {
+  clearTimeout(browserIdle);
+  if (browser) return browser;
+  const exe = await findChrome();
+  if (!exe) return null;
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), `relay-chrome-${process.pid}-`));
+  const proc = spawn(exe, [
+    "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
+    "--no-default-browser-check", "--disable-extensions", "--hide-scrollbars", "--mute-audio",
+    "--disable-background-networking", "--disable-sync", "--force-color-profile=srgb", "about:blank",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  const wsUrl = await new Promise((resolve, reject) => {
+    let err = "";
+    const t = setTimeout(() => reject(new Error("Chrome didn't start")), 15000);
+    proc.stderr.on("data", (d) => {
+      err += d;
+      const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) clearTimeout(t), resolve(m[1]);
+    });
+    proc.on("exit", () => reject(new Error("Chrome exited")));
+  });
+  const ws = new WebSocket(wsUrl);
+  await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = reject)));
+  let seq = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+    } else for (const l of listeners) l(msg);
+  };
+  const send = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const id = ++seq;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  const close = () => {
+    try { ws.close(); } catch {}
+    proc.kill();
+    try {
+      rmSync(profile, { recursive: true, force: true }); // synchronous: this can run as relay exits
+    } catch {}
+    browser = null;
+  };
+  proc.on("exit", () => (browser = null));
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  await send("Page.enable", {}, sessionId);
+  browser = { send: (m, p) => send(m, p, sessionId), on: (f) => listeners.add(f), off: (f) => listeners.delete(f), session: sessionId, close };
+  return browser;
+}
+process.on("exit", () => browser?.close());
+// Profiles left by a relay that didn't get to clean up (killed, crashed).
+try {
+  for (const name of readdirSync(os.tmpdir())) {
+    const m = name.match(/^relay-chrome-(\d+)-/);
+    if (!m) continue;
+    let alive = false;
+    try {
+      process.kill(Number(m[1]), 0);
+      alive = true;
+    } catch {}
+    if (!alive) rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+  }
+} catch {}
+
+// Restores the scroll positions the capture recorded (as the canvas does), then waits
+// for fonts and images, then reports the page's real height.
+const SETTLE = `(async () => {
+  const restore = async (d) => {
+    for (const el of d.querySelectorAll("[data-relay-scroll-el]")) {
+      const [x, y] = el.dataset.relayScrollEl.split(",").map(Number);
+      el.scrollLeft = x; el.scrollTop = y;
+    }
+    for (const f of d.querySelectorAll("iframe[data-relay-scroll]")) {
+      if (f.contentDocument?.readyState !== "complete") await new Promise((r) => { f.addEventListener("load", r, { once: true }); setTimeout(r, 2000); });
+      try {
+        const [x, y] = f.dataset.relayScroll.split(",").map(Number);
+        f.contentWindow.scrollTo(x, y);
+        await restore(f.contentDocument);
+      } catch {}
+    }
+  };
+  await restore(document);
+  await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]);
+  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+  return Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+})()`;
+
+async function renderPreview(id) {
+  const file = path.join(SNAPS, `${id}.json`);
+  const meta = JSON.parse(await fs.readFile(file, "utf8"));
+  const b = await getBrowser();
+  if (!b) return false;
+  const w = Math.max(320, Math.min(4000, meta.viewport?.w || 1280));
+  const h0 = Math.max(200, meta.viewport?.h || meta.docHeight || 800);
+  await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h0, deviceScaleFactor: 1, mobile: false });
+  const loaded = new Promise((resolve) => {
+    const t = setTimeout(done, 10000);
+    function done() { clearTimeout(t); b.off(on); resolve(); }
+    function on(msg) { if (msg.method === "Page.loadEventFired" && msg.sessionId === b.session) done(); }
+    b.on(on);
+  });
+  await b.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/snaps/${id}.html` });
+  await loaded;
+  const { result } = await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true, returnByValue: true });
+  const h = Math.max(100, Math.min(16000, Math.round(result?.value || meta.docHeight || h0)));
+  await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true }); // re-settle at the full height
+  const { data } = await b.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
+  await fs.writeFile(path.join(SNAPS, `${id}.webp`), Buffer.from(data, "base64"));
+  // The page's real height becomes the card's height, so picture and live page match.
+  const latest = JSON.parse(await fs.readFile(file, "utf8").catch(() => "null"));
+  if (!latest) return false; // deleted meanwhile
+  latest.pageHeight = h;
+  latest.preview = { w, h, v: Date.now(), r: PREVIEW_VERSION };
+  await fs.writeFile(file, JSON.stringify(latest, null, 2));
+  broadcast("updated", latest);
+  return true;
+}
+
+// Pictures are taken one at a time, newest first; Chrome closes after a quiet spell.
+const previewQueue = [];
+let previewing = false;
+function queuePreview(id, front = false) {
+  if (previewQueue.includes(id)) return;
+  front ? previewQueue.unshift(id) : previewQueue.push(id);
+  pumpPreviews();
+}
+async function pumpPreviews() {
+  if (previewing) return;
+  previewing = true;
+  while (previewQueue.length) {
+    const id = previewQueue.shift();
+    if (!(await exists(path.join(SNAPS, `${id}.html`)))) continue;
+    try {
+      if (!(await renderPreview(id))) break; // no Chrome: stop trying
+    } catch (e) {
+      console.error(`relay: couldn't take a preview of ${id}: ${e.message}`);
+      browser?.close(); // start fresh for the next one
+    }
+  }
+  previewing = false;
+  clearTimeout(browserIdle);
+  browserIdle = setTimeout(() => browser?.close(), 20000);
+}
+// Snapshots taken before previews existed (or with an older renderer) get one now.
+async function backfillPreviews() {
+  if (!(await findChrome())) return;
+  const metas = (await listSnapshots()).reverse();
+  for (const m of metas) if (!m.preview || m.preview.r !== PREVIEW_VERSION) queuePreview(m.id);
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
@@ -298,6 +493,7 @@ async function handle(req, res) {
     await fs.writeFile(path.join(SNAPS, `${id}.html`), html);
     await fs.writeFile(path.join(SNAPS, `${id}.json`), JSON.stringify(record, null, 2));
     broadcast("snapshot", record);
+    queuePreview(id, true);
     refreshStaticCanvas();
     console.log(`  ◉ ${id}  ${record.label || record.title || record.url}`);
     return send(res, 201, record);
@@ -325,7 +521,7 @@ async function handle(req, res) {
     if (!ID_RE.test(id)) return send(res, 400, { error: "Bad id" });
     // Into the trash rather than gone, so it can be restored (undo).
     const now = new Date();
-    for (const ext of ["html", "json"]) {
+    for (const ext of ["html", "json", "webp"]) {
       const from = path.join(SNAPS, `${id}.${ext}`);
       await fs.rename(from, path.join(TRASH, `${id}.${ext}`)).catch(() => {});
       await fs.utimes(path.join(TRASH, `${id}.${ext}`), now, now).catch(() => {}); // the week starts now
@@ -339,12 +535,21 @@ async function handle(req, res) {
   if (restore && req.method === "POST") {
     const id = restore[1];
     if (!ID_RE.test(id)) return send(res, 400, { error: "Bad id" });
-    for (const ext of ["html", "json"]) await fs.rename(path.join(TRASH, `${id}.${ext}`), path.join(SNAPS, `${id}.${ext}`)).catch(() => {});
+    for (const ext of ["html", "json", "webp"]) await fs.rename(path.join(TRASH, `${id}.${ext}`), path.join(SNAPS, `${id}.${ext}`)).catch(() => {});
     const meta = await fs.readFile(path.join(SNAPS, `${id}.json`), "utf8").then(JSON.parse).catch(() => null);
     if (!meta) return send(res, 404, { error: "Not in the trash any more" });
     broadcast("restored", meta);
     refreshStaticCanvas();
     return send(res, 200, meta);
+  }
+
+  // A snapshot's picture. Its URL carries a version, so it can be cached for good.
+  const pic = p.match(/^\/snaps\/([^/]+)\.webp$/);
+  if (pic && req.method === "GET") {
+    if (!ID_RE.test(pic[1])) return send(res, 400, "Bad id", "text/plain");
+    const img = await fs.readFile(path.join(SNAPS, `${pic[1]}.webp`)).catch(() => null);
+    if (!img) return send(res, 404, "Not found", "text/plain");
+    return send(res, 200, img, "image/webp", { "Cache-Control": "public, max-age=31536000, immutable" });
   }
 
   const snap = p.match(/^\/snaps\/([^/]+)\.html$/);
@@ -451,6 +656,7 @@ server.on("error", async (err) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
+  backfillPreviews().catch(() => {});
   if (OPEN) openBrowser(URL_);
   refreshStaticCanvas(); // bring canvas.html up to date with whatever is on disk
   console.log(`relay → http://localhost:${PORT}

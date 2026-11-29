@@ -61,7 +61,7 @@ const ann = (id) => doc.annotations.find((a) => a.id === id);
 // Cards show the whole page. Its height starts as what the capture measured and is
 // corrected once the frozen page has loaded and can be measured directly.
 const pageHeights = new Map(); // snapshot id -> measured page height
-const pageHeight = (meta) => pageHeights.get(meta.id) || meta.docHeight || meta.viewport?.h || 800;
+const pageHeight = (meta) => pageHeights.get(meta.id) || meta.pageHeight || meta.docHeight || meta.viewport?.h || 800;
 const sizeOf = (meta) => ({ w: meta.viewport?.w || 1280, h: pageHeight(meta) + HEADER });
 const pathOf = (meta) => {
   try {
@@ -272,6 +272,7 @@ function markMoving() {
   moveIdle = setTimeout(() => {
     viewport.classList.remove("moving");
     world.classList.remove("zooming");
+    scheduleDetail(); // settled: swap pictures and live pages
   }, 160);
 }
 
@@ -281,6 +282,7 @@ function applyCamera() {
     if (loaded) requestInk(); // card sizes depend on zoom past NOTE_MAX_ZOOM
   }
   world.style.transform = worldTransform(camera);
+  if (loaded) scheduleDetail(); // culling follows the view every frame
   world.style.setProperty("--z", camera.z);
   const pct = `${Math.round(camera.z * 100)}%`;
   if (zoomLabel.textContent !== pct) zoomLabel.textContent = pct; // panning shouldn't re-lay-out the toolbar
@@ -302,10 +304,7 @@ function cardFor(meta) {
       <span class="label"></span><span class="path"></span><span class="time"></span>
       ${VIEW_ONLY ? "" : `<a href="/snaps/${meta.id}.html" target="_blank" title="Open this snapshot in a new tab">Preview ↗</a>`}
     </header>
-    <div class="frame" style="height:${ph}px">
-      <iframe sandbox="allow-same-origin" loading="lazy" scrolling="no" width="${w}" height="${ph}"></iframe>
-      <div class="shield"></div>
-    </div>
+    <div class="frame" style="height:${ph}px"><div class="shield"></div></div>
     <div class="dims" aria-hidden="true"></div>`;
   el.querySelector(".label").textContent = meta.label || meta.title || "Untitled";
   el.querySelector(".path").textContent = pathOf(meta);
@@ -316,7 +315,48 @@ function cardFor(meta) {
     dims.title = "Browser window size when this was captured";
   }
   el.querySelector(".time").textContent = timeFmt.format(new Date(meta.createdAt));
-  const frame = el.querySelector("iframe");
+  return el;
+}
+
+// ------------------------------------------------------------------ level of detail
+//
+// A live snapshot is a whole frozen page (thousands of elements) the browser has to
+// keep laid out and painted; dozens of them are what made big canvases lag. So each
+// card shows relay's picture of the page, and only a few become live pages: ones on
+// screen and big enough to read, the one you're scrolling inside, and the one you're
+// pointing at with the Annotate tool. Cards off screen draw nothing at all. Without a
+// picture (no Chrome on this machine, or one not taken yet) a card is live, as before.
+
+const LIVE_ZOOM = 0.5; // on-screen scale at which a snapshot becomes a live page
+const MAX_LIVE = 6;
+const forcedLive = new Set(); // ids kept live for the Annotate tool
+const measured = new Set(); // ids whose live page has loaded this session (annotation boxes taken)
+const hasPreview = (meta) => !STATIC && !!meta.preview;
+const previewUrl = (meta) => `/snaps/${meta.id}.webp?v=${meta.preview.v}`;
+
+function showPicture(el, meta) {
+  const frameBox = el.querySelector(".frame");
+  let img = frameBox.querySelector("img.preview");
+  if (!img) {
+    img = Object.assign(document.createElement("img"), { className: "preview", alt: "", decoding: "async", draggable: false });
+    frameBox.prepend(img);
+  }
+  const src = previewUrl(meta);
+  if (img.getAttribute("src") !== src) img.src = src;
+  img.hidden = false;
+  const frame = frameBox.querySelector("iframe");
+  if (frame) frame.remove(); // the live page goes; the picture is already showing
+  el.dataset.mode = "picture";
+}
+
+function showLive(el, meta) {
+  if (el.dataset.mode === "live") return;
+  el.dataset.mode = "live";
+  const frameBox = el.querySelector(".frame");
+  const { w } = sizeOf(meta);
+  const ph = pageHeight(meta);
+  const frame = Object.assign(document.createElement("iframe"), { scrolling: "no", width: w, height: ph });
+  frame.setAttribute("sandbox", "allow-same-origin");
   // allow-same-origin without allow-scripts: nothing in the page runs, but we can
   // still measure it and restore the scroll positions of containers inside it.
   frame.addEventListener("load", () => {
@@ -328,14 +368,70 @@ function cardFor(meta) {
       if (h && Math.abs(h - pageHeight(meta)) > 1) {
         pageHeights.set(meta.id, h);
         frame.height = h;
-        el.querySelector(".frame").style.height = `${h}px`;
+        frameBox.style.height = `${h}px`;
       }
     } catch {}
-    renderInk(); // anchored annotations can now find their elements
+    // The picture stays underneath until the live page is ready, so nothing flashes.
+    const img = frameBox.querySelector("img.preview");
+    if (img && el.dataset.mode === "live") img.hidden = true;
+    requestInk(); // anchored annotations can now find their elements (and remember them)
+    // Measured (an element that can't be found stays unmeasured, but won't keep the
+    // page live forever); then it can go back to being a picture if it's small.
+    setTimeout(() => {
+      measured.add(meta.id);
+      scheduleDetail();
+    }, 100);
   });
+  frameBox.querySelector(".shield").before(frame);
   if (STATIC) frame.srcdoc = STATIC.pages[meta.id] || "";
   else frame.src = `/snaps/${meta.id}.html`;
-  return el;
+}
+
+let detailFrame = 0;
+function scheduleDetail() {
+  if (!detailFrame) detailFrame = requestAnimationFrame(updateDetail);
+}
+// moving: true while the view is moving; then only culling runs (cheap), and pictures
+// and live pages swap once it stops.
+function updateDetail() {
+  detailFrame = 0;
+  const moving = viewport.classList.contains("moving") || !!gesture;
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  const z = camera.z;
+  const margin = 0.25; // draw a little beyond the edges, so panning doesn't reveal blanks
+  const candidates = [];
+  for (const el of cardsEl.children) {
+    const id = el.dataset.id;
+    const meta = id && snaps.get(id);
+    const at = id && doc.layout[id];
+    if (!meta || !at) continue;
+    const { w, h } = sizeOf(meta);
+    const x = camera.x + at.x * z;
+    const y = camera.y + at.y * z;
+    const visible = x + w * z > -vw * margin && x < vw * (1 + margin) && y + h * z > -vh * margin && y < vh * (1 + margin);
+    el.classList.toggle("offscreen", !visible);
+    if (!hasPreview(meta)) {
+      if (visible || el.dataset.mode === "live") showLive(el, meta); // no picture: live once seen
+      continue;
+    }
+    if (moving && el.dataset.mode) continue; // swap pictures and live pages once the view settles
+    // Annotations remember their element's box so they can draw over a picture; a
+    // snapshot with annotations not measured yet (made before pictures) goes live once.
+    const unmeasured = !measured.has(id) && doc.annotations.some((a) => pointsOf(a).some((p) => p.snap === id && !p.box));
+    const must = liveCard === id || forcedLive.has(id) || unmeasured;
+    const want = must || (visible && z >= LIVE_ZOOM);
+    const d = Math.hypot(x + (w * z) / 2 - vw / 2, y + (h * z) / 2 - vh / 2);
+    candidates.push({ el, meta, want, must, d });
+  }
+  candidates.sort((a, b) => b.must - a.must || a.d - b.d);
+  let live = 0;
+  for (const c of candidates) {
+    if (c.want && (c.must || live < MAX_LIVE)) {
+      live++;
+      showLive(c.el, c.meta);
+    } else if (c.el.dataset.mode !== "picture") showPicture(c.el, c.meta);
+  }
 }
 
 // Same-origin iframes inside a snapshot were frozen too; put them back where they were scrolled.
@@ -372,6 +468,7 @@ function renderCards() {
     el.classList.toggle("selected", selection?.kind === "snap" && selection.id === meta.id);
     el.classList.toggle("live", liveCard === meta.id);
   }
+  scheduleDetail();
   for (const el of [...cardsEl.children]) {
     if (seen.has(el.dataset.id) || el.classList.contains("leaving")) continue;
     if (snaps.has(el.dataset.id)) {
@@ -454,6 +551,25 @@ function elementAt(w) {
     }
   }
   return null;
+}
+
+// An annotation's element box, from the live page when it's loaded (and remembered on
+// the annotation, relative to its card), or else from the last time it was seen, so
+// annotations still draw correctly over a picture.
+let boxesChanged = false;
+function anchorBox(p) {
+  const at = doc.layout[p.snap];
+  if (!at) return null;
+  const b = locate(p.snap, p.path);
+  if (b) {
+    const box = { x: Math.round(b.x - at.x), y: Math.round(b.y - at.y), w: Math.round(b.w), h: Math.round(b.h) };
+    if (!p.box || p.box.x !== box.x || p.box.y !== box.y || p.box.w !== box.w || p.box.h !== box.h) {
+      p.box = box;
+      boxesChanged = true;
+    }
+    return b;
+  }
+  return p.box ? { x: at.x + p.box.x, y: at.y + p.box.y, w: p.box.w, h: p.box.h } : null;
 }
 
 // World-space box of an anchored element, or null while its card's frame isn't loaded.
@@ -547,7 +663,7 @@ function layoutNotes(notes) {
       continue;
     }
     // The dot sits on the element's edge facing the annotation, at its vertical centre.
-    const b = locate(a.at.snap, a.at.path);
+    const b = anchorBox(a.at);
     const anchor = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : resolve(a.at);
     // Whichever side of the frame the element is closer to.
     const side = b
@@ -645,7 +761,7 @@ function shapeEls(a, cls = "shape") {
 // Outline an element the way a design tool does, with its tag as a label.
 // The thin blue box Figma draws around an annotation's element.
 function highlight(target) {
-  const b = locate(target.snap, target.path);
+  const b = target.dx === undefined ? locate(target.snap, target.path) : anchorBox(target);
   if (!b) return [];
   return [svg("rect", { x: b.x, y: b.y, width: b.w, height: b.h, class: "highlight", "stroke-width": 1.5 / camera.z })];
 }
@@ -665,6 +781,13 @@ function outline(target, cls) {
 }
 
 function renderInk() {
+  drawInk();
+  if (boxesChanged) {
+    boxesChanged = false;
+    save(); // remembered element boxes go into canvas.json, so this happens once
+  }
+}
+function drawInk() {
   shapesEl.replaceChildren();
   handlesEl.replaceChildren();
   hoverEl.replaceChildren();
@@ -782,7 +905,13 @@ function render() {
 
 function setTool(t) {
   tool = t;
-  if (t === "select") setHover(null);
+  if (t === "select") {
+    setHover(null);
+    if (forcedLive.size) {
+      forcedLive.clear();
+      scheduleDetail();
+    }
+  }
   viewport.classList.add("no-target"); // until the pointer reaches an element
   viewport.dataset.tool = t;
   document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
@@ -795,7 +924,7 @@ function select(sel) {
 
 function setLive(id) {
   liveCard = id;
-  renderCards();
+  renderCards(); // (and the detail pass makes it a live page)
 }
 
 // ------------------------------------------------------------------ notes
@@ -921,6 +1050,12 @@ viewport.addEventListener("pointermove", (e) => {
   if (!gesture || gesture.type === "draw") {
     // Drawing tools highlight the element an annotation would attach to.
     if (tool !== "select" && !spaceDown) {
+      const under = e.target.closest?.(".card")?.dataset.id;
+      if (under && !forcedLive.has(under)) {
+        forcedLive.add(under); // annotating needs the live page to find elements
+        if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
+        scheduleDetail();
+      }
       const hit = elementAt(toWorld(e));
       setHover(hit && { snap: hit.snap, path: hit.path, label: describe(hit.el) });
       viewport.classList.toggle("no-target", !hit); // faded cursor off the snapshots
@@ -988,6 +1123,7 @@ function endGesture() {
   gesture = null;
   viewport.classList.remove("panning");
   if (!viewport.classList.contains("moving")) world.classList.remove("zooming");
+  scheduleDetail(); // a drag of the view (or a card) ended: settle pictures and live pages
   draftEl.replaceChildren();
   if (g.type === "draw") {
     const { start, end } = g;
@@ -1446,8 +1582,14 @@ async function setLabel(id, label) {
 function updateSnap(meta) {
   if (!snaps.has(meta.id)) return;
   snaps.set(meta.id, { ...snaps.get(meta.id), ...meta });
-  const label = cardsEl.querySelector(`.card[data-id="${meta.id}"] .label`);
+  const card = cardsEl.querySelector(`.card[data-id="${meta.id}"]`);
+  const label = card?.querySelector(".label");
   if (label) label.textContent = meta.label || meta.title || "Untitled";
+  // A new picture (or the page's measured height) from the server.
+  const full = snaps.get(meta.id);
+  if (card && !pageHeights.has(meta.id)) card.querySelector(".frame").style.height = `${pageHeight(full)}px`;
+  if (card?.dataset.mode === "picture" && full.preview) showPicture(card, full);
+  scheduleDetail();
   renderSidebar();
 }
 

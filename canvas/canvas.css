@@ -108,6 +108,13 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card header a:hover, .card header button:hover { background: color-mix(in oklab, var(--select) 12%, transparent); }
 .card .frame { position: relative; overflow: hidden; background: #fff; }
 .card iframe { display: block; border: 0; pointer-events: none; }
+/* A card shows relay's picture of the page, with the live page laid over it when it's
+   live (the picture stays underneath until the page has loaded, so nothing flashes). */
+.card .frame > img.preview, .card .frame > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.card .frame > img.preview { display: block; object-fit: fill; user-select: none; -webkit-user-drag: none; }
+.card .frame > img.preview[hidden] { display: none; }
+/* Off screen: nothing inside the frame is drawn at all. */
+.card.offscreen .frame { content-visibility: hidden; }
 .card .shield { position: absolute; inset: 0; }
 .card .frame { clip-path: inset(0); }
 .card.live .shield { cursor: ns-resize; }
