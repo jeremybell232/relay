@@ -330,6 +330,8 @@
         border-radius: 8px; background: #383838; color: var(--fg); overflow: hidden; cursor: text; transition: background 140ms, box-shadow 140ms; }
       .page:hover { background: #3e3e3e; }
       .page:focus-within { background: #383838; box-shadow: inset 0 0 0 1px var(--blue); }
+      .page.editing { width: 220px; max-width: 220px; } /* while typing a page name */
+      .page.editing .combo { flex: 1 1 auto; }
       .page > svg { width: 14px; height: 14px; color: var(--muted); }
       /* The field sizes to its text: an invisible copy sets the width. */
       .combo { position: relative; min-width: 0; flex: 0 1 auto; display: block; }
@@ -783,7 +785,20 @@
     loadPages(); // pick up pages added or renamed since
   };
   // Closing without a choice puts the current page's name back: it's never empty.
+  // Typing widens the field to a fixed width (room to type a name without the bar
+  // jittering per keystroke); closing settles it back to the page's name. Both ease.
+  const resizeBox = (change) => {
+    const before = pageBox.getBoundingClientRect().width;
+    change();
+    const after = pageBox.getBoundingClientRect().width;
+    if (Math.abs(after - before) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    pageBox.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
+  };
   const closeMenu = () => {
+    resizeBox(() => {
+      pageBox.classList.remove("editing");
+      setText(currentPage().name);
+    });
     pageBox.classList.remove("open");
     menu.classList.remove("open");
     pageInput.setAttribute("aria-expanded", "false");
@@ -827,6 +842,7 @@
     if (root.activeElement === pageInput && !isOpen()) openMenu();
   });
   pageInput.addEventListener("input", () => {
+    if (!pageBox.classList.contains("editing")) resizeBox(() => pageBox.classList.add("editing"));
     typed = true;
     sizer.textContent = pageInput.value || " ";
     if (!isOpen()) openMenu();
