@@ -484,6 +484,11 @@
   };
   let corner = CORNERS.includes(store.get("relay:corner")) ? store.get("relay:corner") : "bottom-right";
   addEventListener("resize", () => place(corner, false));
+  // The bar changes width after it's placed (the page picker fills in its page name),
+  // so keep it anchored to its corner whenever its size changes.
+  new ResizeObserver(() => {
+    if (host.isConnected && !host.classList.contains("dragging")) place(corner, false);
+  }).observe(host);
 
   const grip = $(".grip");
   grip.addEventListener("pointerdown", (e) => {
