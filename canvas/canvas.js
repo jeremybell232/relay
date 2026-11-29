@@ -1298,24 +1298,38 @@ const writeClip = (c) => {
   } catch {}
 };
 
-function copySnapshots(cut = false) {
+// The selected snapshots and the annotations that belong entirely to them.
+function selectionClip(mode) {
   const ids = [...selectedSnaps].filter((id) => snaps.has(id) && doc.layout[id]);
-  if (!ids.length || VIEW_ONLY) return false;
+  if (!ids.length || VIEW_ONLY) return null;
   const set = new Set(ids);
   const items = ids.map((id) => ({ id, ...doc.layout[id], ...sizeOf(snaps.get(id)) }));
-  // Annotations that belong entirely to the copied snapshots go with them.
   const annotations = doc.annotations.filter((a) => {
     const on = snapsOf(a);
     return on.length && on.every((sid) => set.has(sid));
   });
-  writeClip({ mode: cut ? "cut" : "copy", items, annotations: JSON.parse(JSON.stringify(annotations)), pastes: 0 });
+  return { mode, items, annotations: JSON.parse(JSON.stringify(annotations)), pastes: 0 };
+}
+
+// ⌘D: copies right beside the selection (the clipboard is left alone); the copies are
+// selected, so pressing it again carries on along the row.
+function duplicateSnapshots() {
+  const c = selectionClip("copy");
+  if (c) pasteSnapshots(c);
+}
+
+function copySnapshots(cut = false) {
+  const c = selectionClip(cut ? "cut" : "copy");
+  if (!c) return false;
+  const ids = c.items.map((it) => it.id);
+  writeClip(c);
   showToast(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 snapshot" : `${ids.length} snapshots`}`);
   if (cut) deleteSnapshots(ids);
   return true;
 }
 
-async function pasteSnapshots() {
-  const c = readClip();
+async function pasteSnapshots(from = null) {
+  const c = from || readClip();
   if (!c?.items?.length || VIEW_ONLY) return;
   // Beside the originals if they're on this page (each paste a step further right),
   // otherwise exactly where they were.
@@ -1348,7 +1362,7 @@ async function pasteSnapshots() {
     }
     if (ok) doc.annotations.push(copy);
   }
-  writeClip({ ...c, mode: "copy", pastes: c.pastes + 1 });
+  if (!from) writeClip({ ...c, mode: "copy", pastes: c.pastes + 1 }); // (a duplicate leaves the clipboard alone)
   selectSnaps([...idMap.values()]);
   save();
   if (!idMap.size) showToast("Nothing to paste");
@@ -1380,7 +1394,7 @@ function openMenu(x, y, kind, id) {
   const del = menu.querySelector('[data-action="delete"]');
   rename.hidden = kind === "ann";
   menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann";
-  for (const a of ["cut", "copy"]) menu.querySelector(`[data-action="${a}"]`).hidden = kind !== "snap" && kind !== "frame";
+  for (const a of ["cut", "copy", "duplicate"]) menu.querySelector(`[data-action="${a}"]`).hidden = kind !== "snap" && kind !== "frame";
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
@@ -1420,6 +1434,10 @@ menu.addEventListener("click", (e) => {
   if (!action) return;
   closeMenu();
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
+  if (action === "duplicate") {
+    if (!selectedSnaps.has(id)) select({ kind: "snap", id });
+    return duplicateSnapshots();
+  }
   if (action === "cut" || action === "copy") {
     if (!selectedSnaps.has(id)) select({ kind: "snap", id });
     return copySnapshots(action === "cut");
@@ -1654,6 +1672,10 @@ addEventListener("keydown", (e) => {
     return e.shiftKey ? redo() : undo();
   }
   if (mod && e.key.toLowerCase() === "y") return redo();
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
+    e.preventDefault(); // not the browser's bookmark
+    return duplicateSnapshots();
+  }
   if (mod && !e.shiftKey && !e.altKey && ["c", "x", "v"].includes(e.key.toLowerCase())) {
     const k = e.key.toLowerCase();
     if (k === "v") {
