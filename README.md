@@ -19,8 +19,10 @@ A small toolbar appears in the bottom-right corner. Its screen-size buttons swit
 mobile show the page at that size in a device frame, and snapshots capture it at that size. Type an optional label, click **Snap** (or press
 **⌥⇧S**), then open **Canvas ↗**. If relay isn't running, the script tag fails quietly.
 
-The page picker at the start of the toolbar chooses which canvas page snapshots go to. It always
-shows a page: until you pick one it follows the page open on the canvas, and your pick is remembered.
+The page picker at the start of the toolbar chooses which canvas page snapshots go to. It's a
+combobox: type to filter your pages, or type a new name and choose **Add "…"** (or **Add page** for
+the next "Page N"). It always shows a page: leaving it without choosing puts the current page back,
+until you pick one it follows the page open on the canvas, and your pick is remembered.
 If the canvas is open, it switches to that page to show the new snapshot.
 
 ## Try it on the demo app

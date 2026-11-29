@@ -218,6 +218,23 @@ const refreshStaticCanvas = () => {
   staticTimer = setTimeout(() => writeStaticCanvas().catch((e) => console.error("relay: couldn't write canvas.html:", e.message)), 400);
 };
 
+// canvas.json is written by canvas tabs and by the toolbar (adding pages); one at a time.
+let canvasQueue = Promise.resolve();
+const canvasLock = (fn) => (canvasQueue = canvasQueue.then(fn, fn));
+const readCanvas = async () => {
+  try {
+    return JSON.parse(await fs.readFile(CANVAS, "utf8"));
+  } catch {
+    return { version: 1, camera: null, layout: {}, annotations: [] };
+  }
+};
+// Canvases from before pages keep everything on one page; lift it into Page 1 (the
+// same migration the canvas does on load).
+const asPages = (doc) => {
+  if (Array.isArray(doc.pages) && doc.pages.length) return doc;
+  const { camera = null, layout = {}, annotations = [], ...rest } = doc;
+  return { ...rest, version: 2, activePage: "p1", pages: [{ id: "p1", name: "Page 1", camera, layout, annotations }] };
+};
 const newId = () => `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 
 async function handle(req, res) {
@@ -331,12 +348,50 @@ async function handle(req, res) {
 
   if (p === "/api/canvas" && req.method === "PUT") {
     const body = await readBody(req);
-    JSON.parse(body); // refuse to persist anything that isn't JSON
-    await writeAtomic(CANVAS, body);
-    // Other open canvas tabs pick the change up; the tab that saved ignores its own.
-    broadcast("canvas", { tab: req.headers["x-relay-tab"] || null });
+    const incoming = JSON.parse(body); // refuse to persist anything that isn't JSON
+    let kept = false;
+    await canvasLock(async () => {
+      // Pages added from the toolbar while a canvas tab had unsaved changes aren't in
+      // that tab's copy yet; keep them instead of letting its save drop them.
+      // (Pages can't be deleted from the canvas, so a page missing here was never seen.)
+      const current = await readCanvas();
+      if (Array.isArray(incoming.pages) && Array.isArray(current.pages)) {
+        const have = new Set(incoming.pages.map((pg) => pg && pg.id));
+        const missing = current.pages.filter((pg) => pg && pg.id && !have.has(pg.id));
+        if (missing.length) {
+          incoming.pages.push(...missing);
+          kept = true;
+        }
+      }
+      await writeAtomic(CANVAS, kept ? JSON.stringify(incoming, null, 1) : body);
+    });
+    // Other open canvas tabs pick the change up; the tab that saved ignores its own,
+    // unless pages were kept that it doesn't know about yet.
+    broadcast("canvas", { tab: kept ? null : req.headers["x-relay-tab"] || null });
     refreshStaticCanvas();
     return send(res, 200, { ok: true });
+  }
+
+  // Add a page (from the toolbar's page picker). Open canvases pick it up.
+  if (p === "/api/pages" && req.method === "POST") {
+    const { name } = JSON.parse((await readBody(req)) || "{}");
+    let page;
+    await canvasLock(async () => {
+      const doc = asPages(await readCanvas());
+      const taken = new Set(doc.pages.map((pg) => pg.name));
+      let title = String(name || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!title) {
+        let n = doc.pages.length + 1;
+        while (taken.has(`Page ${n}`)) n++;
+        title = `Page ${n}`;
+      }
+      page = { id: `p${randomBytes(4).toString("hex")}`, name: title, camera: null, layout: {}, annotations: [] };
+      doc.pages.push(page);
+      await writeAtomic(CANVAS, JSON.stringify(doc, null, 1));
+    });
+    broadcast("canvas", { tab: null });
+    refreshStaticCanvas();
+    return send(res, 201, { id: page.id, name: page.name });
   }
 
   send(res, 404, { error: "Not found" });

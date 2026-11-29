@@ -324,15 +324,24 @@
       /* The bar and its popups sit above the device stage. */
       .bar { position: relative; z-index: 2; }
       .toast, .tip, .menu { z-index: 3; }
-      /* Page picker: which canvas page snapshots go to. A recessed field like the name
-         input, opening a Figma-style dark menu. Always shows a page. */
-      .page { height: 38px; max-width: 148px; overflow: hidden; padding: 0 8px 0 10px; margin-left: 2px; gap: 6px; background: #383838; color: var(--fg); }
-      .page:hover, .page[aria-expanded="true"] { background: #3e3e3e; }
-      .page[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--blue); }
-      .page svg { width: 14px; height: 14px; color: var(--muted); }
-      .page .chev { width: 12px; height: 12px; transition: transform 160ms ease; }
-      .page[aria-expanded="true"] .chev { transform: rotate(180deg); }
-      .page-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* Page picker: a combobox for which canvas page snapshots go to. Type to find a
+         page or name a new one; the list ends with an Add option. Never empty. */
+      .page { height: 38px; max-width: 168px; display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 0 10px; margin-left: 2px;
+        border-radius: 8px; background: #383838; color: var(--fg); overflow: hidden; cursor: text; transition: background 140ms, box-shadow 140ms; }
+      .page:hover { background: #3e3e3e; }
+      .page:focus-within { background: #383838; box-shadow: inset 0 0 0 1px var(--blue); }
+      .page > svg { width: 14px; height: 14px; color: var(--muted); }
+      /* The field sizes to its text: an invisible copy sets the width. */
+      .combo { position: relative; min-width: 0; flex: 0 1 auto; display: block; }
+      .sizer { display: block; visibility: hidden; overflow: hidden; padding-right: 2px; font-size: 12px; font-weight: 500; white-space: pre; }
+      /* Laid over the copy, so the input's own default width doesn't count. */
+      input.page-input { position: absolute; inset: 0; width: 100%; height: auto; margin: 0; padding: 0; background: transparent; box-shadow: none;
+        font-size: 12px; font-weight: 500; text-overflow: ellipsis; }
+      input.page-input:hover, input.page-input:focus { background: transparent; box-shadow: none; }
+      .chev-btn { width: 24px; height: 30px; flex: none; color: var(--muted); border-radius: 6px; }
+      .chev-btn:hover { color: var(--fg); background: #ffffff0f; }
+      .chev-btn svg { width: 12px; height: 12px; transition: transform 160ms ease; }
+      .page.open .chev-btn svg { transform: rotate(180deg); }
       .menu { position: absolute; bottom: calc(100% + 8px); min-width: 180px; max-width: 260px; max-height: 280px; overflow-y: auto;
         padding: 4px; border-radius: 10px; background: #1e1e1e; box-shadow: 0 0 0 0.5px #ffffff1f inset, 0 0 0 0.5px #00000080, 0 8px 24px #00000059;
         opacity: 0; transform: translateY(4px) scale(0.98); transform-origin: 50% 100%; pointer-events: none;
@@ -341,11 +350,15 @@
       :host([data-corner^="top"]) .menu { bottom: auto; top: calc(100% + 8px); transform-origin: 50% 0; transform: translateY(-4px) scale(0.98); }
       :host([data-corner^="top"]) .menu.open { transform: none; }
       .menu-label { padding: 8px 8px 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
-      .menu button { width: 100%; height: 30px; justify-content: flex-start; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; }
-      .menu button:hover, .menu button:focus-visible { background: var(--blue); outline: none; }
-      .menu button svg { width: 14px; height: 14px; }
-      .menu .tick { visibility: hidden; }
-      .menu [aria-checked="true"] .tick { visibility: visible; }
+      .option { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; cursor: default; }
+      .option svg { width: 14px; height: 14px; flex: none; }
+      .option[aria-selected="true"] { background: var(--blue); }
+      .option .tick { visibility: hidden; }
+      .option.current .tick { visibility: visible; }
+      .option.add { color: var(--fg); }
+      .option.add .name b { font-weight: 500; }
+      .menu hr { height: 1px; margin: 4px -4px; border: 0; background: #ffffff1a; }
+      .menu-empty { padding: 6px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
       .menu .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* Tablet/mobile: the page shown at that size in a device frame on a plain backdrop. */
       .stage { position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 14px;
@@ -390,7 +403,7 @@
     </div>
     <div class="toast" part="toast"></div>
     <div class="tip" role="tooltip"></div>
-    <div class="menu" role="menu" aria-label="Snap to page"></div>
+    <div class="menu" id="relay-pages" role="listbox" aria-label="Canvas pages"></div>
     <div class="bar">
       <span class="grip" aria-label="Move the toolbar" role="button" tabindex="-1">
         <!-- Lucide: grip-vertical -->
@@ -400,16 +413,19 @@
         </svg>
       </span>
       <span class="sep"></span>
-      <button class="page" aria-haspopup="menu" aria-expanded="false" aria-label="Canvas page for snapshots" data-tip="Snap to page">
+      <label class="page" data-tip="Snap to page">
         <!-- Lucide: file -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
         </svg>
-        <span class="page-name">Page 1</span>
-        <!-- Lucide: chevron-down -->
-        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-      </button>
-      <input placeholder="Name this state" aria-label="Snapshot name (optional)" />
+        <span class="combo"><span class="sizer" aria-hidden="true">Page 1</span><input class="page-input" value="Page 1" role="combobox"
+          aria-label="Canvas page for snapshots" aria-autocomplete="list" aria-expanded="false" aria-controls="relay-pages" spellcheck="false" autocomplete="off" /></span>
+        <button class="chev-btn" type="button" tabindex="-1" aria-label="Show pages">
+          <!-- Lucide: chevron-down -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+      </label>
+      <input class="state-name" placeholder="Name this state" aria-label="Snapshot name (optional)" />
       <button class="icon snap" aria-label="Snap this page state" data-tip="Snap" data-key="⌥⇧S">
         <!-- Lucide: camera -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -451,7 +467,7 @@
 
   const $ = (s) => root.querySelector(s);
   const bar = $(".bar");
-  const label = $("input");
+  const label = $(".state-name");
   const snapBtn = $(".snap");
   const toast = $(".toast");
 
@@ -658,30 +674,42 @@
 
   // ---------------------------------------------------------------- page picker
   //
-  // Which canvas page new snapshots land on. Read from the canvas; there is always at
-  // least one page (a canvas that has never been opened is just "Page 1"). Your pick
-  // is remembered per relay; until you pick, it follows the page open on the canvas.
-  const pageBtn = $(".page");
+  // Which canvas page new snapshots land on: a combobox. Type to filter the pages, or
+  // to name a new one; the last option adds a page. It always shows a page (a canvas
+  // that has never been opened is just "Page 1"), and leaving the field without
+  // choosing puts the current page back. Your pick is remembered per relay; until you
+  // pick, it follows the page open on the canvas.
+  const pageBox = $(".page");
+  const pageInput = $(".page-input");
+  const sizer = $(".sizer");
   const menu = $(".menu");
   const PAGE_KEY = `relay:page:${new URL(SERVER).port || "80"}`;
   let pages = [{ id: "p1", name: "Page 1" }];
   let canvasPage = "p1";
+  let typed = false; // has the field been edited since it opened
+  let active = 0; // highlighted option
+  let options = []; // [{ page } | { add: name-or-"" }]
   const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
   const pageId = () => currentPage().id;
+  const isOpen = () => pageBox.classList.contains("open");
+  const setText = (text) => {
+    pageInput.value = text;
+    sizer.textContent = text || " ";
+  };
+
   // A new name animates the picker's width (and so the whole bar, which stays anchored
   // to its corner) and cross-fades the text, instead of the toolbar jumping in size.
   const RESIZE = { duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)" };
   const showPage = () => {
     const p = currentPage();
-    const nameEl = $(".page-name");
-    pageBtn.dataset.tip = `Snap to ${p.name}`;
-    if (nameEl.textContent === p.name) return;
-    const before = host.isConnected ? pageBtn.getBoundingClientRect().width : 0;
-    nameEl.textContent = p.name;
-    const after = pageBtn.getBoundingClientRect().width;
+    pageBox.dataset.tip = `Snap to ${p.name}`;
+    if (root.activeElement === pageInput || pageInput.value === p.name) return; // don't fight typing
+    const before = host.isConnected ? pageBox.getBoundingClientRect().width : 0;
+    setText(p.name);
+    const after = pageBox.getBoundingClientRect().width;
     if (!before || Math.abs(after - before) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    pageBtn.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
-    nameEl.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+    pageBox.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
+    pageInput.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
   };
   async function loadPages() {
     try {
@@ -691,61 +719,148 @@
       canvasPage = pages.some((p) => p.id === doc.activePage) ? doc.activePage : pages[0].id;
     } catch {} // relay not answering: keep what we have
     showPage();
-    if (menu.classList.contains("open")) renderMenu();
+    if (isOpen()) renderMenu();
   }
+
   const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
+  const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>';
   function renderMenu() {
-    const chosen = pageId();
-    menu.replaceChildren(
-      Object.assign(document.createElement("div"), { className: "menu-label", textContent: "Snap to page" }),
-      ...pages.map((p) => {
-        const b = document.createElement("button");
-        b.setAttribute("role", "menuitemradio");
-        b.setAttribute("aria-checked", String(p.id === chosen));
-        b.dataset.page = p.id;
-        b.innerHTML = `${TICK}<span class="name"></span>`;
-        b.querySelector(".name").textContent = p.name;
-        return b;
-      }),
-    );
-    // Line the menu up with the button.
-    menu.style.left = `${pageBtn.offsetLeft}px`;
+    const q = typed ? pageInput.value.trim() : "";
+    const lower = q.toLowerCase();
+    const matches = pages.filter((p) => !lower || p.name.toLowerCase().includes(lower));
+    const exact = pages.some((p) => p.name.toLowerCase() === lower);
+    options = [...matches.map((page) => ({ page })), { add: q && !exact ? q : "" }];
+    if (!typed) active = Math.max(0, matches.findIndex((p) => p.id === pageId()));
+    else active = matches.length ? 0 : options.length - 1; // first match, or Add when nothing matches
+    const els = options.map((o, i) => {
+      const el = document.createElement("div");
+      el.className = "option";
+      el.id = `relay-opt-${i}`;
+      el.setAttribute("role", "option");
+      el.dataset.index = i;
+      if (o.page) {
+        el.classList.toggle("current", o.page.id === pageId());
+        el.innerHTML = `${TICK}<span class="name"></span>`;
+        el.querySelector(".name").textContent = o.page.name;
+      } else {
+        el.classList.add("add");
+        el.innerHTML = `${PLUS}<span class="name"></span>`;
+        const name = el.querySelector(".name");
+        if (o.add) name.append("Add ", Object.assign(document.createElement("b"), { textContent: `“${o.add}”` }));
+        else name.textContent = "Add page";
+      }
+      return el;
+    });
+    const parts = [Object.assign(document.createElement("div"), { className: "menu-label", textContent: "Snap to page" })];
+    if (els.length > 1) parts.push(...els.slice(0, -1));
+    else parts.push(Object.assign(document.createElement("div"), { className: "menu-empty", textContent: "No matching pages" }));
+    parts.push(document.createElement("hr"), els.at(-1));
+    menu.replaceChildren(...parts);
+    menu.style.left = `${pageBox.offsetLeft}px`; // line it up with the field
+    highlight(active);
+  }
+  function highlight(i) {
+    active = (i + options.length) % options.length;
+    menu.querySelectorAll(".option").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
+    const el = menu.querySelector(`#relay-opt-${active}`);
+    pageInput.setAttribute("aria-activedescendant", el ? el.id : "");
+    el?.scrollIntoView({ block: "nearest" });
   }
   const openMenu = () => {
+    if (isOpen()) return;
     hideTip();
+    typed = false;
     renderMenu();
+    pageBox.classList.add("open");
     menu.classList.add("open");
-    pageBtn.setAttribute("aria-expanded", "true");
-    (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
+    pageInput.setAttribute("aria-expanded", "true");
     loadPages(); // pick up pages added or renamed since
   };
-  const closeMenu = (refocus) => {
-    if (!menu.classList.contains("open")) return;
+  // Closing without a choice puts the current page's name back: it's never empty.
+  const closeMenu = () => {
+    pageBox.classList.remove("open");
     menu.classList.remove("open");
-    pageBtn.setAttribute("aria-expanded", "false");
-    if (refocus) pageBtn.focus();
+    pageInput.setAttribute("aria-expanded", "false");
+    pageInput.removeAttribute("aria-activedescendant");
+    typed = false;
+    setText(currentPage().name);
   };
-  pageBtn.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
-  menu.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-page]");
-    if (!b) return;
-    store.set(PAGE_KEY, b.dataset.page);
+  const choose = (page) => {
+    store.set(PAGE_KEY, page.id);
+    closeMenu();
+    pageInput.blur();
     showPage();
-    closeMenu(true);
+  };
+  async function commit(i = active) {
+    const o = options[i];
+    if (!o) return;
+    if (o.page) return choose(o.page);
+    try {
+      const res = await fetch(`${SERVER}/api/pages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: o.add }),
+      });
+      if (!res.ok) throw new Error(res.statusText);
+      const page = await res.json();
+      if (!pages.some((p) => p.id === page.id)) pages.push(page);
+      choose(page);
+      say(`Added ${page.name}`);
+    } catch (e) {
+      say(`Couldn't add a page: ${e.message || e}`, true);
+    }
+  }
+
+  pageInput.addEventListener("focus", () => {
+    openMenu();
+    pageInput.select();
   });
-  menu.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    const items = [...menu.querySelectorAll("button")];
-    const i = items.indexOf(root.activeElement);
+  pageInput.addEventListener("pointerdown", () => {
+    if (root.activeElement === pageInput && !isOpen()) openMenu();
+  });
+  pageInput.addEventListener("input", () => {
+    typed = true;
+    sizer.textContent = pageInput.value || " ";
+    if (!isOpen()) openMenu();
+    typed = true;
+    renderMenu();
+  });
+  pageInput.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // keep the app's own shortcuts out of it
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-    } else if (e.key === "Escape" || e.key === "Tab") closeMenu(e.key === "Escape");
+      if (!isOpen()) return openMenu();
+      highlight(active + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (isOpen()) commit();
+      else openMenu();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu();
+      pageInput.blur();
+    }
   });
-  // A click anywhere else closes it (events from inside the shadow root report the host).
-  addEventListener("pointerdown", (e) => {
-    if (!e.composedPath().includes(menu) && !e.composedPath().includes(pageBtn)) closeMenu();
-  }, true);
+  pageInput.addEventListener("blur", () => {
+    if (isOpen()) closeMenu();
+  });
+  $(".chev-btn").addEventListener("pointerdown", (e) => {
+    e.preventDefault(); // keep focus where it is
+    if (isOpen()) {
+      closeMenu();
+      pageInput.blur();
+    } else pageInput.focus();
+  });
+  // Options are picked with the pointer without taking focus from the field.
+  menu.addEventListener("pointerdown", (e) => e.preventDefault());
+  menu.addEventListener("pointermove", (e) => {
+    const el = e.target.closest(".option");
+    if (el && +el.dataset.index !== active) highlight(+el.dataset.index);
+  });
+  menu.addEventListener("click", (e) => {
+    const el = e.target.closest(".option");
+    if (el) commit(+el.dataset.index);
+  });
   loadPages();
 
   // Delayed tooltips for the icon controls.
@@ -757,7 +872,7 @@
   }
   for (const el of root.querySelectorAll("[data-tip]")) {
     el.addEventListener("pointerenter", () => {
-      if (host.classList.contains("dragging")) return;
+      if (host.classList.contains("dragging") || el.classList.contains("open")) return; // not over its own open list
       clearTimeout(tipTimer);
       tipTimer = setTimeout(() => {
         tip.replaceChildren(el.dataset.tip, ...(el.dataset.key ? [Object.assign(document.createElement("kbd"), { textContent: el.dataset.key })] : []));
