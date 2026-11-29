@@ -137,7 +137,9 @@ hold their size on screen so they never get oversized.
 - Drag the dot onto another element to re-attach it.
 - Right-click an annotation (card, arrow or box) and choose **Delete**, or select it and press ⌫. ⌘Z brings it back.
 
-With the Annotate tool, hovering outlines the element and shows its tag (`button#clear`, `li.item`). Deleting a snapshot deletes the annotations attached to it.
+With the Annotate tool, hovering outlines the element and shows its tag (`button#clear`, `li.item`). The sidebar also shows
+that snapshot's HTML as a tree, like DevTools' Elements panel: pointing at an element on the canvas
+opens the tree to its line, hovering a line outlines the element, and clicking a line annotates it. Deleting a snapshot deletes the annotations attached to it.
 
 The canvas has a light mode (`#F5F5F5`) and a dark mode (`#313131`). Switch with the sun/moon button
 in the toolbar. The choice is saved with the canvas, and until you pick one it follows your system

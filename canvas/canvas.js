@@ -388,6 +388,7 @@ function showLive(el, meta) {
     // is instant too).
     frame.style.visibility = "";
     requestInk(); // anchored annotations can now find their elements (and remember them)
+    if (inspected?.id === meta.id) renderTree();
     // Measured (an element that can't be found stays unmeasured, but won't keep the
     // page live forever); then it can go back to being a picture if it's small.
     setTimeout(() => {
@@ -904,11 +905,12 @@ function connector(x1, y1, xm, x2, y2, radius) {
   );
 }
 
-function setHover(target) {
+function setHover(target, fromTree = false) {
   const same = hover && target && hover.snap === target.snap && JSON.stringify(hover.path) === JSON.stringify(target.path);
   if (same || (!hover && !target)) return;
   hover = target;
   renderInk();
+  if (!fromTree) revealInTree(target); // pointing at the canvas shows the element in the HTML
 }
 
 function render() {
@@ -927,6 +929,8 @@ function setTool(t) {
   }
   viewport.classList.add("no-target"); // until the pointer reaches an element
   viewport.dataset.tool = t;
+  document.body.classList.toggle("annotating", t === "note");
+  if (t === "note") inspectSnap(selection?.kind === "snap" ? selection.id : inspected?.id || null);
   document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
 }
 
@@ -1093,6 +1097,7 @@ viewport.addEventListener("pointermove", (e) => {
     // Drawing tools highlight the element an annotation would attach to.
     if (tool === "note" && !spaceDown) { // only annotating outlines elements; the Hand tool shows nothing
       const under = e.target.closest?.(".card")?.dataset.id;
+      if (under && under !== inspected?.id) inspectSnap(under);
       if (under && !forcedLive.has(under)) {
         forcedLive.add(under); // annotating needs the live page to find elements
         if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
@@ -1492,6 +1497,214 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   });
   el.addEventListener("pointerleave", () => (tip.hidden = true));
 }
+
+// ------------------------------------------------------------------ elements panel
+//
+// In Annotate mode the sidebar shows the pointed-at snapshot's HTML as a tree, like
+// DevTools' Elements panel. Pointing at an element on the canvas reveals its line;
+// hovering a line outlines the element; clicking a line annotates it. Only opened
+// branches are built, so pages with thousands of elements stay quick.
+
+const elTree = document.getElementById("el-tree");
+let inspected = null; // { id, open: WeakSet of expanded elements }
+const MAX_CHILDREN = 300;
+const SKIP_ATTRS = new Set(["data-relay-scroll-el", "data-relay-scroll", "srcdoc"]);
+
+function inspectSnap(id) {
+  if (!id || !snaps.has(id)) {
+    inspected = null;
+    return renderTree();
+  }
+  if (inspected?.id === id) return;
+  inspected = { id, open: new WeakSet() };
+  if (!forcedLive.has(id)) {
+    forcedLive.add(id); // the tree reads the live page
+    scheduleDetail();
+  }
+  renderTree();
+}
+
+// The elements an element shows as children: elements and short text; a frozen
+// iframe shows its own page.
+function childrenOf(el) {
+  if (el.localName === "iframe") {
+    const d = frameDoc(el);
+    return d ? [d.documentElement] : [];
+  }
+  const out = [];
+  for (const n of el.childNodes) {
+    if (n.nodeType === 1) out.push(n);
+    else if (n.nodeType === 3 && n.textContent.trim()) out.push(n);
+  }
+  return out;
+}
+
+// Child-index paths per document, as annotations store them.
+function pathOfElement(el) {
+  const lists = [];
+  for (let cur = el; cur; ) {
+    lists.unshift(childPath(cur));
+    const host = cur.ownerDocument.defaultView?.frameElement;
+    if (!host || host.closest?.(".card")) break; // reached the snapshot's own page
+    cur = host;
+  }
+  return lists;
+}
+
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+function openTag(el) {
+  let h = `<span class="t">&lt;${el.localName}</span>`;
+  for (const a of el.attributes) {
+    if (SKIP_ATTRS.has(a.name)) continue;
+    h += ` <span class="an">${esc(a.name)}</span>`;
+    if (a.value !== "") h += `<span class="t">=</span><span class="av">"${esc(clip(a.value, 60))}"</span>`;
+  }
+  return h + `<span class="t">&gt;</span>`;
+}
+const closeTag = (el) => `<span class="t">&lt;/${el.localName}&gt;</span>`;
+function badge(el) {
+  try {
+    const d = el.ownerDocument.defaultView.getComputedStyle(el).display;
+    if (d.includes("grid")) return `<span class="badge">grid</span>`;
+    if (d.includes("flex")) return `<span class="badge">flex</span>`;
+  } catch {}
+  return "";
+}
+
+let rowOf = new Map(); // element -> its tree row
+function renderTree() {
+  const card = inspected && cardsEl.querySelector(`.card[data-id="${inspected.id}"]`);
+  const d = inspected && cardDoc(inspected.id);
+  const meta = inspected && snaps.get(inspected.id);
+  $("#el-snap").textContent = meta ? meta.label || meta.title || "Untitled" : "";
+  $("#el-empty").textContent = !inspected ? "Point at a snapshot to see its HTML." : "Loading…";
+  $("#el-empty").hidden = !!d;
+  rowOf = new Map();
+  if (!d || !card) return elTree.replaceChildren();
+  const html = d.documentElement;
+  if (!inspected.started) {
+    inspected.started = true;
+    inspected.open.add(html); // start with <html> and <body> open, like DevTools
+    if (d.body) inspected.open.add(d.body);
+  }
+  const rows = [];
+  const add = (node, depth) => {
+    const row = document.createElement("div");
+    row.className = "el-row";
+    row.style.setProperty("--d", depth);
+    if (node.nodeType === 3) {
+      row.classList.add("text");
+      row.innerHTML = `<span class="tx">${esc(clip(node.textContent.trim().replace(/\s+/g, " "), 80))}</span>`;
+      rows.push(row);
+      return;
+    }
+    const el = node;
+    row._el = el;
+    rowOf.set(el, row);
+    row.setAttribute("role", "treeitem");
+    const kids = childrenOf(el);
+    const onlyText = kids.length === 1 && kids[0].nodeType === 3 && kids[0].textContent.trim().length <= 60;
+    const open = inspected.open.has(el);
+    if (onlyText) {
+      // Short text stays on one line: <a href="#">Skip to list</a>
+      row.innerHTML = `<span class="tw"></span>${openTag(el)}<span class="tx">${esc(kids[0].textContent.trim())}</span>${closeTag(el)}${badge(el)}`;
+      rows.push(row);
+      return;
+    }
+    const caret = kids.length ? `<span class="tw${open ? " open" : ""}" data-toggle></span>` : `<span class="tw"></span>`;
+    row.innerHTML = caret + openTag(el) + (kids.length && !open ? `<span class="more" data-toggle>…</span>${closeTag(el)}` : kids.length ? "" : closeTag(el)) + badge(el);
+    if (kids.length) row.setAttribute("aria-expanded", String(open));
+    rows.push(row);
+    if (!open || !kids.length) return;
+    kids.slice(0, MAX_CHILDREN).forEach((k) => add(k, depth + 1));
+    if (kids.length > MAX_CHILDREN) {
+      const more = document.createElement("div");
+      more.className = "el-row text";
+      more.style.setProperty("--d", depth + 1);
+      more.innerHTML = `<span class="tx">… ${kids.length - MAX_CHILDREN} more</span>`;
+      rows.push(more);
+    }
+    const end = document.createElement("div");
+    end.className = "el-row";
+    end.style.setProperty("--d", depth);
+    end._el = el;
+    end.innerHTML = `<span class="tw"></span>${closeTag(el)}`;
+    rows.push(end);
+  };
+  add(html, 0);
+  elTree.replaceChildren(...rows);
+  markTreeHover();
+}
+
+function markTreeHover() {
+  elTree.querySelector(".el-row.hovered")?.classList.remove("hovered");
+  const el = hover && inspected && hover.snap === inspected.id && locate(hover.snap, hover.path)?.el;
+  const row = el && rowOf.get(el);
+  if (row) row.classList.add("hovered");
+  return row;
+}
+
+// Pointing at an element on the canvas: open its ancestors and bring its line into view.
+function revealInTree(target) {
+  if (!inspected || !document.body.classList.contains("annotating")) return;
+  if (!target) return markTreeHover();
+  if (target.snap !== inspected.id) inspectSnap(target.snap);
+  const el = locate(target.snap, target.path)?.el;
+  if (!el) return;
+  let changed = false;
+  for (let cur = el; ; ) {
+    let parent = cur.parentElement;
+    if (!parent) {
+      // Up out of a frozen iframe inside the snapshot (but not out of the snapshot itself).
+      const host = cur.ownerDocument.defaultView?.frameElement;
+      if (!host || host.closest?.(".card")) break;
+      parent = host;
+    }
+    if (!inspected.open.has(parent)) {
+      inspected.open.add(parent);
+      changed = true;
+    }
+    cur = parent;
+  }
+  if (changed) renderTree();
+  markTreeHover()?.scrollIntoView({ block: "nearest" });
+}
+
+elTree.addEventListener("click", (e) => {
+  const row = e.target.closest(".el-row");
+  if (!row?._el || !inspected) return;
+  if (e.target.closest("[data-toggle]")) {
+    inspected.open.has(row._el) ? inspected.open.delete(row._el) : inspected.open.add(row._el);
+    return renderTree();
+  }
+  // Click a line to annotate that element, as clicking it on the canvas does.
+  const id = inspected.id;
+  const path = pathOfElement(row._el);
+  const b = locate(id, path);
+  const at = doc.layout[id];
+  if (!b || !at || VIEW_ONLY) return;
+  pushHistory();
+  const a = {
+    id: uid(),
+    type: "note",
+    at: { snap: id, path, dx: b.w / 2, dy: b.h / 2, label: describe(row._el), rel: { x: b.x + b.w / 2 - at.x, y: b.y + b.h / 2 - at.y } },
+    text: "",
+  };
+  doc.annotations.push(a);
+  setTool("select");
+  select(null);
+  render();
+  editNote(a.id);
+});
+elTree.addEventListener("mouseover", (e) => {
+  const row = e.target.closest(".el-row");
+  if (!row?._el || !inspected) return;
+  const target = { snap: inspected.id, path: pathOfElement(row._el), label: describe(row._el) };
+  setHover(target, true); // outline it on the canvas
+  markTreeHover();
+});
+elTree.addEventListener("mouseleave", () => setHover(null, true));
 
 // ------------------------------------------------------------------ sidebar
 //
