@@ -652,7 +652,7 @@ function migrate(a) {
 // Annotation cards, laid out like Figma's: in a gutter just outside the snapshot,
 // on the side nearest the element, sorted top to bottom and never overlapping,
 // each joined to its element by a dotted line.
-const NOTE_W = 280;
+const NOTE_W = 280; // widest a card gets; shorter notes hug their text
 const GUTTER = 48; // between the snapshot frame and its annotation column
 const NOTE_GAP = 12; // between stacked annotations
 const LINE_Y = 28; // where the connector meets the card: the first line of text
@@ -670,11 +670,12 @@ function layoutNotes(notes) {
     const el = notesEl.querySelector(`[data-id="${a.id}"]`);
     const k = noteScale();
     const h = (el?.offsetHeight || 64) * k;
+    const w = (el?.offsetWidth || NOTE_W) * k; // cards hug their text, up to NOTE_W
     const at = a.at.snap && doc.layout[a.at.snap];
     const meta = a.at.snap && snaps.get(a.at.snap);
     if (!at || !meta) {
       // A free annotation stays where it was put.
-      pos.set(a.id, { x: a.at.x, y: a.at.y, h, w: NOTE_W * k, side: null });
+      pos.set(a.id, { x: a.at.x, y: a.at.y, h, w, side: null });
       continue;
     }
     // The dot sits on the element's edge facing the annotation, at its vertical centre.
@@ -687,7 +688,7 @@ function layoutNotes(notes) {
     const pin = b ? { x: side === "left" ? b.x : b.x + b.w, y: anchor.y } : anchor;
     const key = `${a.at.snap}|${side}`;
     if (!columns.has(key)) columns.set(key, []);
-    columns.get(key).push({ a, pin, h, at, meta, side });
+    columns.get(key).push({ a, pin, h, w, at, meta, side });
   }
   for (const column of columns.values()) {
     // A card's dashed line runs straight across when the element's height falls within
@@ -743,9 +744,11 @@ function layoutNotes(notes) {
       placed.push(it);
     }
 
-    for (const { a, h, at, meta, side, pin, top } of column) {
-      const x = side === "left" ? at.x - (GUTTER + NOTE_W) * k : at.x + sizeOf(meta).w + GUTTER * k;
-      pos.set(a.id, { x, y: top, h, w: NOTE_W * k, side, pin, frameX: side === "left" ? at.x : at.x + sizeOf(meta).w });
+    for (const { a, h, w, at, meta, side, pin, top } of column) {
+      // Left-hand cards keep their right edge against the gutter, so a short one sits
+      // snug beside the snapshot rather than floating out at the column's far edge.
+      const x = side === "left" ? at.x - GUTTER * k - w : at.x + sizeOf(meta).w + GUTTER * k;
+      pos.set(a.id, { x, y: top, h, w, side, pin, frameX: side === "left" ? at.x : at.x + sizeOf(meta).w });
     }
   }
   return pos;
