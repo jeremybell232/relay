@@ -176,6 +176,17 @@
     return out + own;
   }
 
+  // Make :hover / :focus rules also apply to the elements marked in the copy:
+  //   a:hover  ->  a:is(:hover,.__relay-hover)
+  // Specificity is unchanged (a class weighs the same as a pseudo-class). Media queries
+  // like (hover:hover) and (any-hover:hover) are left alone.
+  const markStates = (css) =>
+    css
+      .replace(/(?<!(?:^|[^\w-])(?:any-)?hover\s*):hover(?![\w-])/g, ":is(:hover,.__relay-hover)")
+      .replace(/:focus-visible(?![\w-])/g, ":is(:focus-visible,.__relay-focus-visible)")
+      .replace(/:focus-within(?![\w-])/g, ":is(:focus-within,.__relay-focus-within)")
+      .replace(/:focus(?![\w-])/g, ":is(:focus,.__relay-focus)");
+
   // Captures `d` (the page, or recursively a same-origin iframe's document).
   async function capture(d = document) {
     const pageBase = d.baseURI;
@@ -187,6 +198,31 @@
     const liveEls = live.querySelectorAll("*");
     const cloneEls = clone.querySelectorAll("*");
     const replacements = [];
+
+    // Hover and focus aren't in the HTML: they're live states of whatever is under the
+    // mouse or has focus. Mark those elements in the copy (the copied CSS is rewritten to
+    // match the marks, see markStates), so a hovered link stays underlined. Snap with
+    // ⌥⇧S while hovering: clicking Snap moves the mouse onto the toolbar.
+    const states = [
+      [":hover", "__relay-hover"],
+      [":focus", "__relay-focus"],
+      [":focus-visible", "__relay-focus-visible"],
+      [":focus-within", "__relay-focus-within"],
+    ];
+    const indexOf = new Map([...liveEls].map((el, i) => [el, i]));
+    for (const [state, mark] of states) {
+      let hit;
+      try {
+        hit = d.querySelectorAll(state);
+      } catch {
+        continue; // a browser without that pseudo-class
+      }
+      for (const el of hit) {
+        if (el.id === HOST_ID || el.closest?.(`#${HOST_ID}`)) continue;
+        const i = indexOf.get(el);
+        if (i !== undefined) cloneEls[i]?.classList.add(mark);
+      }
+    }
     for (let i = 0; i < liveEls.length; i++) {
       const el = liveEls[i];
       const c = cloneEls[i];
@@ -284,7 +320,7 @@
       if (text == null) {
         if (sheet.href) styleNodes.push({ link: sheet.href, media });
       } else {
-        styleNodes.push({ css: freezeViewportUnits(await inlineCssUrls(text, pageBase), d.defaultView || window), media });
+        styleNodes.push({ css: markStates(freezeViewportUnits(await inlineCssUrls(text, pageBase), d.defaultView || window)), media });
       }
     }
     for (const s of styleNodes) {

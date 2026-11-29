@@ -119,9 +119,13 @@ A frozen copy of the page's HTML, not a screenshot:
   turns into empty values, so snapshots taken before this fix can be missing some backgrounds.)
 - same-origin images, background images and fonts are stored inline as data URIs, so a snapshot still
   renders after the dev server stops
+- hover and focus are kept: whatever is under the mouse (`:hover`) or has focus (`:focus`,
+  `:focus-visible`, `:focus-within`) when you snap stays that way in the snapshot, so a hovered link
+  stays underlined. Snap with **⌥⇧S** while hovering, since clicking **Snap** moves the mouse onto the
+  toolbar
 - scripts and `on*` handlers are removed, and the server also serves snapshots with `script-src 'none'`
 
-Not captured: `:hover`/`:focus` states, iframe contents (shown as a placeholder), and stylesheets
+Not captured: `:active` (pressed) states, cross-origin iframe contents (shown as a placeholder), and stylesheets
 that can't be read cross-origin (these stay linked, which is how Google Fonts keeps working).
 
 ## Canvas
