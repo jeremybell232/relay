@@ -168,7 +168,7 @@ page you're viewing.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
 - **Links:** `#page=<id>` opens a page and `#snap=<id>` opens a snapshot's page and zooms to it
-  (right-click a page or snapshot → **Copy link**, or the toolbar's link button: the selected
+  (right-click a page or snapshot → **Copy link**, or the link button at the top of the sidebar: the selected
   snapshot, or the current page if none is selected). The address follows the page you're on, so back
   and forward step between pages. A `localhost` link works on a machine running relay for the
   project; to share, send `canvas.html` with the same `#…` on the end (it opens there, or hands the

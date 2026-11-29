@@ -443,3 +443,4 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast[hidden] { display: none; }
+#copy-link + #sidebar-close { margin-left: -6px; } /* the header's two icon buttons sit together */

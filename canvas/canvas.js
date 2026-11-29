@@ -1508,14 +1508,14 @@ function applyLink() {
 addEventListener("popstate", () => applyLink());
 addEventListener("hashchange", () => applyLink()); // a link pasted into the address bar
 
-// The toolbar's Copy link: the selected snapshot (the last one picked, if several),
+// The sidebar's Copy link: the selected snapshot (the last one picked, if several),
 // otherwise the page you're on. Its tooltip says which.
-const linkButton = document.querySelector(".toolbar .link");
+const linkButton = document.getElementById("copy-link"); // in the sidebar header
 function updateLinkButton() {
   const snap = selection?.kind === "snap" && snaps.has(selection.id);
   const tip = snap ? "Copy link to snapshot" : "Copy link to page";
-  if (linkButton.dataset.tip !== tip) {
-    linkButton.dataset.tip = tip;
+  if (linkButton.title !== tip) {
+    linkButton.title = tip;
     linkButton.setAttribute("aria-label", tip);
   }
 }
