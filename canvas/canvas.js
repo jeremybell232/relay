@@ -1965,15 +1965,19 @@ async function deletePage(id) {
     const i = doc.pages.indexOf(page);
     showPage((doc.pages[i + 1] || doc.pages[i - 1]).id);
   }
-  for (const sid of Object.keys(page.layout)) {
-    if (!snaps.has(sid)) continue;
-    snaps.delete(sid); // before the server's "deleted" event, so it isn't handled twice
-    await fetch(`/api/snapshots/${sid}`, { method: "DELETE" });
-  }
+  // The page goes first, saved at once: a refresh right after deleting must not find
+  // it still there (it used to be saved only after every snapshot had been trashed,
+  // one at a time, which takes a moment on a full page).
+  const gone = Object.keys(page.layout).filter((sid) => snaps.has(sid));
+  for (const sid of gone) snaps.delete(sid); // before the server's "deleted" events, so they aren't handled twice
   doc.pages = doc.pages.filter((p) => p !== page);
   doc.deletedPages = [...(doc.deletedPages || []), id];
   render();
   save();
+  flush();
+  // Then its snapshots go to the trash, together; keepalive lets them finish even if
+  // the page is reloaded meanwhile.
+  await Promise.all(gone.map((sid) => fetch(`/api/snapshots/${sid}`, { method: "DELETE", keepalive: true }).catch(() => {})));
 }
 
 // A snapshot's label: the name on its card and in the frame list.
