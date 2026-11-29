@@ -343,7 +343,7 @@
       .chev-btn svg { width: 12px; height: 12px; transition: transform 160ms ease; }
       .page.open .chev-btn svg { transform: rotate(180deg); }
       .menu { position: absolute; bottom: calc(100% + 8px); min-width: 180px; max-width: 260px; max-height: 280px; overflow-y: auto;
-        padding: 4px; border-radius: 10px; background: #1e1e1e; box-shadow: 0 0 0 0.5px #ffffff1f inset, 0 0 0 0.5px #00000080, 0 8px 24px #00000059;
+        padding: 4px; border-radius: 10px; background: #1e1e1e; color: var(--fg); box-shadow: 0 0 0 0.5px #ffffff1f inset, 0 0 0 0.5px #00000080, 0 8px 24px #00000059;
         opacity: 0; transform: translateY(4px) scale(0.98); transform-origin: 50% 100%; pointer-events: none;
         transition: opacity 140ms ease, transform 160ms cubic-bezier(0.2, 0, 0, 1); }
       .menu.open { opacity: 1; transform: none; pointer-events: auto; }
