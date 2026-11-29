@@ -440,7 +440,7 @@ async function handle(req, res) {
   // The toolbar posts from whatever localhost port the dev server is on.
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Relay-Why, X-Relay-Tab");
   if (req.method === "OPTIONS") return send(res, 204, "");
 
   if (req.method === "GET" && STATIC[p]) {
@@ -526,6 +526,15 @@ async function handle(req, res) {
       await fs.rename(from, path.join(TRASH, `${id}.${ext}`)).catch(() => {});
       await fs.utimes(path.join(TRASH, `${id}.${ext}`), now, now).catch(() => {}); // the week starts now
     }
+    // A record of why each snapshot went to the trash (undo, delete, cut, page deleted),
+    // so a snapshot that seems to vanish can be traced. Kept short.
+    const why = String(req.headers["x-relay-why"] || "unknown").slice(0, 40);
+    const line = `${new Date().toISOString()}  trashed ${id}  (${why})\n`;
+    const logFile = path.join(DIR, "relay.log");
+    fs.appendFile(logFile, line)
+      .then(() => fs.stat(logFile))
+      .then((st) => st.size > 200000 && fs.readFile(logFile, "utf8").then((t) => fs.writeFile(logFile, t.slice(-100000))))
+      .catch(() => {});
     broadcast("deleted", { id });
     refreshStaticCanvas();
     return send(res, 200, { ok: true });

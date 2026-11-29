@@ -226,6 +226,7 @@ over automatically.
 <project>.relay/snaps/<id>.json   url, title, label, viewport, scroll position, time, page height
 <project>.relay/snaps/<id>.webp   picture of the page, shown when zoomed out (see Performance)
 <project>.relay/trash/           deleted snapshots, kept a week so undo can bring them back
+<project>.relay/relay.log         when and why each snapshot went to the trash (undo, delete, cut, page deleted)
 ```
 
 Options: `relay --port 4401 --dir ../other-project --open`.

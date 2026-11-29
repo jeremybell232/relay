@@ -129,18 +129,38 @@ function pushHistory(before = snapshotState()) {
   if (past.length > 50) past.shift();
   future.length = 0;
 }
+// Snapshots that arrived from outside this tab's own actions (the toolbar, another
+// tab's paste or duplicate). Undo here isn't about them, so it never deletes them,
+// and keeps them where they are.
+const external = new Set();
+const ownCreated = new Set(); // ids this tab's own requests created or brought back
+function noteArrival(id) {
+  // The server's event can come before or after our own request's reply; decide once
+  // our replies have had a moment to land.
+  setTimeout(() => {
+    if (!ownCreated.has(id)) external.add(id);
+  }, 1500);
+}
+
 async function restore(state) {
   const s = JSON.parse(state);
   // Bring back snapshots this state had and delete ones it didn't (undo/redo of deletes).
   const want = s.snaps || {};
+  // ...except ones that came from elsewhere: those stay, where they are.
+  const kept = [...snaps.keys()].filter((id) => !(id in want) && external.has(id));
+  const keptAt = new Map(kept.map((id) => [id, { page: pageOfSnap(id)?.id, at: { ...(pageOfSnap(id)?.layout[id] || {}) } }]));
+  for (const id of kept) want[id] = snaps.get(id).label || "";
   for (const id of Object.keys(want)) {
     if (snaps.has(id)) continue;
     const meta = await fetch(`/api/snapshots/${id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
-    if (meta) snaps.set(meta.id, meta);
+    if (meta) {
+      ownCreated.add(meta.id);
+      snaps.set(meta.id, meta);
+    }
   }
   for (const id of [...snaps.keys()]) {
     if (id in want) continue;
-    await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
+    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": "undo" } });
     snaps.delete(id);
   }
   for (const [id, label] of Object.entries(want)) if (snaps.has(id) && (snaps.get(id).label || "") !== label) await setLabel(id, label);
@@ -160,6 +180,11 @@ async function restore(state) {
   doc.deletedPages = [...retired];
   const here = doc.activePage;
   doc.pages = pages;
+  for (const [id, { page, at }] of keptAt) {
+    if (pageOfSnap(id)) continue;
+    const pg = pages.find((p) => p.id === page) || pages.find((p) => p.id === here) || pages[0];
+    if (at.x !== undefined) pg.layout[id] = at;
+  }
   const active = renamed[s.active] || s.active;
   setSel(null);
   // Undo takes you back to the page the change was made on.
@@ -1324,7 +1349,7 @@ function copySnapshots(cut = false) {
   const ids = c.items.map((it) => it.id);
   writeClip(c);
   showToast(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 snapshot" : `${ids.length} snapshots`}`);
-  if (cut) deleteSnapshots(ids);
+  if (cut) deleteSnapshots(ids, "cut");
   return true;
 }
 
@@ -1345,6 +1370,7 @@ async function pasteSnapshots(from = null) {
     if (reuse && !snaps.has(it.id)) meta = await fetch(`/api/snapshots/${it.id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
     if (!meta) meta = await fetch(`/api/snapshots/${it.id}/duplicate`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
     if (!meta) continue;
+    ownCreated.add(meta.id);
     snaps.set(meta.id, meta);
     for (const p of doc.pages) delete p.layout[meta.id]; // in case another event placed it already
     doc.layout[meta.id] = { x: it.x + step, y: it.y }; // exactly in line with the originals
@@ -1368,11 +1394,11 @@ async function pasteSnapshots(from = null) {
   if (!idMap.size) showToast("Nothing to paste");
 }
 
-async function deleteSnapshots(ids) {
+async function deleteSnapshots(ids, why = "delete") {
   if (!ids.length) return;
   pushHistory();
   for (const id of ids) {
-    await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
+    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": why } });
     removeSnap(id);
   }
 }
@@ -2191,7 +2217,7 @@ async function deletePage(id) {
   flush();
   // Then its snapshots go to the trash, together; keepalive lets them finish even if
   // the page is reloaded meanwhile.
-  await Promise.all(gone.map((sid) => fetch(`/api/snapshots/${sid}`, { method: "DELETE", keepalive: true }).catch(() => {})));
+  await Promise.all(gone.map((sid) => fetch(`/api/snapshots/${sid}`, { method: "DELETE", keepalive: true, headers: { "X-Relay-Why": "page deleted" } }).catch(() => {})));
 }
 
 // A snapshot's label: the name on its card and in the frame list.
@@ -2848,12 +2874,17 @@ load().catch((err) => console.error("[relay] failed to load canvas", err));
 
 if (!STATIC) {
   const events = new EventSource("/api/events");
-  events.addEventListener("snapshot", (e) => addSnap(JSON.parse(e.data), true));
+  events.addEventListener("snapshot", (e) => {
+    const meta = JSON.parse(e.data);
+    external.add(meta.id); // from the toolbar: never this tab's to undo
+    addSnap(meta, true);
+  });
   events.addEventListener("canvas", (e) => {
     if (JSON.parse(e.data).tab !== TAB_ID) syncFromServer().catch(() => {});
   });
   events.addEventListener("restored", (e) => {
     const meta = JSON.parse(e.data);
+    noteArrival(meta.id);
     if (!snaps.has(meta.id)) addSnap(meta, false);
   });
   events.addEventListener("updated", (e) => updateSnap(JSON.parse(e.data))); // renamed in another tab
