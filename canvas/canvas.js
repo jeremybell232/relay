@@ -248,6 +248,7 @@ function fit(box = bounds()) {
 let lastZoom = null;
 // Annotation drawing is batched to at most once per frame: wheel and drag events can
 // arrive several times a frame, and drawing once per event was wasted work.
+const zoomLabel = $("#zoom");
 let inkFrame = 0;
 function requestInk() {
   if (!inkFrame) inkFrame = requestAnimationFrame(() => {
@@ -256,14 +257,22 @@ function requestInk() {
   });
 }
 
-// While zooming, let the browser stretch the snapshots as already drawn instead of
-// re-rendering every live page at each zoom step (the main cause of zoom lag with many
-// snapshots); they're drawn sharp again a moment after zooming stops, as in Figma.
-let zoomIdle;
-function markZooming() {
-  world.classList.add("zooming");
-  clearTimeout(zoomIdle);
-  zoomIdle = setTimeout(() => world.classList.remove("zooming"), 160);
+// While the view moves (zooming, or panning with a trackpad or wheel), the canvas is
+// one layer the browser moves and stretches as already drawn, instead of repainting
+// every live snapshot page each step; hover effects pause too, since snapshots sliding
+// under a still cursor would otherwise change hover (and repaint) every frame. A
+// moment after the view stops, it's drawn sharp again and hover resumes, as in Figma.
+let moveIdle;
+function markMoving() {
+  if (!viewport.classList.contains("moving")) {
+    viewport.classList.add("moving");
+    world.classList.add("zooming");
+  }
+  clearTimeout(moveIdle);
+  moveIdle = setTimeout(() => {
+    viewport.classList.remove("moving");
+    world.classList.remove("zooming");
+  }, 160);
 }
 
 function applyCamera() {
@@ -273,7 +282,8 @@ function applyCamera() {
   }
   world.style.transform = worldTransform(camera);
   world.style.setProperty("--z", camera.z);
-  $("#zoom").textContent = `${Math.round(camera.z * 100)}%`;
+  const pct = `${Math.round(camera.z * 100)}%`;
+  if (zoomLabel.textContent !== pct) zoomLabel.textContent = pct; // panning shouldn't re-lay-out the toolbar
   save();
 }
 
@@ -868,6 +878,7 @@ viewport.addEventListener("pointerdown", (e) => {
     if (tool === "select" && !hit && !spaceDown) select(null);
     gesture = { type: "pan", last: screen };
     viewport.classList.add("panning");
+    world.classList.add("zooming"); // one layer while dragging the view, too
     return;
   }
 
@@ -976,6 +987,7 @@ function endGesture() {
   const g = gesture;
   gesture = null;
   viewport.classList.remove("panning");
+  if (!viewport.classList.contains("moving")) world.classList.remove("zooming");
   draftEl.replaceChildren();
   if (g.type === "draw") {
     const { start, end } = g;
@@ -1114,9 +1126,9 @@ viewport.addEventListener(
     }
     if (w.isZoom) {
       const p = local(e);
-      markZooming();
       camera = zoomAt(camera, p.x, p.y, zoomFactor(w.dy));
     } else camera = panBy(camera, -w.dx, -w.dy);
+    markMoving();
     applyCamera(); // redraws annotations (next frame) if the zoom changed
   },
   { passive: false },
@@ -1734,7 +1746,7 @@ function hoverCardRow(id) {
 }
 cardsEl.addEventListener("pointerover", (e) => {
   const card = e.target.closest(".card");
-  const live = viewport.dataset.tool === "select" && !viewport.classList.contains("panning") && !spaceDown;
+  const live = viewport.dataset.tool === "select" && !viewport.matches(".panning, .moving") && !spaceDown;
   hoverCardRow(live && card ? card.dataset.id : null);
 });
 cardsEl.addEventListener("pointerout", (e) => {

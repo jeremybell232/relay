@@ -53,7 +53,7 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 #viewport[data-tool="note"].no-target { cursor: url("data:image/svg+xml,%3Csvg width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg opacity=%220.7%22%3E%3Cpath d=%22M10.9922 19H20C20.5304 19 21.0391 18.7893 21.4142 18.4142C21.7893 18.0391 22 17.5304 22 17V5C22 4.46957 21.7893 3.96086 21.4142 3.58579C21.0391 3.21071 20.5304 3 20 3H4C3.46957 3 2.96086 3.21071 2.58579 3.58579C2.21071 3.96086 2 4.46957 2 5V13.9922%22 fill=%22white%22 stroke=%22black%22 stroke-width=%221%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M5 21.9961C6.65685 21.9961 8 20.6529 8 18.9961C8 17.3392 6.65685 15.9961 5 15.9961C3.34315 15.9961 2 17.3392 2 18.9961C2 20.6529 3.34315 21.9961 5 21.9961Z%22 fill=%22white%22 stroke=%22black%22 stroke-width=%221%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/g%3E%3C/svg%3E") 5 19, crosshair; }
 
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-#world.zooming { will-change: transform; } /* stretch what's drawn while zooming; re-render after */
+#world.zooming { will-change: transform; } /* one layer while the view moves; re-rendered sharp after */
 #cards, #notes { position: absolute; left: 0; top: 0; }
 #ink { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 
@@ -70,11 +70,11 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card.selected .dims { display: block; }
 /* Figma-style frame outline: a stroke hugging the outside edge, no gap. Shown on
    hover (with the Move tool) and when selected; constant width on screen. */
-#viewport[data-tool="select"]:not(.panning) .card:hover,
+#viewport[data-tool="select"]:not(.panning):not(.moving) .card:hover,
 .card.hovered { /* .hovered: its row is hovered in the sidebar */
   outline: calc(1px / var(--z, 1)) solid var(--select); outline-offset: 0;
 }
-.card.selected, #viewport[data-tool="select"]:not(.panning) .card.selected:hover {
+.card.selected, #viewport[data-tool="select"]:not(.panning):not(.moving) .card.selected:hover {
   outline: calc(2px / var(--z, 1)) solid var(--select); outline-offset: 0;
 }
 .card.live { outline: calc(2px / var(--z, 1)) solid #22c55e; outline-offset: 0; }
@@ -92,14 +92,14 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card header .path { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: 0.8; }
 .card header .time { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: clip; margin-left: auto; padding-left: 8px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: 0.8; }
 /* Hovered or selected: the name turns blue (as Figma does) and Preview appears. */
-#viewport[data-tool="select"]:not(.panning) .card:hover header .label,
+#viewport[data-tool="select"]:not(.panning):not(.moving) .card:hover header .label,
 .card.hovered header .label, .card.selected header .label { color: var(--select); opacity: 1; }
 .card header a, .card header button {
   flex: none; display: none; font: 500 11px/1 var(--font-sans); color: var(--select); background: none; border: 0;
   padding: 3px 5px; margin: -3px -5px -3px 2px; border-radius: 4px; cursor: pointer; text-decoration: none;
   transition: background var(--dur-fast);
 }
-#viewport[data-tool="select"]:not(.panning) .card:hover header a, .card.selected header a { display: inline-block; }
+#viewport[data-tool="select"]:not(.panning):not(.moving) .card:hover header a, .card.selected header a { display: inline-block; }
 .card header .label-input {
   flex: 0 1 auto; min-width: 24px; max-width: 100%; height: 18px; box-sizing: border-box; margin: -3px 0; padding: 0 4px; border: 1px solid var(--select); border-radius: 3px;
   background: var(--card); color: var(--foreground); font: inherit; outline: none; user-select: text;
