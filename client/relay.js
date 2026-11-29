@@ -326,7 +326,7 @@
       .toast, .tip, .menu { z-index: 3; }
       /* Page picker: which canvas page snapshots go to. A recessed field like the name
          input, opening a Figma-style dark menu. Always shows a page. */
-      .page { height: 38px; max-width: 148px; padding: 0 8px 0 10px; margin-left: 2px; gap: 6px; background: #383838; color: var(--fg); }
+      .page { height: 38px; max-width: 148px; overflow: hidden; padding: 0 8px 0 10px; margin-left: 2px; gap: 6px; background: #383838; color: var(--fg); }
       .page:hover, .page[aria-expanded="true"] { background: #3e3e3e; }
       .page[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--blue); }
       .page svg { width: 14px; height: 14px; color: var(--muted); }
@@ -668,10 +668,20 @@
   let canvasPage = "p1";
   const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
   const pageId = () => currentPage().id;
+  // A new name animates the picker's width (and so the whole bar, which stays anchored
+  // to its corner) and cross-fades the text, instead of the toolbar jumping in size.
+  const RESIZE = { duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)" };
   const showPage = () => {
     const p = currentPage();
-    $(".page-name").textContent = p.name;
+    const nameEl = $(".page-name");
     pageBtn.dataset.tip = `Snap to ${p.name}`;
+    if (nameEl.textContent === p.name) return;
+    const before = host.isConnected ? pageBtn.getBoundingClientRect().width : 0;
+    nameEl.textContent = p.name;
+    const after = pageBtn.getBoundingClientRect().width;
+    if (!before || Math.abs(after - before) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    pageBtn.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
+    nameEl.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
   };
   async function loadPages() {
     try {
