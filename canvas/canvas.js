@@ -1378,6 +1378,17 @@ function renameOnCanvas(id) {
   input.setAttribute("aria-label", "Snapshot name");
   label.replaceWith(input);
   card.classList.add("renaming");
+  // The field hugs its text as you type (measured in its own font).
+  const ctx = document.createElement("canvas").getContext("2d");
+  const fit = () => {
+    const cs = getComputedStyle(input);
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = cs.letterSpacing === "normal" ? "0px" : cs.letterSpacing;
+    const chrome = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    input.style.width = `${Math.ceil(ctx.measureText(input.value || " ").width + chrome + 2)}px`;
+  };
+  input.addEventListener("input", fit);
+  fit();
   input.focus();
   input.select();
   let done = false;
