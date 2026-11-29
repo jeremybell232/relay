@@ -21,7 +21,7 @@ mobile show the page at that size in a device frame, and snapshots capture it at
 
 The page picker at the start of the toolbar chooses which canvas page snapshots go to. It's a
 combobox: type to filter your pages, or type a new name and choose **Add "…"** (the add option stays
-disabled until you've typed a name that isn't taken). It always shows a page: leaving it without choosing puts the current page back,
+disabled until you've typed something). It always shows a page: leaving it without choosing puts the current page back,
 until you pick one it follows the page open on the canvas, and your pick is remembered.
 If the canvas is open, it switches to that page to show the new snapshot.
 

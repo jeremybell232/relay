@@ -699,7 +699,7 @@
   let canvasPage = "p1";
   let typed = false; // has the field been edited since it opened
   let active = 0; // highlighted option
-  let options = []; // [{ page } | { add: typed name, or "" when there's nothing new to add }]
+  let options = []; // [{ page } | { add: typed name, or "" before anything is typed }]
   const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
   const pageId = () => currentPage().id;
   const isOpen = () => pageBox.classList.contains("open");
@@ -739,8 +739,8 @@
     const q = typed ? pageInput.value.trim() : "";
     const lower = q.toLowerCase();
     const matches = pages.filter((p) => !lower || p.name.toLowerCase().includes(lower));
-    const exact = pages.some((p) => p.name.toLowerCase() === lower);
-    options = [...matches.map((page) => ({ page })), { add: q && !exact ? q : "" }];
+    // Any typed name can be added, even one an existing page already has.
+    options = [...matches.map((page) => ({ page })), { add: q }];
     if (!typed) active = Math.max(0, matches.findIndex((p) => p.id === pageId()));
     else active = matches.length ? 0 : options.length - 1; // first match, or Add when nothing matches
     if (!matches.length && !options.at(-1).add) active = -1; // nothing to pick
@@ -758,7 +758,7 @@
         el.classList.add("add");
         el.innerHTML = `${PLUS}<span class="name"></span>`;
         const name = el.querySelector(".name");
-        // Adding needs a new name: until one is typed, the option says so and is disabled.
+        // Adding needs a name: until something is typed, the option says so and is disabled.
         if (o.add) name.append("Add ", Object.assign(document.createElement("b"), { textContent: `“${o.add}”` }));
         else {
           name.textContent = "Type to add a page…";
