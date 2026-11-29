@@ -349,7 +349,6 @@
       .menu.open { opacity: 1; transform: none; pointer-events: auto; }
       :host([data-corner^="top"]) .menu { bottom: auto; top: calc(100% + 8px); transform-origin: 50% 0; transform: translateY(-4px) scale(0.98); }
       :host([data-corner^="top"]) .menu.open { transform: none; }
-      .menu-label { padding: 8px 8px 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
       .option { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; cursor: default; }
       .option svg { width: 14px; height: 14px; flex: none; }
       .option[aria-selected="true"] { background: var(--blue); }
@@ -358,10 +357,9 @@
       .option.add { color: var(--fg); }
       .option.add .name b { font-weight: 500; }
       .menu hr { height: 1px; margin: 0 -4px 4px; border: 0; background: #ffffff1a; }
-      /* Pinned header and footer; the pages scroll between them (scroll-padding keeps the
-         highlighted page clear of both when arrowing through). */
-      .menu { scroll-padding: 30px 0 42px; }
-      .menu-label { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 0; padding: 12px 12px 6px; background: #1e1e1e; }
+      /* A pinned footer; the pages scroll above it (scroll-padding keeps the highlighted
+         page clear of it when arrowing through). */
+      .menu { scroll-padding: 4px 0 42px; }
       .menu-foot { position: sticky; bottom: -4px; z-index: 1; margin: 4px -4px -4px; padding: 0 4px 4px; background: #1e1e1e; }
       .menu-empty { padding: 6px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
       .menu .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -756,7 +754,7 @@
       }
       return el;
     });
-    const parts = [Object.assign(document.createElement("div"), { className: "menu-label", textContent: "Snap to page" })];
+    const parts = [];
     if (els.length > 1) parts.push(...els.slice(0, -1));
     else parts.push(Object.assign(document.createElement("div"), { className: "menu-empty", textContent: "No matching pages" }));
     // Add stays pinned to the bottom while a long list of pages scrolls above it.
