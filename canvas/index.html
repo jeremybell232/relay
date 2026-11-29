@@ -30,6 +30,7 @@
     <!-- Pages panel, left (Figma-style) -->
     <aside id="sidebar" class="sidebar" aria-label="Pages">
       <header class="side-head">
+        <svg class="logo" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="11" height="11" rx="2" /><rect x="7" y="2" width="11" height="11" rx="2" /></svg>
         <span id="project" class="project">relay</span>
         <button id="sidebar-close" class="icon-btn" aria-label="Hide sidebar" title="Hide sidebar">
           <!-- Lucide: panel-left -->
@@ -39,9 +40,9 @@
       <section class="side-section">
         <div class="side-label">
           <button id="pages-toggle" class="label-btn" aria-expanded="true" aria-controls="pages">
-            Pages
             <!-- Lucide: chevron-down -->
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            Pages
           </button>
           <button id="add-page" class="icon-btn" aria-label="Add page" title="Add page">
             <!-- Lucide: plus -->
@@ -52,7 +53,6 @@
       </section>
       <hr class="side-rule" />
       <section class="side-section frames-section">
-        <div class="side-label"><span>Frames</span></div>
         <ul id="frames" class="rows"></ul>
         <p id="frames-empty" class="side-empty">Snapshots you take land on the page you're viewing.</p>
       </section>
