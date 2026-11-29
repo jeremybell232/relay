@@ -113,6 +113,9 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card .frame > img.preview, .card .frame > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .card .frame > img.preview { display: block; object-fit: fill; user-select: none; -webkit-user-drag: none; }
 .card .frame > img.preview[hidden] { display: none; }
+/* Opaque, like the picture was taken: a page without its own background would
+   otherwise let the picture underneath show through. */
+.card .frame > iframe { background: #fff; }
 /* Off screen: nothing inside the frame is drawn at all. */
 .card.offscreen .frame { content-visibility: hidden; }
 .card .shield { position: absolute; inset: 0; }

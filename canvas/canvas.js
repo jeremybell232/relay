@@ -357,9 +357,16 @@ function showLive(el, meta) {
   const ph = pageHeight(meta);
   const frame = Object.assign(document.createElement("iframe"), { scrolling: "no", width: w, height: ph });
   frame.setAttribute("sandbox", "allow-same-origin");
+  // Invisible until it has loaded and restored its scroll positions, so switching from
+  // the picture never shows a blank or half-drawn page.
+  if (frameBox.querySelector("img.preview")) frame.style.visibility = "hidden";
   // allow-same-origin without allow-scripts: nothing in the page runs, but we can
   // still measure it and restore the scroll positions of containers inside it.
   frame.addEventListener("load", () => {
+    // An iframe also "loads" the empty about:blank it starts with; wait for the page.
+    try {
+      if (frame.contentDocument?.URL === "about:blank") return;
+    } catch {}
     try {
       restoreFrameScroll(frame.contentDocument);
       // Measure once; the page is frozen, so this is its real height.
@@ -371,9 +378,9 @@ function showLive(el, meta) {
         frameBox.style.height = `${h}px`;
       }
     } catch {}
-    // The picture stays underneath until the live page is ready, so nothing flashes.
-    const img = frameBox.querySelector("img.preview");
-    if (img && el.dataset.mode === "live") img.hidden = true;
+    // Shown over the picture once ready (the picture stays underneath, so switching back
+    // is instant too).
+    frame.style.visibility = "";
     requestInk(); // anchored annotations can now find their elements (and remember them)
     // Measured (an element that can't be found stays unmeasured, but won't keep the
     // page live forever); then it can go back to being a picture if it's small.
@@ -382,9 +389,9 @@ function showLive(el, meta) {
       scheduleDetail();
     }, 100);
   });
-  frameBox.querySelector(".shield").before(frame);
   if (STATIC) frame.srcdoc = STATIC.pages[meta.id] || "";
   else frame.src = `/snaps/${meta.id}.html`;
+  frameBox.querySelector(".shield").before(frame); // source set first: no empty document to show
 }
 
 let detailFrame = 0;
