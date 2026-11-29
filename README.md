@@ -159,7 +159,7 @@ page you're viewing.
 - Each page has its own snapshots, annotations and view. New snapshots land on the page picked in the
   toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
-- Each frame's chevron shows its HTML underneath, as a tree like DevTools' Elements panel: hover a
+- Each frame's chevron shows its HTML underneath, as a tree (in the sidebar's own style): hover a
   line to outline that element on the canvas. With the Annotate tool, pointing at an element on the
   canvas expands its frame and reveals the line, and clicking a line annotates that element.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.

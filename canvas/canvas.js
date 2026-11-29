@@ -1546,15 +1546,15 @@ function pathOfElement(el) {
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
 function openTag(el) {
-  let h = `<span class="t">&lt;${el.localName}</span>`;
+  let h = `<span class="p">&lt;</span><span class="t">${el.localName}</span>`;
   for (const a of el.attributes) {
     if (SKIP_ATTRS.has(a.name)) continue;
     h += ` <span class="an">${esc(a.name)}</span>`;
-    if (a.value !== "") h += `<span class="t">=</span><span class="av">"${esc(clip(a.value, 60))}"</span>`;
+    if (a.value !== "") h += `<span class="p">=</span><span class="av">"${esc(clip(a.value, 60))}"</span>`;
   }
-  return h + `<span class="t">&gt;</span>`;
+  return h + `<span class="p">&gt;</span>`;
 }
-const closeTag = (el) => `<span class="t">&lt;/${el.localName}&gt;</span>`;
+const closeTag = (el) => `<span class="p">&lt;/</span><span class="t">${el.localName}</span><span class="p">&gt;</span>`;
 function badge(el) {
   try {
     const d = el.ownerDocument.defaultView.getComputedStyle(el).display;
@@ -1606,7 +1606,10 @@ function treeRows(id) {
       rows.push(row);
       return;
     }
-    const caret = kids.length ? `<span class="tw${open ? " open" : ""}" data-toggle></span>` : `<span class="tw"></span>`;
+    // The same chevron as the frame rows (Lucide chevron-right), turned when open.
+    const caret = kids.length
+      ? `<span class="tw${open ? " open" : ""}" data-toggle><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></span>`
+      : `<span class="tw"></span>`;
     row.innerHTML = caret + openTag(el) + (kids.length && !open ? `<span class="more" data-toggle>…</span>${closeTag(el)}` : kids.length ? "" : closeTag(el)) + badge(el);
     rows.push(row);
     if (!open || !kids.length) return;

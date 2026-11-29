@@ -385,9 +385,10 @@ body.is-view-only #add-page { display: none; }
 }
 #viewport[data-tool].panning { cursor: grabbing; } /* while dragging the view, with any tool */
 
-/* ---- HTML trees: a snapshot's elements under its frame row, DevTools-style. */
-:root { --el-tag: #881280; --el-attr: #994500; --el-val: #1a1aa6; --el-text: #303030; --el-hover: #e8f0fe; --el-badge: #e5e5e5; }
-:root[data-theme="dark"] { --el-tag: #5db0d7; --el-attr: #9bbbdc; --el-val: #f29766; --el-text: #e6e6e6; --el-hover: #2c3a4f; --el-badge: #3a3a3a; }
+/* ---- HTML trees: a snapshot's elements under its frame row, in the sidebar's own
+   style (Inter, its greys, the same chevrons and hovers as the rows above). */
+:root { --el-val: color-mix(in oklab, var(--figma-blue, #0d99ff) 85%, #000); }
+:root[data-theme="dark"] { --el-val: color-mix(in oklab, var(--figma-blue, #0d99ff) 70%, #fff); }
 /* The chevron in the gutter before the frame icon (Figma's layer disclosure). */
 .row.frame { position: relative; }
 .frame-caret {
@@ -398,27 +399,30 @@ body.is-view-only #add-page { display: none; }
 .frame-caret svg { width: 12px; height: 12px; stroke-width: 2; transition: transform 160ms ease; }
 .row.frame[aria-expanded="true"] .frame-caret svg { transform: rotate(90deg); }
 .frames-section { overflow: auto; } /* long lines scroll sideways */
-.el-tree { list-style: none; padding: 2px 0 6px; font: 11.5px/18px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--el-text); }
-.el-row { position: relative; padding-left: calc(26px + var(--d, 0) * 12px); padding-right: 12px; white-space: nowrap; width: max-content; min-width: 100%; border-radius: 4px; cursor: default; }
-.el-row:hover, .el-row.hovered { background: var(--el-hover); }
-.el-row .t { color: var(--el-tag); }
-.el-row .an { color: var(--el-attr); }
+.el-tree { list-style: none; padding: 2px 0 6px; font: 400 12px/24px var(--font-sans); letter-spacing: -0.003em; color: var(--side-fg); }
+.el-row {
+  position: relative; padding-left: calc(24px + var(--d, 0) * 14px); padding-right: 12px; white-space: nowrap;
+  width: max-content; min-width: 100%; border-radius: 6px; cursor: default; transition: background var(--dur-fast);
+}
+.el-row:hover { background: var(--side-hover); }
+.el-row.hovered { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 14%, transparent); }
+.el-row .t { color: var(--side-fg); font-weight: 500; }
+.el-row .p, .el-row .an { color: var(--side-muted); }
 .el-row .av { color: var(--el-val); }
-.el-row .tx { color: var(--el-text); }
-.el-row .tx.muted { color: var(--side-muted); }
-/* Disclosure triangle, like DevTools'. */
-.el-row .tw { display: inline-block; width: 12px; height: 18px; vertical-align: top; }
+.el-row .tx { color: var(--side-fg); opacity: 0.8; }
+.el-row .tx.muted { color: var(--side-muted); opacity: 1; }
+/* The same chevron as the frame rows, turning when open. */
+.el-row .tw { display: inline-grid; place-items: center; width: 14px; height: 24px; margin-right: 2px; vertical-align: top; color: var(--side-muted); }
 .el-row .tw[data-toggle] { cursor: pointer; }
-.el-row .tw[data-toggle]::before {
-  content: ""; position: absolute; margin: 5px 0 0 2px; border: 4px solid transparent; border-left: 6px solid var(--side-muted);
-  border-right: 0; transition: transform 120ms ease; transform-origin: 2px 4px;
-}
-.el-row .tw.open::before { transform: rotate(90deg); }
+.el-row .tw[data-toggle]:hover { color: var(--side-fg); }
+.el-row .tw svg { width: 11px; height: 11px; stroke-width: 2.25; transition: transform 160ms ease; }
+.el-row .tw.open svg { transform: rotate(90deg); }
 .el-row .more {
-  display: inline-block; margin: 0 2px; padding: 0 4px; height: 13px; line-height: 9px; vertical-align: 1px; border-radius: 7px;
-  border: 1px solid var(--side-rule); color: var(--side-muted); font-size: 10px; cursor: pointer;
+  display: inline-block; margin: 0 3px; padding: 0 5px; height: 14px; line-height: 12px; vertical-align: 1px; border-radius: 7px;
+  background: var(--side-hover); color: var(--side-muted); font-size: 10px; letter-spacing: 0.05em; cursor: pointer;
 }
+.el-row .more:hover { color: var(--side-fg); background: var(--side-active); }
 .el-row .badge {
-  display: inline-block; margin-left: 6px; padding: 0 6px; height: 15px; line-height: 13px; vertical-align: 1px; border-radius: 8px;
-  border: 1px solid var(--side-rule); background: var(--el-badge); color: var(--side-fg); font: 500 10px/13px var(--font-sans);
+  display: inline-block; margin-left: 6px; padding: 0 6px; height: 16px; line-height: 14px; vertical-align: 1px; border-radius: 8px;
+  border: 1px solid var(--side-rule); color: var(--side-muted); font: 500 10px/14px var(--font-sans);
 }
