@@ -15,7 +15,7 @@ if (!STATIC) window.name = `relay-canvas-${location.port || "80"}`;
 // with no saved position gets auto-placed, so nothing posted while the canvas
 // is closed (or mid-save) can be lost.
 
-const HEADER = 44;
+const HEADER = 0; // the name sits above the frame (see .card header), not inside it
 const GAP_X = 720; // room for annotation gutters on both sides of neighbouring cards
 const GAP_Y = 200;
 const STROKE = 6;

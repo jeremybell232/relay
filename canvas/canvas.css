@@ -77,18 +77,29 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
   outline: calc(2px / var(--z, 1)) solid var(--select); outline-offset: 0;
 }
 .card.live { outline: calc(2px / var(--z, 1)) solid #22c55e; outline-offset: 0; }
+/* The frame's name sits just above it, like Figma's frame labels: small, quiet, and the
+   same size on screen at any zoom (scaled by 1/zoom, sized to the frame's on-screen width). */
 .card header {
-  height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 15px;
+  position: absolute; left: 0; bottom: 100%; width: calc(100% * var(--z, 1)); height: 24px;
+  transform-origin: 0 100%; transform: scale(calc(1 / var(--z, 1)));
+  display: flex; align-items: center; gap: 6px; padding: 0 0 4px; white-space: nowrap;
+  font: 500 11px/1 var(--font-sans); letter-spacing: 0.005em; color: var(--muted-foreground);
 }
-.card header .label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.card header .path { color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; flex: 1; font-size: 13px; }
-.card header .time { color: var(--muted-foreground); font-size: 13px; }
+.card header .label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--foreground); opacity: 0.75;
+  transition: color var(--dur-fast), opacity var(--dur-fast); }
+/* Short of room, the address gives way first, then the time, and the name last. */
+.card header .path { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: 0.8; }
+.card header .time { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: clip; margin-left: auto; padding-left: 8px; font-weight: 400; font-variant-numeric: tabular-nums; opacity: 0.8; }
+/* Hovered or selected: the name turns blue (as Figma does) and Preview appears. */
+#viewport[data-tool="select"]:not(.panning) .card:hover header .label,
+.card.hovered header .label, .card.selected header .label { color: var(--select); opacity: 1; }
 .card header a, .card header button {
-  font: 500 13px var(--font-sans); color: var(--muted-foreground); background: none; border: 0; padding: 4px 8px;
-  border-radius: 6px; cursor: pointer; text-decoration: none; transition: background var(--dur-fast);
+  flex: none; display: none; font: 500 11px/1 var(--font-sans); color: var(--select); background: none; border: 0;
+  padding: 3px 5px; margin: -3px -5px -3px 2px; border-radius: 4px; cursor: pointer; text-decoration: none;
+  transition: background var(--dur-fast);
 }
-.card header a:hover, .card header button:hover { background: var(--accent); color: var(--foreground); }
+#viewport[data-tool="select"]:not(.panning) .card:hover header a, .card.selected header a { display: inline-block; }
+.card header a:hover, .card header button:hover { background: color-mix(in oklab, var(--select) 12%, transparent); }
 .card .frame { position: relative; overflow: hidden; background: #fff; }
 .card iframe { display: block; border: 0; pointer-events: none; }
 .card .shield { position: absolute; inset: 0; }
