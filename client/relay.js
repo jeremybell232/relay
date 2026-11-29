@@ -122,6 +122,60 @@
     return out;
   };
 
+  // A stylesheet's CSS as written, which is what a snapshot should keep. Writing it back
+  // out through the CSSOM (sheetText) loses declarations: Chrome serialises a shorthand
+  // that uses var() and is then partly overridden, like
+  //   background: var(--panel-bg); background-clip: padding-box;
+  // as empty longhands ("background-color: ;"), so that background simply disappears.
+  // So the source text is used: a <style>'s contents, or a stylesheet file fetched again.
+  // Only when the page has changed its styles from script (CSS-in-JS inserting rules, so
+  // the rules no longer match the text) does it fall back to the CSSOM.
+  const sourceCache = new Map();
+  const fetchText = (url) => {
+    if (!sourceCache.has(url)) sourceCache.set(url, fetch(url, { credentials: "same-origin" }).then((r) => (r.ok ? r.text() : null)).catch(() => null));
+    return sourceCache.get(url);
+  };
+  async function sourceOf(sheet) {
+    const node = sheet.ownerNode;
+    if (node && node.localName === "style") return node.textContent;
+    if (sheet.href) return fetchText(sheet.href);
+    return null; // constructed (adopted) sheets have no text
+  }
+  // Does the text still describe the sheet's rules? (@import rules aren't counted: a
+  // constructed sheet ignores them.)
+  function matchesRules(text, rules) {
+    try {
+      const probe = new CSSStyleSheet();
+      probe.replaceSync(text);
+      return probe.cssRules.length === [...rules].filter((r) => r.type !== 3).length;
+    } catch {
+      return false;
+    }
+  }
+  async function sheetCss(sheet, links, docBase) {
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      return null; // cross-origin: linked instead
+    }
+    const base = sheet.href || docBase;
+    const text = await sourceOf(sheet);
+    if (text == null || !matchesRules(text, rules)) return sheetText(sheet, links, docBase);
+    // Imports first (each from its own source too), then this sheet's text with its
+    // relative url()s made absolute against the sheet.
+    let out = "";
+    for (const rule of rules) {
+      if (rule.type !== 3) continue;
+      const inner = rule.styleSheet && (await sheetCss(rule.styleSheet, links, base));
+      const media = rule.media && rule.media.mediaText;
+      if (inner == null) links.push({ href: abs(rule.href, base), media });
+      else out += media ? `@media ${media} {\n${inner}\n}\n` : inner + "\n";
+    }
+    const own = text.replace(/@import\s[^;]*;/gi, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, base)}")`));
+    return out + own;
+  }
+
   // Captures `d` (the page, or recursively a same-origin iframe's document).
   async function capture(d = document) {
     const pageBase = d.baseURI;
@@ -224,7 +278,7 @@
       const node = sheet.ownerNode;
       if (node && node.closest && node.closest(`#${HOST_ID}`)) continue;
       const links = [];
-      const text = sheetText(sheet, links, pageBase);
+      const text = await sheetCss(sheet, links, pageBase);
       const media = sheet.media && sheet.media.mediaText;
       for (const l of links) styleNodes.push({ link: l.href, media: l.media });
       if (text == null) {
