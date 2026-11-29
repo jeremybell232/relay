@@ -342,13 +342,27 @@ function renderCards() {
     el.classList.toggle("selected", selection?.kind === "snap" && selection.id === meta.id);
     el.classList.toggle("live", liveCard === meta.id);
   }
-  for (const el of [...cardsEl.children]) if (!seen.has(el.dataset.id)) el.remove();
+  for (const el of [...cardsEl.children]) {
+    if (seen.has(el.dataset.id) || el.classList.contains("leaving")) continue;
+    if (snaps.has(el.dataset.id)) {
+      el.remove(); // still exists, just not on this page (switching pages): no animation
+      continue;
+    }
+    // A deleted snapshot fades out rather than vanishing. It stops being "the card for
+    // this id" straight away, so an undo can put a fresh one in its place.
+    el.classList.add("leaving");
+    el.removeAttribute("data-id");
+    if (reducedMotion()) el.remove();
+    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(() => el.remove());
+  }
   // Nothing at all yet: how to add the toolbar. An empty page: where snapshots will go.
   const empty = $("#empty");
   empty.hidden = seen.size > 0;
   empty.classList.toggle("page-empty", snaps.size > 0);
   renderSidebar();
 }
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const svg = (tag, attrs) => {
   const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1383,6 +1397,37 @@ let sidebarKey = "";
 let seenRows = null; // row id -> when it first appeared (0 = was there on first paint)
 const ENTER_MS = 420;
 let lastActive = null;
+// Rows that disappear from the sidebar (a deleted page or frame) fold away: a copy is
+// left where the row was and collapses while it fades, so the rows below slide up.
+function rowsByKey(list, key) {
+  const rows = new Map();
+  [...list.children].forEach((el, i) => el.dataset[key] && !el.classList.contains("leave") && rows.set(el.dataset[key], { el, i }));
+  return rows;
+}
+function foldAway(list, before, key) {
+  if (reducedMotion()) return;
+  const now = new Set([...list.children].map((el) => el.dataset[key]));
+  for (const [id, { el, i }] of before) {
+    if (now.has(id)) continue;
+    const ghost = el.cloneNode(true);
+    ghost.classList.add("leave");
+    ghost.classList.remove("enter");
+    delete ghost.dataset[key]; // not clickable as the row it was
+    ghost.setAttribute("aria-hidden", "true");
+    list.insertBefore(ghost, list.children[i] || null);
+    ghost
+      .animate(
+        [
+          { height: `${el.offsetHeight || 30}px`, opacity: 1, transform: "none" },
+          { height: "0px", opacity: 0, transform: "translateX(-6px)" },
+        ],
+        // fill: hold the folded state until it's removed, or it flashes back for a frame
+        { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" },
+      )
+      .finished.then(() => ghost.remove());
+  }
+}
+
 function renderSidebar() {
   if ((renamingPage || renamingFrame) && sidebar.querySelector(".rows input")) return; // don't wipe the name being typed
   const frames = [...snaps.values()]
@@ -1410,6 +1455,8 @@ function renderSidebar() {
   const ticked = lastActive !== null && lastActive !== doc.page.id;
   lastActive = doc.page.id;
 
+  const leavingPages = rowsByKey(pagesEl, "page");
+  const leavingFrames = rowsByKey(framesEl, "snap");
   pagesEl.replaceChildren(
     ...doc.pages.map((p) => {
       const row = document.createElement("li");
@@ -1455,6 +1502,8 @@ function renderSidebar() {
       return row;
     }),
   );
+  foldAway(pagesEl, leavingPages, "page");
+  if (!pageChanged) foldAway(framesEl, leavingFrames, "snap"); // switching pages swaps the whole list
 }
 
 pagesEl.addEventListener("click", (e) => {

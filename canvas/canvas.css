@@ -277,6 +277,7 @@ body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibil
 /* Hover is one shared highlight that glides from row to row (see .hover-pill). */
 .row { position: relative; z-index: 1; }
 .row:active { transform: scale(0.985); }
+.row.leave { overflow: hidden; pointer-events: none; } /* a deleted row folding away */
 .row, .row svg { transition: background var(--dur-fast), color var(--dur-fast), transform 120ms ease; }
 .row:hover svg { color: var(--side-fg); }
 .row.enter { animation: row-in 260ms cubic-bezier(0.2, 0, 0, 1) backwards; }
