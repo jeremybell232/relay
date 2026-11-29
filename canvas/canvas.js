@@ -29,6 +29,7 @@ const shapesEl = $("#shapes");
 const handlesEl = $("#handles");
 const draftEl = $("#draft");
 const hoverEl = $("#hover");
+const marquee = $("#marquee");
 
 const snaps = new Map(); // id -> meta from the server
 // The canvas is split into pages, like Figma's. Each page has its own snapshots
@@ -37,7 +38,12 @@ const snaps = new Map(); // id -> meta from the server
 let doc = withPages({ version: 2, theme: null, activePage: "p1", pages: [newPage("p1", "Page 1")] });
 let camera = { x: 80, y: 120, z: 0.5 };
 let tool = "select";
-let selection = null; // { kind: "snap" | "ann", id }
+let selection = null; // { kind: "snap" | "ann", id }: an annotation, or the last snapshot picked
+let selectedSnaps = new Set(); // every selected snapshot (the Move tool can select several)
+function setSel(sel) {
+  selection = sel;
+  selectedSnaps = sel?.kind === "snap" ? new Set([sel.id]) : new Set();
+}
 let liveCard = null; // id of the card you can currently scroll inside
 let editingNote = null;
 let loaded = false;
@@ -155,7 +161,7 @@ async function restore(state) {
   const here = doc.activePage;
   doc.pages = pages;
   const active = renamed[s.active] || s.active;
-  selection = null;
+  setSel(null);
   // Undo takes you back to the page the change was made on.
   if (pages.some((p) => p.id === active) && active !== here) showPage(active, { keep: true });
   else if (!pages.some((p) => p.id === here)) showPage(pages[0].id, { keep: true });
@@ -472,7 +478,7 @@ function renderCards() {
     let el = cardsEl.querySelector(`[data-id="${meta.id}"]`);
     if (!el) cardsEl.appendChild((el = cardFor(meta)));
     el.style.transform = `translate(${at.x}px, ${at.y}px)`;
-    el.classList.toggle("selected", selection?.kind === "snap" && selection.id === meta.id);
+    el.classList.toggle("selected", selectedSnaps.has(meta.id));
     el.classList.toggle("live", liveCard === meta.id);
   }
   scheduleDetail();
@@ -925,7 +931,14 @@ function setTool(t) {
 }
 
 function select(sel) {
-  selection = sel;
+  setSel(sel);
+  render();
+}
+// Several snapshots at once (marquee, Shift-click). The last one is the "primary".
+function selectSnaps(ids) {
+  selectedSnaps = new Set(ids);
+  const last = [...selectedSnaps].pop();
+  selection = last ? { kind: "snap", id: last } : null;
   render();
 }
 
@@ -959,7 +972,7 @@ function editNote(id) {
     () => {
       el.contentEditable = "false";
       editingNote = null;
-      if (selection?.id === id) selection = null; // done writing: put the card down
+      if (selection?.id === id) setSel(null); // done writing: put the card down
       const a = ann(id);
       if (!a) return;
       const text = el.innerText.replace(/\n$/, "");
@@ -971,7 +984,7 @@ function editNote(id) {
       if (!a.text.trim()) {
         // An empty annotation is a misclick; drop it without leaving an undo step behind.
         doc.annotations = doc.annotations.filter((x) => x !== a);
-        if (selection?.id === id) selection = null;
+        if (selection?.id === id) setSel(null);
       }
       render();
     },
@@ -1008,10 +1021,9 @@ viewport.addEventListener("pointerdown", (e) => {
     viewport.setPointerCapture(e.pointerId);
   } catch {} // synthetic or already-released pointers can't be captured
 
-  // Pan: space-drag, middle button, or dragging empty canvas with the select tool.
+  // Pan: the Hand tool, space-drag or the middle button (and anything when view only).
   const hit = e.target.closest("[data-id]");
-  if (spaceDown || e.button === 1 || (tool === "select" && !hit) || VIEW_ONLY) {
-    if (tool === "select" && !hit && !spaceDown) select(null);
+  if (spaceDown || e.button === 1 || tool === "hand" || VIEW_ONLY) {
     gesture = { type: "pan", last: screen };
     viewport.classList.add("panning");
     world.classList.add("zooming"); // one layer while dragging the view, too
@@ -1037,6 +1049,14 @@ viewport.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  // Move tool on empty canvas: drag a selection rectangle (Shift adds to the selection).
+  if (!hit) {
+    const base = e.shiftKey ? new Set(selectedSnaps) : new Set();
+    if (!e.shiftKey && (selection || selectedSnaps.size)) select(null);
+    gesture = { type: "marquee", start, screen, base, moved: false };
+    return;
+  }
+
   // Select tool on something: a resize handle, an annotation, or a card.
   const handle = e.target.closest("[data-handle]");
   if (handle) {
@@ -1046,6 +1066,21 @@ viewport.addEventListener("pointerdown", (e) => {
   }
   const kind = hit.dataset.kind;
   const id = hit.dataset.id;
+  if (kind === "snap") {
+    // Shift or ⌘ adds or removes a snapshot; dragging moves everything selected.
+    const already = selectedSnaps.has(id);
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      const next = new Set(selectedSnaps);
+      if (already) {
+        next.delete(id);
+        return selectSnaps(next);
+      }
+      next.add(id);
+      selectSnaps(next);
+    } else if (!already) select({ kind, id });
+    gesture = { type: "move", kind, id, ids: [...selectedSnaps], last: start, before: snapshotState(), moved: false, narrow: already && !e.shiftKey && !e.metaKey && !e.ctrlKey };
+    return;
+  }
   select({ kind, id });
   // Attached annotation cards are placed by the layout, so they select but don't drag.
   const a = kind === "ann" && ann(id);
@@ -1077,6 +1112,31 @@ viewport.addEventListener("pointermove", (e) => {
     return;
   }
   const p = toWorld(e);
+  if (gesture.type === "marquee") {
+    const s0 = gesture.screen;
+    const s1 = local(e);
+    if (!gesture.moved && Math.hypot(s1.x - s0.x, s1.y - s0.y) < 3) return;
+    gesture.moved = true;
+    Object.assign(marquee.style, {
+      left: `${Math.min(s0.x, s1.x)}px`,
+      top: `${Math.min(s0.y, s1.y)}px`,
+      width: `${Math.abs(s1.x - s0.x)}px`,
+      height: `${Math.abs(s1.y - s0.y)}px`,
+    });
+    marquee.hidden = false;
+    // Every snapshot the rectangle touches, plus what was selected before (with Shift).
+    const r = { x: Math.min(gesture.start.x, p.x), y: Math.min(gesture.start.y, p.y), x2: Math.max(gesture.start.x, p.x), y2: Math.max(gesture.start.y, p.y) };
+    const next = new Set(gesture.base);
+    for (const meta of snaps.values()) {
+      const at = doc.layout[meta.id];
+      if (!at) continue;
+      const { w, h } = sizeOf(meta);
+      if (at.x < r.x2 && at.x + w > r.x && at.y < r.y2 && at.y + h > r.y) next.add(meta.id);
+    }
+    const same = next.size === selectedSnaps.size && [...next].every((id) => selectedSnaps.has(id));
+    if (!same) selectSnaps(next);
+    return;
+  }
   if (gesture.type === "draw") {
     gesture.end = p;
     const { start } = gesture;
@@ -1111,9 +1171,12 @@ viewport.addEventListener("pointermove", (e) => {
     if (!dx && !dy) return;
     gesture.moved = true;
     if (gesture.kind === "snap") {
-      const at = doc.layout[gesture.id];
-      at.x += dx;
-      at.y += dy;
+      for (const id of gesture.ids) {
+        const at = doc.layout[id];
+        if (!at) continue;
+        at.x += dx;
+        at.y += dy;
+      }
       renderCards();
       renderInk(); // anchored annotations ride along with their card
     } else {
@@ -1132,6 +1195,9 @@ function endGesture() {
   if (!viewport.classList.contains("moving")) world.classList.remove("zooming");
   scheduleDetail(); // a drag of the view (or a card) ended: settle pictures and live pages
   draftEl.replaceChildren();
+  marquee.hidden = true;
+  // Clicking (not dragging) one of several selected snapshots selects just that one.
+  if (g.type === "move" && g.kind === "snap" && !g.moved && g.narrow && selectedSnaps.size > 1) select({ kind: "snap", id: g.id });
   if (g.type === "draw") {
     const { start, end } = g;
     const big = Math.hypot(end.x - start.x, end.y - start.y) > 8 / camera.z;
@@ -1192,6 +1258,16 @@ viewport.addEventListener("dblclick", (e) => {
   if (card && !target.closest("header")) setLive(card.dataset.id);
 });
 
+// Several at once, as one undo step.
+async function deleteSnapshots(ids) {
+  if (!ids.length) return;
+  pushHistory();
+  for (const id of ids) {
+    await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
+    removeSnap(id);
+  }
+}
+
 // Deleting a snapshot moves it to the trash; undo restores it.
 async function deleteSnapshot(id) {
   pushHistory(); // ⌘Z brings it back, annotations and all
@@ -1225,7 +1301,7 @@ function closeMenu() {
 function deleteAnnotation(id) {
   pushHistory();
   doc.annotations = doc.annotations.filter((a) => a.id !== id);
-  if (selection?.id === id) selection = null;
+  if (selection?.id === id) setSel(null);
   if (hoveredNote === id) hoveredNote = null;
   render();
   save();
@@ -1237,7 +1313,7 @@ viewport.addEventListener("contextmenu", (e) => {
   if (!hit) return;
   e.preventDefault();
   const kind = hit.classList.contains("card") ? "snap" : "ann";
-  select({ kind, id: hit.dataset.id });
+  if (!(kind === "snap" && selectedSnaps.has(hit.dataset.id))) select({ kind, id: hit.dataset.id });
   openMenu(e.clientX, e.clientY, kind, hit.dataset.id);
 });
 menu.addEventListener("click", (e) => {
@@ -1247,7 +1323,7 @@ menu.addEventListener("click", (e) => {
   closeMenu();
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
   if (kind === "page") deletePage(id);
-  else if (kind === "snap" || kind === "frame") deleteSnapshot(id);
+  else if (kind === "snap" || kind === "frame") deleteSnapshots(selectedSnaps.has(id) ? [...selectedSnaps] : [id]);
   else deleteAnnotation(id);
 });
 addEventListener("pointerdown", (e) => {
@@ -1351,7 +1427,7 @@ addEventListener("keydown", (e) => {
     setTool("select");
     return;
   }
-  const tools = { v: "select", y: "note" };
+  const tools = { v: "select", h: "hand", y: "note" };
   if (tools[e.key.toLowerCase()]) return setTool(tools[e.key.toLowerCase()]);
   if (e.key.toLowerCase() === "f") return fit(selectionBox() || bounds());
   if ((e.key === "Backspace" || e.key === "Delete") && selection) {
@@ -1362,7 +1438,7 @@ addEventListener("keydown", (e) => {
       select(null);
       save();
     } else {
-      deleteSnapshot(selection.id);
+      deleteSnapshots([...selectedSnaps]);
     }
   }
 });
@@ -1374,21 +1450,27 @@ addEventListener("keyup", (e) => {
 });
 
 function selectionBox() {
-  if (selection?.kind !== "snap") return null;
-  const m = snaps.get(selection.id);
-  const at = doc.layout[selection.id];
-  if (!m || !at) return null;
-  // Include the snapshot's annotation columns so fitting shows them too.
-  const box = { ...at, ...sizeOf(m) };
-  for (const a of doc.annotations) {
-    const p = a.type === "note" && a.at.snap === selection.id && notePos.get(a.id);
-    if (!p) continue;
-    const x = Math.min(box.x, p.x);
-    const y = Math.min(box.y, p.y);
-    box.w = Math.max(box.x + box.w, p.x + p.w) - x;
-    box.h = Math.max(box.y + box.h, p.y + p.h) - y;
+  if (selection?.kind !== "snap" || !selectedSnaps.size) return null;
+  // Every selected snapshot, with its annotation columns, so fitting shows them too.
+  let box = null;
+  const grow = (b) => {
+    if (!box) return (box = { ...b });
+    const x = Math.min(box.x, b.x);
+    const y = Math.min(box.y, b.y);
+    box.w = Math.max(box.x + box.w, b.x + b.w) - x;
+    box.h = Math.max(box.y + box.h, b.y + b.h) - y;
     box.x = x;
     box.y = y;
+  };
+  for (const id of selectedSnaps) {
+    const m = snaps.get(id);
+    const at = doc.layout[id];
+    if (!m || !at) continue;
+    grow({ ...at, ...sizeOf(m) });
+    for (const a of doc.annotations) {
+      const p = a.type === "note" && a.at.snap === id && notePos.get(a.id);
+      if (p) grow(p);
+    }
   }
   return box;
 }
@@ -1491,7 +1573,7 @@ function showPage(id, { keep = false } = {}) {
   world.classList.remove("page-in");
   void world.offsetWidth; // restart the fade
   world.classList.add("page-in");
-  selection = null;
+  setSel(null);
   liveCard = null;
   hover = null;
   hoveredNote = null;
@@ -1726,14 +1808,14 @@ function renderSidebar() {
   const frames = [...snaps.values()]
     .filter((m) => doc.layout[m.id])
     .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
-  const selected = selection?.kind === "snap" ? selection.id : null;
+  const selected = selectedSnaps; // a set
   const key = JSON.stringify([
     doc.page.id, renamingPage, renamingFrame, doc.pages.map((p) => [p.id, p.name]),
     frames.map((m) => [m.id, m.label || m.title]),
   ]);
   // Selecting a frame only moves the highlight; rebuilding the rows would swap the
   // element between the two clicks of a double-click (and cut transitions short).
-  const markSelected = () => framesEl.querySelectorAll("[data-snap]").forEach((r) => r.setAttribute("aria-selected", String(r.dataset.snap === selected)));
+  const markSelected = () => framesEl.querySelectorAll("[data-snap]").forEach((r) => r.setAttribute("aria-selected", String(selected.has(r.dataset.snap))));
   if (key === sidebarKey) return markSelected();
   sidebarKey = key;
   const first = seenRows === null; // nothing animates on first paint
@@ -1788,7 +1870,7 @@ function renderSidebar() {
         row.style.animationDelay = `${Math.min(i, 8) * 18}ms`;
       }
       row.dataset.snap = m.id;
-      row.setAttribute("aria-selected", String(selected === m.id));
+      row.setAttribute("aria-selected", String(selected.has(m.id)));
       row.innerHTML = `${ICON_FRAME}<span class="name"></span>`;
       if (m.id === renamingFrame) {
         const input = Object.assign(document.createElement("input"), { value: m.label || m.title || "", spellcheck: false, "aria-label": "Frame name" });
@@ -1813,7 +1895,13 @@ pagesEl.addEventListener("dblclick", (e) => {
 framesEl.addEventListener("click", (e) => {
   const row = e.target.closest("[data-snap]");
   if (!row || e.target.closest("input")) return;
-  select({ kind: "snap", id: row.dataset.snap }); // just selects; the view stays put (F zooms to it)
+  const id = row.dataset.snap;
+  // Just selects (the view stays put; F zooms to it). Shift or ⌘ adds or removes.
+  if (e.shiftKey || e.metaKey || e.ctrlKey) {
+    const next = new Set(selectedSnaps);
+    next.has(id) ? next.delete(id) : next.add(id);
+    selectSnaps(next);
+  } else select({ kind: "snap", id });
 });
 // Hovering a frame in the list outlines its snapshot on the canvas, as hovering the
 // snapshot itself does.
@@ -1976,7 +2064,9 @@ function removeSnap(id) {
     delete p.layout[id];
     p.annotations = p.annotations.filter((a) => !snapsOf(a).includes(id));
   }
-  if (selection?.id === id) selection = null;
+  // Others stay selected; the primary moves to one of them.
+  selectedSnaps.delete(id);
+  if (selection?.id === id) selection = selectedSnaps.size ? { kind: "snap", id: [...selectedSnaps].pop() } : null;
   if (liveCard === id) liveCard = null;
   render();
   save();
@@ -2028,7 +2118,7 @@ async function syncFromServer() {
   doc.theme = next.theme;
   if (doc.pages.some((p) => p.id === here)) doc.activePage = here;
   else showPage(doc.pages[0].id, { keep: true });
-  if (selection?.kind === "ann" && !ann(selection.id)) selection = null;
+  if (selection?.kind === "ann" && !ann(selection.id)) setSel(null);
   for (const meta of snaps.values()) place(meta);
   applyTheme();
   render();

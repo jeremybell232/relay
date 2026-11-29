@@ -115,12 +115,12 @@ that can't be read cross-origin (these stay linked, which is how Google Fonts ke
 
 | | |
 |---|---|
-| Scroll / drag empty space / hold space | pan |
+| Scroll, **H** (Hand) and drag, or hold space and drag | pan |
 | ⌘-scroll / pinch | zoom |
-| **V** | move snapshots and annotations |
+| **V** (Move) | select and move snapshots and annotations; drag on empty canvas to select several, Shift-click (or ⌘-click) to add or remove one, and drag any selected snapshot to move them all |
 | **Y** | annotate the element you click (only elements inside a snapshot); Enter saves, Shift+Enter adds a line (double-click to edit) |
 | double-click a snapshot | scroll inside the frozen page (Esc to leave) |
-| ⌫, or right-click → Delete | delete the selected annotation or snapshot, immediately |
+| ⌫, or right-click → Delete | delete the selected annotation or snapshots, immediately |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
 | double-click a snapshot's name | rename it in place |
 | ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo: annotations, moves and deleted snapshots (Ctrl on Windows) |

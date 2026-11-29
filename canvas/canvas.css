@@ -44,6 +44,10 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
   --note-bg: #27272a; --note-fg: #fafafa; --note-border: #3f3f46;
 }
 #viewport[data-tool="select"] { cursor: default; }
+#viewport[data-tool="hand"] { cursor: grab; } /* the Hand tool drags the canvas */
+/* The Move tool's selection rectangle, Figma-style. */
+.marquee { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--select); background: color-mix(in oklab, var(--select) 8%, transparent); }
+.marquee[hidden] { display: none; }
 #viewport.panning, #viewport.space { cursor: grab; }
 #viewport.panning { cursor: grabbing; }
 #viewport[data-tool="arrow"], #viewport[data-tool="box"] { cursor: crosshair; }
@@ -379,3 +383,4 @@ body.is-view-only #add-page { display: none; }
   /* Same motion as the panel redesign's nav rail glide. */
   transition: transform 0.24s ease-out, width 0.24s ease-out, height 0.24s ease-out, opacity 0.16s ease;
 }
+#viewport[data-tool].panning { cursor: grabbing; } /* while dragging the view, with any tool */
