@@ -1265,19 +1265,36 @@ try {
   handle.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {}
     const startX = e.clientX;
     const startW = sidebar.offsetWidth;
     document.body.classList.add("resizing-sidebar");
-    const move = (ev) => setSidebarWidth(startW + ev.clientX - startX, false);
+    // Every way a drag can end ends it: a release anywhere, losing the pointer capture,
+    // the window losing focus, or a move with no button held (a release that went
+    // missing). Otherwise the resize cursor could stay stuck after letting go.
+    let done = false;
     const end = () => {
-      handle.removeEventListener("pointermove", move);
+      if (done) return;
+      done = true;
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", end, true);
+      removeEventListener("pointercancel", end, true);
+      removeEventListener("blur", end);
+      handle.removeEventListener("lostpointercapture", end);
       document.body.classList.remove("resizing-sidebar");
       setSidebarWidth(sidebar.offsetWidth);
     };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end, { once: true });
-    handle.addEventListener("pointercancel", end, { once: true });
+    const move = (ev) => {
+      if (ev.pointerType === "mouse" && !(ev.buttons & 1)) return end();
+      setSidebarWidth(startW + ev.clientX - startX, false);
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", end, true);
+    addEventListener("pointercancel", end, true);
+    addEventListener("blur", end);
+    handle.addEventListener("lostpointercapture", end);
   });
   handle.addEventListener("dblclick", () => setSidebarWidth(SIDE_DEFAULT));
 }
