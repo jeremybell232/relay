@@ -370,7 +370,7 @@ body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
   .sidebar, .sidebar *, .hover-pill, .sidebar-open, #world, body { animation: none !important; transition: none !important; }
 }
 
-/* Empty states: first run explains the toolbar; an empty extra page says where snaps go. */
+/* Empty state: only before the first snapshot, explaining how to add the toolbar. */
 body.is-view-only #add-page { display: none; }
 
 /* The gliding hover highlight: sits behind the rows and follows the pointer between them. */
