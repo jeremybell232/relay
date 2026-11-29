@@ -158,7 +158,9 @@ page you're viewing.
   toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it and zoom to it.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
-- Canvases from before pages open with everything on Page 1. Pages can't be deleted yet.
+- Right-click a page or a frame for **Rename** and **Delete**. Deleting a page deletes its snapshots
+  (to the trash) and annotations; ⌘Z brings it all back. The last page can't be deleted.
+- Canvases from before pages open with everything on Page 1.
 
 ## Files
 

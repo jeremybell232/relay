@@ -243,7 +243,7 @@ async function handle(req, res) {
 
   // The toolbar posts from whatever localhost port the dev server is on.
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return send(res, 204, "");
 
@@ -302,6 +302,22 @@ async function handle(req, res) {
     return send(res, 201, record);
   }
 
+  // Rename a snapshot (its label), from the canvas sidebar.
+  const patch = p.match(/^\/api\/snapshots\/([^/]+)$/);
+  if (patch && req.method === "PATCH") {
+    const id = patch[1];
+    if (!ID_RE.test(id)) return send(res, 400, { error: "Bad id" });
+    const file = path.join(SNAPS, `${id}.json`);
+    const record = JSON.parse((await fs.readFile(file, "utf8").catch(() => "null")) || "null");
+    if (!record) return send(res, 404, { error: "Not found" });
+    const { label } = JSON.parse((await readBody(req)) || "{}");
+    record.label = String(label ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    await fs.writeFile(file, JSON.stringify(record, null, 2));
+    broadcast("updated", record);
+    refreshStaticCanvas();
+    return send(res, 200, record);
+  }
+
   const del = p.match(/^\/api\/snapshots\/([^/]+)$/);
   if (del && req.method === "DELETE") {
     const id = del[1];
@@ -354,12 +370,19 @@ async function handle(req, res) {
       // Pages added from the toolbar while a canvas tab had unsaved changes aren't in
       // that tab's copy yet; keep them instead of letting its save drop them.
       // (Pages can't be deleted from the canvas, so a page missing here was never seen.)
+      // Deleted pages leave their id in deletedPages, so a save from a tab that hadn't
+      // heard about the delete yet can't bring the page back.
       const current = await readCanvas();
       if (Array.isArray(incoming.pages) && Array.isArray(current.pages)) {
-        const have = new Set(incoming.pages.map((pg) => pg && pg.id));
-        const missing = current.pages.filter((pg) => pg && pg.id && !have.has(pg.id));
-        if (missing.length) {
-          incoming.pages.push(...missing);
+        const gone = new Set([...(current.deletedPages || []), ...(incoming.deletedPages || [])]);
+        const before = incoming.pages.length;
+        incoming.pages = incoming.pages.filter((pg) => pg && !gone.has(pg.id));
+        const have = new Set(incoming.pages.map((pg) => pg.id));
+        const missing = current.pages.filter((pg) => pg && pg.id && !have.has(pg.id) && !gone.has(pg.id));
+        incoming.pages.push(...missing);
+        if (!incoming.pages.length) incoming.pages = current.pages.filter((pg) => pg && !gone.has(pg.id)).slice(0, 1); // never empty
+        if (missing.length || incoming.pages.length !== before || gone.size !== (incoming.deletedPages || []).length) {
+          incoming.deletedPages = [...gone];
           kept = true;
         }
       }

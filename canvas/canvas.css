@@ -149,10 +149,13 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
 .menu[hidden] { display: none; }
 .menu button {
   width: 100%; height: 32px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between;
-  border: 0; border-radius: 6px; background: none; color: #dc2626; font: 500 13px var(--font-sans);
+  border: 0; border-radius: 6px; background: none; color: var(--foreground); font: 500 13px var(--font-sans);
   cursor: pointer; text-align: left; transition: background var(--dur-fast);
 }
 .menu button:hover, .menu button:focus-visible { background: var(--accent); outline: none; }
+.menu button.danger { color: #dc2626; }
+.menu button[hidden], .menu kbd[hidden] { display: none; }
+.menu button:disabled { opacity: 0.4; cursor: default; background: none; }
 
 /* ---- chrome: Figma-flavoured. A floating tool bar bottom centre, dark tooltips
    with the shortcut. */

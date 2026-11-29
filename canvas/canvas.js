@@ -107,10 +107,15 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 
 const past = [];
 const future = [];
-// History states include which snapshots exist, so deleting a frame is undoable
-// (the server keeps deleted snapshots in a trash folder for a week).
+// History states hold every page (so deleting or renaming a page is undoable), which
+// snapshots exist and their labels (the server keeps deleted snapshots in a trash
+// folder for a week, so deleting a frame is undoable too).
 const snapshotState = () =>
-  JSON.stringify({ page: doc.page.id, layout: doc.layout, annotations: doc.annotations, snaps: [...snaps.keys()] });
+  JSON.stringify({
+    active: doc.page.id,
+    pages: doc.pages,
+    snaps: Object.fromEntries([...snaps.values()].map((m) => [m.id, m.label || ""])),
+  });
 
 // Call before a change, with the state from before it.
 function pushHistory(before = snapshotState()) {
@@ -120,23 +125,40 @@ function pushHistory(before = snapshotState()) {
 }
 async function restore(state) {
   const s = JSON.parse(state);
-  // Undo takes you back to the page the change was made on.
-  if (s.page && s.page !== doc.page.id && doc.pages.some((p) => p.id === s.page)) showPage(s.page);
   // Bring back snapshots this state had and delete ones it didn't (undo/redo of deletes).
-  const want = new Set(s.snaps || [...snaps.keys()]);
-  for (const id of want) {
+  const want = s.snaps || {};
+  for (const id of Object.keys(want)) {
     if (snaps.has(id)) continue;
     const meta = await fetch(`/api/snapshots/${id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
     if (meta) snaps.set(meta.id, meta);
   }
   for (const id of [...snaps.keys()]) {
-    if (want.has(id)) continue;
+    if (id in want) continue;
     await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
     snaps.delete(id);
   }
-  doc.layout = s.layout;
-  doc.annotations = s.annotations;
+  for (const [id, label] of Object.entries(want)) if (snaps.has(id) && (snaps.get(id).label || "") !== label) await setLabel(id, label);
+
+  // Pages. A deleted page's id is retired for good (so a stale save can't revive it);
+  // one that comes back gets a fresh id. Each tab keeps its own view of each page.
+  doc.page.camera = camera;
+  const cameras = new Map(doc.pages.map((p) => [p.id, p.camera]));
+  const retired = new Set(doc.deletedPages || []);
+  const renamed = {};
+  const pages = s.pages.map((p) => {
+    let id = p.id;
+    if (retired.has(id)) id = renamed[p.id] = `p${uid()}`;
+    return { ...p, id, camera: cameras.has(p.id) ? cameras.get(p.id) : p.camera };
+  });
+  for (const p of doc.pages) if (!pages.some((q) => q.id === p.id)) retired.add(p.id);
+  doc.deletedPages = [...retired];
+  const here = doc.activePage;
+  doc.pages = pages;
+  const active = renamed[s.active] || s.active;
   selection = null;
+  // Undo takes you back to the page the change was made on.
+  if (pages.some((p) => p.id === active) && active !== here) showPage(active, { keep: true });
+  else if (!pages.some((p) => p.id === here)) showPage(pages[0].id, { keep: true });
   render();
   save();
 }
@@ -988,16 +1010,23 @@ async function deleteSnapshot(id) {
 
 // Right-click an annotation or a snapshot for a small menu with Delete.
 const menu = $("#menu");
+// kind: "snap" | "ann" on the canvas, "page" | "frame" in the sidebar.
 function openMenu(x, y, kind, id) {
   menu.dataset.kind = kind;
   menu.dataset.id = id;
+  const rename = menu.querySelector('[data-action="rename"]');
+  const del = menu.querySelector('[data-action="delete"]');
+  rename.hidden = kind !== "page" && kind !== "frame";
+  del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
+  del.title = del.disabled ? "The only page can't be deleted" : "";
+  del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
   menu.hidden = false;
   // Keep the menu on screen near the edges.
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
   menu.style.left = `${Math.min(x, innerWidth - w - 8)}px`;
   menu.style.top = `${Math.min(y, innerHeight - h - 8)}px`;
-  menu.querySelector("button").focus();
+  menu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
 }
 function closeMenu() {
   menu.hidden = true;
@@ -1021,11 +1050,13 @@ viewport.addEventListener("contextmenu", (e) => {
   openMenu(e.clientX, e.clientY, kind, hit.dataset.id);
 });
 menu.addEventListener("click", (e) => {
-  const del = e.target.closest('[data-action="delete-annotation"]');
+  const action = e.target.closest("[data-action]:not(:disabled)")?.dataset.action;
   const { kind, id } = menu.dataset;
+  if (!action) return;
   closeMenu();
-  if (!del) return;
-  if (kind === "snap") deleteSnapshot(id);
+  if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id);
+  if (kind === "page") deletePage(id);
+  else if (kind === "snap" || kind === "frame") deleteSnapshot(id);
   else deleteAnnotation(id);
 });
 addEventListener("pointerdown", (e) => {
@@ -1258,8 +1289,77 @@ function renamePage(id) {
     const name = input.value.trim();
     renamingPage = null;
     if (commit && page && name && name !== page.name) {
+      pushHistory();
       page.name = name;
       save();
+    }
+    renderSidebar();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+    e.stopPropagation();
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+// Deleting a page deletes what's on it: its snapshots go to the trash, its annotations
+// go with it. Undo brings all of it back. The last page can't be deleted.
+async function deletePage(id) {
+  const page = doc.pages.find((p) => p.id === id);
+  if (VIEW_ONLY || !page || doc.pages.length < 2) return;
+  pushHistory();
+  if (doc.activePage === id) {
+    const i = doc.pages.indexOf(page);
+    showPage((doc.pages[i + 1] || doc.pages[i - 1]).id);
+  }
+  for (const sid of Object.keys(page.layout)) {
+    if (!snaps.has(sid)) continue;
+    snaps.delete(sid); // before the server's "deleted" event, so it isn't handled twice
+    await fetch(`/api/snapshots/${sid}`, { method: "DELETE" });
+  }
+  doc.pages = doc.pages.filter((p) => p !== page);
+  doc.deletedPages = [...(doc.deletedPages || []), id];
+  render();
+  save();
+}
+
+// A snapshot's label: the name on its card and in the frame list.
+async function setLabel(id, label) {
+  const meta = await fetch(`/api/snapshots/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+  }).then((r) => (r.ok ? r.json() : null));
+  if (meta) updateSnap(meta);
+}
+function updateSnap(meta) {
+  if (!snaps.has(meta.id)) return;
+  snaps.set(meta.id, { ...snaps.get(meta.id), ...meta });
+  const label = cardsEl.querySelector(`.card[data-id="${meta.id}"] .label`);
+  if (label) label.textContent = meta.label || meta.title || "Untitled";
+  renderSidebar();
+}
+
+let renamingFrame = null;
+function renameFrame(id) {
+  if (VIEW_ONLY || !snaps.has(id)) return;
+  renamingFrame = id;
+  renderSidebar();
+  const input = framesEl.querySelector("input");
+  if (!input) return (renamingFrame = null);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    renamingFrame = null;
+    const meta = snaps.get(id);
+    const label = input.value.replace(/\s+/g, " ").trim();
+    if (commit && meta && label !== (meta.label || meta.title || "")) {
+      pushHistory();
+      setLabel(id, label);
     }
     renderSidebar();
   };
@@ -1284,13 +1384,13 @@ let seenRows = null; // row id -> when it first appeared (0 = was there on first
 const ENTER_MS = 420;
 let lastActive = null;
 function renderSidebar() {
-  if (renamingPage && pagesEl.querySelector("input")) return; // don't wipe the name being typed
+  if ((renamingPage || renamingFrame) && sidebar.querySelector(".rows input")) return; // don't wipe the name being typed
   const frames = [...snaps.values()]
     .filter((m) => doc.layout[m.id])
     .sort((a, b) => doc.layout[a.id].y - doc.layout[b.id].y || doc.layout[a.id].x - doc.layout[b.id].x);
   const selected = selection?.kind === "snap" ? selection.id : null;
   const key = JSON.stringify([
-    doc.page.id, renamingPage, doc.pages.map((p) => [p.id, p.name]),
+    doc.page.id, renamingPage, renamingFrame, doc.pages.map((p) => [p.id, p.name]),
     frames.map((m) => [m.id, m.label || m.title]), selected,
   ]);
   if (key === sidebarKey) return;
@@ -1347,7 +1447,10 @@ function renderSidebar() {
       row.dataset.snap = m.id;
       row.setAttribute("aria-selected", String(selected === m.id));
       row.innerHTML = `${ICON_FRAME}<span class="name"></span>`;
-      row.querySelector(".name").textContent = m.label || m.title || "Untitled";
+      if (m.id === renamingFrame) {
+        const input = Object.assign(document.createElement("input"), { value: m.label || m.title || "", spellcheck: false, "aria-label": "Frame name" });
+        row.querySelector(".name").replaceWith(input);
+      } else row.querySelector(".name").textContent = m.label || m.title || "Untitled";
       row.title = pathOf(m);
       return row;
     }),
@@ -1369,6 +1472,16 @@ framesEl.addEventListener("click", (e) => {
   fit(selectionBox());
 });
 $("#add-page").addEventListener("click", addPage);
+// Right-click a page or a frame for Rename and Delete.
+sidebar.addEventListener("contextmenu", (e) => {
+  const row = e.target.closest(".row");
+  if (!row || VIEW_ONLY || e.target.closest("input")) return;
+  e.preventDefault();
+  if (row.dataset.snap) {
+    select({ kind: "snap", id: row.dataset.snap });
+    openMenu(e.clientX, e.clientY, "frame", row.dataset.snap);
+  } else openMenu(e.clientX, e.clientY, "page", row.dataset.page);
+});
 
 // Hover glides like the panel redesign's nav rail: one highlight travels between rows
 // instead of one blinking off as the next blinks on. A first hover appears where it
@@ -1500,6 +1613,7 @@ function normalise(saved) {
     version: 2,
     theme: saved.theme || null,
     activePage: saved.activePage,
+    deletedPages: Array.isArray(saved.deletedPages) ? saved.deletedPages.filter((id) => typeof id === "string") : [],
     pages: pages
       .filter((p) => p && p.id)
       .map((p) => ({ ...newPage(p.id, p.name || "Untitled"), camera: p.camera || null, layout: p.layout || {}, annotations: normaliseAnnotations(p.annotations) })),
@@ -1522,6 +1636,7 @@ async function syncFromServer() {
   for (const p of next.pages) if (cameras.has(p.id)) p.camera = cameras.get(p.id);
   const here = doc.page.id;
   doc.pages = next.pages;
+  doc.deletedPages = next.deletedPages;
   doc.theme = next.theme;
   if (doc.pages.some((p) => p.id === here)) doc.activePage = here;
   else showPage(doc.pages[0].id, { keep: true });
@@ -1572,6 +1687,7 @@ if (!STATIC) {
     const meta = JSON.parse(e.data);
     if (!snaps.has(meta.id)) addSnap(meta, false);
   });
+  events.addEventListener("updated", (e) => updateSnap(JSON.parse(e.data))); // renamed in another tab
   events.addEventListener("deleted", (e) => {
     const { id } = JSON.parse(e.data);
     if (snaps.has(id)) removeSnap(id);
