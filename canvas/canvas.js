@@ -1349,34 +1349,36 @@ framesEl.addEventListener("click", (e) => {
 });
 $("#add-page").addEventListener("click", addPage);
 
-// Hover glides: one highlight behind the rows slides to whichever row is under the
-// pointer, rather than each row lighting up on its own.
+// Hover glides like the panel redesign's nav rail: one highlight travels between rows
+// instead of one blinking off as the next blinks on. A first hover appears where it
+// is (no flying in from wherever it was last); leaving fades it out in place.
 const pill = Object.assign(document.createElement("div"), { className: "hover-pill" });
 sidebar.prepend(pill);
-let pillRow = null;
+let pillCold = true;
 function movePill(row) {
   if (!row) {
-    pill.classList.remove("on");
-    pillRow = null;
+    pill.style.opacity = "0";
+    pillCold = true;
     return;
   }
   const r = row.getBoundingClientRect();
   const s = sidebar.getBoundingClientRect();
-  const appearing = !pill.classList.contains("on");
-  pill.classList.toggle("jump", appearing);
-  if (appearing) void pill.offsetWidth; // place it before fading in
-  pill.style.transform = `translate(${r.left - s.left}px, ${r.top - s.top}px)`;
-  pill.style.width = `${r.width}px`;
-  pill.style.height = `${r.height}px`;
-  pill.classList.add("on");
-  pillRow = row;
+  if (pillCold) pill.style.transition = "none";
+  pill.style.width = `${Math.round(r.width)}px`;
+  pill.style.height = `${Math.round(r.height)}px`;
+  pill.style.transform = `translate3d(${Math.round(r.left - s.left - sidebar.clientLeft)}px, ${Math.round(r.top - s.top - sidebar.clientTop)}px, 0)`;
+  if (pillCold) {
+    void pill.offsetWidth;
+    pill.style.transition = "";
+    pillCold = false;
+  }
+  pill.style.opacity = "1";
 }
-sidebar.addEventListener("pointermove", (e) => {
+sidebar.addEventListener("mouseover", (e) => {
   const row = e.target.closest(".row");
-  // Rows are rebuilt when the list changes; follow the new element at the same spot.
-  if (row !== pillRow || (row && !row.isConnected)) movePill(row);
+  if (row) movePill(row);
 });
-sidebar.addEventListener("pointerleave", () => movePill(null));
+sidebar.addEventListener("mouseleave", () => movePill(null));
 $(".frames-section").addEventListener("scroll", () => movePill(null), { passive: true });
 $("#pages-toggle").addEventListener("click", () => movePill(null));
 $("#pages-toggle").addEventListener("click", () => {
