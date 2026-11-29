@@ -1030,7 +1030,7 @@ function openMenu(x, y, kind, id) {
   menu.dataset.id = id;
   const rename = menu.querySelector('[data-action="rename"]');
   const del = menu.querySelector('[data-action="delete"]');
-  rename.hidden = kind !== "page" && kind !== "frame";
+  rename.hidden = kind === "ann";
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
@@ -1068,7 +1068,7 @@ menu.addEventListener("click", (e) => {
   const { kind, id } = menu.dataset;
   if (!action) return;
   closeMenu();
-  if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id);
+  if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
   if (kind === "page") deletePage(id);
   else if (kind === "snap" || kind === "frame") deleteSnapshot(id);
   else deleteAnnotation(id);
@@ -1358,10 +1358,12 @@ function updateSnap(meta) {
 let renamingFrame = null;
 function renameFrame(id) {
   if (VIEW_ONLY || !snaps.has(id)) return;
+  if (document.body.classList.contains("sidebar-closed")) setSidebar(true); // renamed from the canvas
   renamingFrame = id;
   renderSidebar();
   const input = framesEl.querySelector("input");
   if (!input) return (renamingFrame = null);
+  input.scrollIntoView({ block: "nearest" });
   input.focus();
   input.select();
   let done = false;
