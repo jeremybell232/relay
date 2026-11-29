@@ -918,7 +918,7 @@ function render() {
 
 function setTool(t) {
   tool = t;
-  if (t === "select") {
+  if (t !== "note") {
     setHover(null);
     if (forcedLive.size) {
       forcedLive.clear();
@@ -1091,7 +1091,7 @@ viewport.addEventListener("pointerdown", (e) => {
 viewport.addEventListener("pointermove", (e) => {
   if (!gesture || gesture.type === "draw") {
     // Drawing tools highlight the element an annotation would attach to.
-    if (tool !== "select" && !spaceDown) {
+    if (tool === "note" && !spaceDown) { // only annotating outlines elements; the Hand tool shows nothing
       const under = e.target.closest?.(".card")?.dataset.id;
       if (under && !forcedLive.has(under)) {
         forcedLive.add(under); // annotating needs the live page to find elements
@@ -1248,6 +1248,7 @@ notesEl.addEventListener("pointerleave", () => {
 viewport.addEventListener("pointercancel", endGesture);
 
 viewport.addEventListener("dblclick", (e) => {
+  if (tool === "hand") return; // the Hand tool only drags the canvas
   // Pointer capture retargets click events to the viewport, so look up what's actually under the cursor.
   const target = document.elementFromPoint(e.clientX, e.clientY) || e.target;
   const note = target.closest(".note");
@@ -1308,6 +1309,7 @@ function deleteAnnotation(id) {
 }
 viewport.addEventListener("contextmenu", (e) => {
   if (VIEW_ONLY) return;
+  if (tool === "hand") return e.preventDefault(); // the Hand tool only drags the canvas
   if (e.target.closest("[contenteditable=true], header a")) return;
   const hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
   if (!hit) return;
