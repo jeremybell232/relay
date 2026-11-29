@@ -19,6 +19,10 @@ A small toolbar appears in the bottom-right corner. Its screen-size buttons swit
 mobile show the page at that size in a device frame, and snapshots capture it at that size. Type an optional label, click **Snap** (or press
 **⌥⇧S**), then open **Canvas ↗**. If relay isn't running, the script tag fails quietly.
 
+The page picker at the start of the toolbar chooses which canvas page snapshots go to. It always
+shows a page: until you pick one it follows the page open on the canvas, and your pick is remembered.
+If the canvas is open, it switches to that page to show the new snapshot.
+
 ## Try it on the demo app
 
 ```
@@ -148,7 +152,8 @@ The panel on the left works like Figma's. It shows the project, its **Pages**, a
 page you're viewing.
 - The canvas starts with **Page 1**. **+** adds a page and puts its name straight into edit mode.
   Double-click a page to rename it.
-- Each page has its own snapshots, annotations and view. New snapshots land on the page you're viewing.
+- Each page has its own snapshots, annotations and view. New snapshots land on the page picked in the
+  toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it and zoom to it.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Canvases from before pages open with everything on Page 1. Pages can't be deleted yet.

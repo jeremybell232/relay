@@ -323,7 +323,30 @@
       .device[aria-pressed="true"] { color: var(--fg); background: #ffffff24; }
       /* The bar and its popups sit above the device stage. */
       .bar { position: relative; z-index: 2; }
-      .toast, .tip { z-index: 3; }
+      .toast, .tip, .menu { z-index: 3; }
+      /* Page picker: which canvas page snapshots go to. A recessed field like the name
+         input, opening a Figma-style dark menu. Always shows a page. */
+      .page { height: 38px; max-width: 148px; padding: 0 8px 0 10px; margin-left: 2px; gap: 6px; background: #383838; color: var(--fg); }
+      .page:hover, .page[aria-expanded="true"] { background: #3e3e3e; }
+      .page[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--blue); }
+      .page svg { width: 14px; height: 14px; color: var(--muted); }
+      .page .chev { width: 12px; height: 12px; transition: transform 160ms ease; }
+      .page[aria-expanded="true"] .chev { transform: rotate(180deg); }
+      .page-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .menu { position: absolute; bottom: calc(100% + 8px); min-width: 180px; max-width: 260px; max-height: 280px; overflow-y: auto;
+        padding: 4px; border-radius: 10px; background: #1e1e1e; box-shadow: 0 0 0 0.5px #ffffff1f inset, 0 0 0 0.5px #00000080, 0 8px 24px #00000059;
+        opacity: 0; transform: translateY(4px) scale(0.98); transform-origin: 50% 100%; pointer-events: none;
+        transition: opacity 140ms ease, transform 160ms cubic-bezier(0.2, 0, 0, 1); }
+      .menu.open { opacity: 1; transform: none; pointer-events: auto; }
+      :host([data-corner^="top"]) .menu { bottom: auto; top: calc(100% + 8px); transform-origin: 50% 0; transform: translateY(-4px) scale(0.98); }
+      :host([data-corner^="top"]) .menu.open { transform: none; }
+      .menu-label { padding: 8px 8px 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
+      .menu button { width: 100%; height: 30px; justify-content: flex-start; gap: 8px; padding: 0 8px; border-radius: 6px; font-weight: 400; }
+      .menu button:hover, .menu button:focus-visible { background: var(--blue); outline: none; }
+      .menu button svg { width: 14px; height: 14px; }
+      .menu .tick { visibility: hidden; }
+      .menu [aria-checked="true"] .tick { visibility: visible; }
+      .menu .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* Tablet/mobile: the page shown at that size in a device frame on a plain backdrop. */
       .stage { position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 14px;
         background: #ececec; overscroll-behavior: contain; }
@@ -367,6 +390,7 @@
     </div>
     <div class="toast" part="toast"></div>
     <div class="tip" role="tooltip"></div>
+    <div class="menu" role="menu" aria-label="Snap to page"></div>
     <div class="bar">
       <span class="grip" aria-label="Move the toolbar" role="button" tabindex="-1">
         <!-- Lucide: grip-vertical -->
@@ -376,6 +400,15 @@
         </svg>
       </span>
       <span class="sep"></span>
+      <button class="page" aria-haspopup="menu" aria-expanded="false" aria-label="Canvas page for snapshots" data-tip="Snap to page">
+        <!-- Lucide: file -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        </svg>
+        <span class="page-name">Page 1</span>
+        <!-- Lucide: chevron-down -->
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
       <input placeholder="Name this state" aria-label="Snapshot name (optional)" />
       <button class="icon snap" aria-label="Snap this page state" data-tip="Snap" data-key="⌥⇧S">
         <!-- Lucide: camera -->
@@ -548,6 +581,7 @@
         viewport: { w: win.innerWidth, h: win.innerHeight },
         scroll: { x: win.scrollX, y: win.scrollY },
         docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
+        page: pageId(),
       };
       const res = await fetch(`${SERVER}/api/snapshots`, {
         method: "POST",
@@ -556,7 +590,7 @@
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
       label.value = "";
-      say(`Snapped ✓  ${(html.length / 1024).toFixed(0)} KB`);
+      say(`Snapped to ${currentPage().name} ✓  ${(html.length / 1024).toFixed(0)} KB`);
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
@@ -617,13 +651,95 @@
   // Scrolling the backdrop shouldn't scroll the real page underneath.
   stage.addEventListener("wheel", (e) => e.target === stage && e.preventDefault(), { passive: false });
 
+  // ---------------------------------------------------------------- page picker
+  //
+  // Which canvas page new snapshots land on. Read from the canvas; there is always at
+  // least one page (a canvas that has never been opened is just "Page 1"). Your pick
+  // is remembered per relay; until you pick, it follows the page open on the canvas.
+  const pageBtn = $(".page");
+  const menu = $(".menu");
+  const PAGE_KEY = `relay:page:${new URL(SERVER).port || "80"}`;
+  let pages = [{ id: "p1", name: "Page 1" }];
+  let canvasPage = "p1";
+  const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
+  const pageId = () => currentPage().id;
+  const showPage = () => {
+    const p = currentPage();
+    $(".page-name").textContent = p.name;
+    pageBtn.dataset.tip = `Snap to ${p.name}`;
+  };
+  async function loadPages() {
+    try {
+      const doc = await fetch(`${SERVER}/api/canvas`).then((r) => r.json());
+      const list = Array.isArray(doc.pages) ? doc.pages.filter((p) => p && p.id).map((p) => ({ id: p.id, name: p.name || "Untitled" })) : [];
+      pages = list.length ? list : [{ id: "p1", name: "Page 1" }]; // never empty
+      canvasPage = pages.some((p) => p.id === doc.activePage) ? doc.activePage : pages[0].id;
+    } catch {} // relay not answering: keep what we have
+    showPage();
+    if (menu.classList.contains("open")) renderMenu();
+  }
+  const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
+  function renderMenu() {
+    const chosen = pageId();
+    menu.replaceChildren(
+      Object.assign(document.createElement("div"), { className: "menu-label", textContent: "Snap to page" }),
+      ...pages.map((p) => {
+        const b = document.createElement("button");
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(p.id === chosen));
+        b.dataset.page = p.id;
+        b.innerHTML = `${TICK}<span class="name"></span>`;
+        b.querySelector(".name").textContent = p.name;
+        return b;
+      }),
+    );
+    // Line the menu up with the button.
+    menu.style.left = `${pageBtn.offsetLeft}px`;
+  }
+  const openMenu = () => {
+    hideTip();
+    renderMenu();
+    menu.classList.add("open");
+    pageBtn.setAttribute("aria-expanded", "true");
+    (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
+    loadPages(); // pick up pages added or renamed since
+  };
+  const closeMenu = (refocus) => {
+    if (!menu.classList.contains("open")) return;
+    menu.classList.remove("open");
+    pageBtn.setAttribute("aria-expanded", "false");
+    if (refocus) pageBtn.focus();
+  };
+  pageBtn.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-page]");
+    if (!b) return;
+    store.set(PAGE_KEY, b.dataset.page);
+    showPage();
+    closeMenu(true);
+  });
+  menu.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const items = [...menu.querySelectorAll("button")];
+    const i = items.indexOf(root.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+    } else if (e.key === "Escape" || e.key === "Tab") closeMenu(e.key === "Escape");
+  });
+  // A click anywhere else closes it (events from inside the shadow root report the host).
+  addEventListener("pointerdown", (e) => {
+    if (!e.composedPath().includes(menu) && !e.composedPath().includes(pageBtn)) closeMenu();
+  }, true);
+  loadPages();
+
   // Delayed tooltips for the icon controls.
   const tip = $(".tip");
-  let tipTimer;
-  const hideTip = () => {
+  var tipTimer; // var: hideTip can run before this line (the page menu uses it)
+  function hideTip() {
     clearTimeout(tipTimer);
     tip.classList.remove("show");
-  };
+  }
   for (const el of root.querySelectorAll("[data-tip]")) {
     el.addEventListener("pointerenter", () => {
       if (host.classList.contains("dragging")) return;
@@ -670,6 +786,7 @@
   // `/relay off` broadcasts "off"; take the toolbar down without waiting for a reload.
   try {
     const events = new EventSource(`${SERVER}/api/events`);
+    events.addEventListener("canvas", () => loadPages()); // pages added or renamed on the canvas
     events.addEventListener("off", () => {
       host.remove();
       events.close();

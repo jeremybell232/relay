@@ -83,16 +83,27 @@ function save() {
   if (!loaded || VIEW_ONLY) return; // never let an empty doc overwrite a real one before load succeeds
   clearTimeout(saveTimer);
   dirty = true;
-  saveTimer = setTimeout(() => {
-    dirty = false;
-    doc.page.camera = camera;
-    fetch("/api/canvas", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Relay-Tab": TAB_ID },
-      body: JSON.stringify(doc, null, 1),
-    });
-  }, 500);
+  saveTimer = setTimeout(flush, 500);
 }
+// Writes now. Also runs as the tab is hidden or closed, so a change made just before
+// (adding a page, then switching tabs) isn't lost with the pending timer.
+function flush() {
+  clearTimeout(saveTimer);
+  if (!dirty) return;
+  dirty = false;
+  doc.page.camera = camera;
+  const body = JSON.stringify(doc, null, 1);
+  fetch("/api/canvas", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "X-Relay-Tab": TAB_ID },
+    body,
+    // Lets the request finish after the page is gone. Browsers cap keepalive bodies at
+    // 64 KB; bigger canvases save normally (and still usually make it).
+    keepalive: new Blob([body]).size < 60000,
+  });
+}
+addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
 
 const past = [];
 const future = [];
@@ -142,9 +153,20 @@ function redo() {
 
 // ------------------------------------------------------------------ layout
 
-// A snapshot that isn't on any page yet goes on the one you're viewing.
+// A snapshot that isn't on any page yet goes on the page the toolbar sent it to, or
+// else the one you're viewing.
 function place(meta) {
   if (pageOfSnap(meta.id)) return;
+  const target = doc.pages.find((p) => p.id === meta.page);
+  if (target && target.id !== doc.activePage) {
+    const here = doc.activePage;
+    doc.activePage = target.id; // lay it out against that page's cards
+    try {
+      return place(meta);
+    } finally {
+      doc.activePage = here;
+    }
+  }
   const path = pathOf(meta);
   const placed = [...snaps.values()].filter((m) => m.id !== meta.id && doc.layout[m.id]);
   const row = placed.filter((m) => pathOf(m) === path);
@@ -1435,11 +1457,14 @@ systemDark.addEventListener("change", applyTheme);
 
 function addSnap(meta, focus = false) {
   snaps.set(meta.id, meta);
-  const wasPlaced = !!doc.layout[meta.id];
+  const wasPlaced = !!pageOfSnap(meta.id);
   place(meta);
   if (!wasPlaced) save();
   render();
   if (focus) {
+    // Show the new snapshot, on whichever page it went to.
+    const on = pageOfSnap(meta.id);
+    if (on && on.id !== doc.page.id) showPage(on.id);
     select({ kind: "snap", id: meta.id });
     fit(selectionBox());
   }

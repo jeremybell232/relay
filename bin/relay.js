@@ -273,6 +273,8 @@ async function handle(req, res) {
       viewport: meta.viewport,
       scroll: meta.scroll,
       docHeight: meta.docHeight,
+      // The canvas page the toolbar sent it to; the canvas places it there.
+      ...(typeof meta.page === "string" && /^[\w-]{1,40}$/.test(meta.page) ? { page: meta.page } : {}),
       createdAt: new Date().toISOString(),
     };
     await fs.writeFile(path.join(SNAPS, `${id}.html`), html);
