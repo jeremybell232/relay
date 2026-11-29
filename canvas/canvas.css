@@ -69,7 +69,8 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card.selected .dims { display: block; }
 /* Figma-style frame outline: a stroke hugging the outside edge, no gap. Shown on
    hover (with the Move tool) and when selected; constant width on screen. */
-#viewport[data-tool="select"]:not(.panning) .card:hover {
+#viewport[data-tool="select"]:not(.panning) .card:hover,
+.card.hovered { /* .hovered: its row is hovered in the sidebar */
   outline: calc(1px / var(--z, 1)) solid var(--select); outline-offset: 0;
 }
 .card.selected, #viewport[data-tool="select"]:not(.panning) .card.selected:hover {

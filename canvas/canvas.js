@@ -1531,6 +1531,18 @@ framesEl.addEventListener("click", (e) => {
   select({ kind: "snap", id: row.dataset.snap });
   fit(selectionBox());
 });
+// Hovering a frame in the list outlines its snapshot on the canvas, as hovering the
+// snapshot itself does.
+let hoveredFrame = null;
+function hoverFrame(id) {
+  if (id === hoveredFrame) return;
+  cardsEl.querySelector(".card.hovered")?.classList.remove("hovered");
+  hoveredFrame = id;
+  if (id) cardsEl.querySelector(`.card[data-id="${id}"]`)?.classList.add("hovered");
+}
+framesEl.addEventListener("mouseover", (e) => hoverFrame(e.target.closest("[data-snap]")?.dataset.snap || null));
+framesEl.addEventListener("mouseleave", () => hoverFrame(null));
+
 // Double-click a frame to rename it, like a page.
 framesEl.addEventListener("dblclick", (e) => {
   const row = e.target.closest("[data-snap]");
