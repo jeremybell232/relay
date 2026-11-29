@@ -259,12 +259,13 @@ body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibil
 .label-btn .chev { width: 14px; height: 14px; stroke-width: 1.75; color: var(--side-muted); transition: transform var(--dur-slow, 250ms) ease; }
 .sidebar.pages-collapsed .label-btn .chev { transform: rotate(-90deg); }
 /* Pages fold away by animating the row track from 1fr to 0fr. */
-.collapse { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease; }
+.collapse { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; transition: grid-template-rows var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease; }
 .collapse > .rows { min-height: 0; overflow: hidden; }
 .sidebar.pages-collapsed .collapse { grid-template-rows: 0fr; opacity: 0; }
 
 /* Rows line their icons up under the section label, after the chevron column. */
-.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+/* minmax(0, 1fr): grid items would otherwise grow to fit a long name instead of truncating it. */
+.rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .row {
   height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 24px; border-radius: 6px;
   color: var(--side-fg); cursor: default; transition: background var(--dur-fast);
@@ -280,6 +281,7 @@ body.sidebar-closed .sidebar { transform: translateX(-12px); opacity: 0; visibil
 .row input { animation: field-in 160ms ease both; }
 @keyframes field-in { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--figma-blue) 35%, transparent); } to { box-shadow: 0 0 0 3px color-mix(in oklab, var(--figma-blue) 18%, transparent); } }
 .row svg { width: 15px; height: 15px; flex: none; stroke-width: 1.5; color: var(--side-muted); }
+
 .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .check { color: var(--side-fg); stroke-width: 2; }
 .row.frame[aria-selected="true"], .row.frame[aria-selected="true"]:hover { background: color-mix(in oklab, var(--figma-blue) 16%, transparent); }

@@ -1294,7 +1294,10 @@ function renderSidebar() {
       if (p.id === renamingPage) {
         const input = Object.assign(document.createElement("input"), { value: p.name, spellcheck: false, "aria-label": "Page name" });
         row.querySelector(".name").replaceWith(input);
-      } else row.querySelector(".name").textContent = p.name;
+      } else {
+        row.querySelector(".name").textContent = p.name;
+        row.title = p.name; // the full name when it's truncated
+      }
       return row;
     }),
   );
