@@ -362,6 +362,7 @@
       .option .tick { visibility: hidden; }
       .option.current .tick { visibility: visible; }
       .option.add { color: var(--fg); }
+      .option.disabled { color: var(--muted); }
       .option.add .name b { font-weight: 500; }
       .menu hr { height: 1px; margin: 0 -4px 4px; border: 0; background: #ffffff1a; }
       /* A pinned footer; the pages scroll above it (scroll-padding keeps the highlighted
@@ -698,7 +699,7 @@
   let canvasPage = "p1";
   let typed = false; // has the field been edited since it opened
   let active = 0; // highlighted option
-  let options = []; // [{ page } | { add: name-or-"" }]
+  let options = []; // [{ page } | { add: typed name, or "" when there's nothing new to add }]
   const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
   const pageId = () => currentPage().id;
   const isOpen = () => pageBox.classList.contains("open");
@@ -742,6 +743,7 @@
     options = [...matches.map((page) => ({ page })), { add: q && !exact ? q : "" }];
     if (!typed) active = Math.max(0, matches.findIndex((p) => p.id === pageId()));
     else active = matches.length ? 0 : options.length - 1; // first match, or Add when nothing matches
+    if (!matches.length && !options.at(-1).add) active = -1; // nothing to pick
     const els = options.map((o, i) => {
       const el = document.createElement("div");
       el.className = "option";
@@ -756,8 +758,13 @@
         el.classList.add("add");
         el.innerHTML = `${PLUS}<span class="name"></span>`;
         const name = el.querySelector(".name");
+        // Adding needs a new name: until one is typed, the option says so and is disabled.
         if (o.add) name.append("Add ", Object.assign(document.createElement("b"), { textContent: `“${o.add}”` }));
-        else name.textContent = "Add page";
+        else {
+          name.textContent = "Type to add a page";
+          el.classList.add("disabled");
+          el.setAttribute("aria-disabled", "true");
+        }
       }
       return el;
     });
@@ -772,8 +779,13 @@
     menu.style.left = `${pageBox.offsetLeft}px`; // line it up with the field
     highlight(active);
   }
-  function highlight(i) {
-    active = (i + options.length) % options.length;
+  const usable = (i) => options[i] && (options[i].page || options[i].add);
+  // Moves to option i, or (with step) on to the next usable one in that direction.
+  function highlight(i, step = 0) {
+    const n = options.length;
+    i = ((i % n) + n) % n;
+    for (let k = 0; step && k < n && !usable(i); k++) i = (((i + step) % n) + n) % n;
+    active = usable(i) ? i : -1;
     menu.querySelectorAll(".option").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
     const el = menu.querySelector(`#relay-opt-${active}`);
     pageInput.setAttribute("aria-activedescendant", el ? el.id : "");
@@ -819,7 +831,7 @@
   };
   async function commit(i = active) {
     const o = options[i];
-    if (!o) return;
+    if (!o || (!o.page && !o.add)) return; // nothing highlighted, or Add without a name
     if (o.page) return choose(o.page);
     try {
       const res = await fetch(`${SERVER}/api/pages`, {
@@ -859,7 +871,8 @@
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!isOpen()) return openMenu();
-      highlight(active + (e.key === "ArrowDown" ? 1 : -1));
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      highlight(active < 0 ? (step > 0 ? 0 : -1) : active + step, step);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (isOpen()) commit();
@@ -884,7 +897,7 @@
   menu.addEventListener("pointerdown", (e) => e.preventDefault());
   menu.addEventListener("pointermove", (e) => {
     const el = e.target.closest(".option");
-    if (el && +el.dataset.index !== active) highlight(+el.dataset.index);
+    if (el && !el.classList.contains("disabled") && +el.dataset.index !== active) highlight(+el.dataset.index);
   });
   menu.addEventListener("click", (e) => {
     const el = e.target.closest(".option");
