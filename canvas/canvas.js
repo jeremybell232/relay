@@ -935,9 +935,14 @@ function setTool(t) {
 function select(sel) {
   setSel(sel);
   render();
+  if (sel?.kind === "ann") {
+    const a = ann(sel.id);
+    if (a?.at?.snap) selectInTree(a.at);
+  } else if (sel?.kind === "snap" && treeSel) selectInTree(null);
 }
 // Several snapshots at once (marquee, Shift-click). The last one is the "primary".
 function selectSnaps(ids) {
+  if (treeSel) selectInTree(null);
   selectedSnaps = new Set(ids);
   const last = [...selectedSnaps].pop();
   selection = last ? { kind: "snap", id: last } : null;
@@ -1041,6 +1046,7 @@ viewport.addEventListener("pointerdown", (e) => {
     doc.annotations.push(a);
     setTool("select");
     select(null); // a new card isn't selected: no blue ring while or after you write it
+    selectInTree(at); // and its element is selected in the sidebar's HTML tree
     editNote(a.id);
     e.preventDefault();
     return;
@@ -1642,7 +1648,11 @@ function renderTree(id) {
   markTreeHover();
 }
 
+let treeSel = null; // { snap, path }: the element selected in the tree (being or last annotated)
 function markTreeHover() {
+  framesEl.querySelector(".el-row.selected")?.classList.remove("selected");
+  const sel = treeSel && locate(treeSel.snap, treeSel.path)?.el;
+  if (sel) rowOf.get(sel)?.classList.add("selected");
   framesEl.querySelector(".el-row.hovered")?.classList.remove("hovered");
   const el = hover && locate(hover.snap, hover.path)?.el;
   const row = el && rowOf.get(el);
@@ -1650,13 +1660,26 @@ function markTreeHover() {
   return row;
 }
 
+// Select an element's line in the tree: expand its snapshot, open the way to it and
+// scroll it into view. Annotating it either way (canvas or tree) selects it here.
+function selectInTree(target) {
+  treeSel = target ? { snap: target.snap, path: target.path } : null;
+  if (!target) return markTreeHover();
+  openTreeTo(target);
+  markTreeHover();
+  const el = locate(target.snap, target.path)?.el;
+  rowOf.get(el)?.scrollIntoView({ block: "nearest" });
+}
+
 // Pointing at an element on the canvas (Annotate tool): expand its snapshot, open its
 // ancestors and bring its line into view.
 function revealInTree(target) {
-  if (!target) return markTreeHover();
-  if (tool !== "note") return markTreeHover();
+  if (!target || tool !== "note") return markTreeHover();
+  if (openTreeTo(target)) markTreeHover()?.scrollIntoView({ block: "nearest" });
+}
+function openTreeTo(target) {
   const el = locate(target.snap, target.path)?.el;
-  if (!el) return;
+  if (!el) return false;
   if (!expanded.has(target.snap)) toggleExpanded(target.snap, true);
   const state = expanded.get(target.snap);
   if (!state.started) renderTree(target.snap); // sets up <html>/<body>
@@ -1676,7 +1699,7 @@ function revealInTree(target) {
     cur = parent;
   }
   if (changed) renderTree(target.snap);
-  markTreeHover()?.scrollIntoView({ block: "nearest" });
+  return true;
 }
 
 document.getElementById("frames").addEventListener("click", (e) => {
@@ -1689,8 +1712,9 @@ document.getElementById("frames").addEventListener("click", (e) => {
     state.open.has(row._el) ? state.open.delete(row._el) : state.open.add(row._el);
     return renderTree(id);
   }
-  if (tool !== "note" || VIEW_ONLY) return;
-  // With the Annotate tool, click a line to annotate that element.
+  if (VIEW_ONLY) return;
+  // Click a line to annotate that element (with any tool), like clicking it on the
+  // canvas with the Annotate tool; the line stays selected.
   const path = pathOfElement(row._el);
   const b = locate(id, path);
   const at = doc.layout[id];
@@ -1706,6 +1730,7 @@ document.getElementById("frames").addEventListener("click", (e) => {
   setTool("select");
   select(null);
   render();
+  selectInTree(a.at);
   editNote(a.id);
 }, true);
 document.getElementById("frames").addEventListener("mouseover", (e) => {

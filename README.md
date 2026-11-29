@@ -160,8 +160,10 @@ page you're viewing.
   toolbar, which follows the page you're viewing until you pick one.
 - Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
 - Each frame's chevron shows its HTML underneath, as a tree (in the sidebar's own style): hover a
-  line to outline that element on the canvas. With the Annotate tool, pointing at an element on the
-  canvas expands its frame and reveals the line, and clicking a line annotates that element.
+  line to outline that element on the canvas, and click it to annotate that element (with any tool).
+  Annotating works either way round: clicking an element on the canvas with the Annotate tool
+  selects its line in the tree, and selecting an annotation selects its element there too. With the
+  Annotate tool, just pointing at an element expands its frame and reveals the line.
 - The panel button hides the sidebar; the button in the top-left corner brings it back.
 - Drag the sidebar's right edge to resize it (200–420px, remembered); double-click the edge to reset it.
 - Right-click a page or a frame for **Rename** and **Delete**, or double-click either to rename it. Deleting a page deletes its snapshots
