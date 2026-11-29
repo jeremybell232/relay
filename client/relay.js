@@ -807,6 +807,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: o.add }),
       });
+      // A relay started before pages existed doesn't have this endpoint.
+      if (res.status === 404) throw new Error("relay is out of date, run /relay to restart it");
       if (!res.ok) throw new Error(res.statusText);
       const page = await res.json();
       if (!pages.some((p) => p.id === page.id)) pages.push(page);
