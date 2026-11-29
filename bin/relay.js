@@ -531,6 +531,29 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
 
+  // Copy a snapshot (canvas copy/paste): its page, picture and record, under a new id.
+  // Works from the trash too, for pasting a snapshot whose original was cut.
+  const dup = p.match(/^\/api\/snapshots\/([^/]+)\/duplicate$/);
+  if (dup && req.method === "POST") {
+    const id = dup[1];
+    if (!ID_RE.test(id)) return send(res, 400, { error: "Bad id" });
+    let from = SNAPS;
+    if (!(await exists(path.join(SNAPS, `${id}.json`)))) from = TRASH;
+    const record = JSON.parse((await fs.readFile(path.join(from, `${id}.json`), "utf8").catch(() => "null")) || "null");
+    const html = await fs.readFile(path.join(from, `${id}.html`)).catch(() => null);
+    if (!record || !html) return send(res, 404, { error: "Not found" });
+    const copy = { ...record, id: newId() };
+    delete copy.page; // it goes wherever it's pasted
+    await fs.writeFile(path.join(SNAPS, `${copy.id}.html`), html);
+    const pic = await fs.readFile(path.join(from, `${id}.webp`)).catch(() => null);
+    if (pic) await fs.writeFile(path.join(SNAPS, `${copy.id}.webp`), pic);
+    else delete copy.preview;
+    await fs.writeFile(path.join(SNAPS, `${copy.id}.json`), JSON.stringify(copy, null, 2));
+    broadcast("restored", copy); // other canvas tabs learn about it
+    refreshStaticCanvas();
+    return send(res, 201, copy);
+  }
+
   const restore = p.match(/^\/api\/snapshots\/([^/]+)\/restore$/);
   if (restore && req.method === "POST") {
     const id = restore[1];

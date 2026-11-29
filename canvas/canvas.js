@@ -1273,6 +1273,87 @@ viewport.addEventListener("dblclick", (e) => {
 });
 
 // Several at once, as one undo step.
+// ------------------------------------------------------------------ cut, copy, paste
+//
+// ⌘C copies the selected snapshots with the annotations attached to them; ⌘X does that
+// and removes them (to the trash); ⌘V pastes onto the page you're on: full copies
+// (page, picture, label) with their annotations re-attached, beside the originals if
+// they're on this page, otherwise where they were. The first paste after a cut brings
+// the originals themselves back, so cut + paste moves snapshots between pages. The
+// clipboard is kept in the browser, so another canvas tab of this project can paste.
+
+const CLIP_KEY = `relay-clipboard-${location.port || "80"}`;
+let clipboard = null; // { mode: "copy" | "cut", items: [{ id, x, y, w, h }], annotations, pastes }
+const readClip = () => {
+  try {
+    return JSON.parse(localStorage.getItem(CLIP_KEY)) || clipboard;
+  } catch {
+    return clipboard;
+  }
+};
+const writeClip = (c) => {
+  clipboard = c;
+  try {
+    localStorage.setItem(CLIP_KEY, JSON.stringify(c));
+  } catch {}
+};
+
+function copySnapshots(cut = false) {
+  const ids = [...selectedSnaps].filter((id) => snaps.has(id) && doc.layout[id]);
+  if (!ids.length || VIEW_ONLY) return false;
+  const set = new Set(ids);
+  const items = ids.map((id) => ({ id, ...doc.layout[id], ...sizeOf(snaps.get(id)) }));
+  // Annotations that belong entirely to the copied snapshots go with them.
+  const annotations = doc.annotations.filter((a) => {
+    const on = snapsOf(a);
+    return on.length && on.every((sid) => set.has(sid));
+  });
+  writeClip({ mode: cut ? "cut" : "copy", items, annotations: JSON.parse(JSON.stringify(annotations)), pastes: 0 });
+  showToast(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 snapshot" : `${ids.length} snapshots`}`);
+  if (cut) deleteSnapshots(ids);
+  return true;
+}
+
+async function pasteSnapshots() {
+  const c = readClip();
+  if (!c?.items?.length || VIEW_ONLY) return;
+  // Beside the originals if they're on this page (each paste a step further right),
+  // otherwise exactly where they were.
+  const left = Math.min(...c.items.map((it) => it.x));
+  const right = Math.max(...c.items.map((it) => it.x + it.w));
+  const clash = c.items.some((it) => doc.layout[it.id]);
+  const step = clash ? (c.pastes + 1) * (right - left + GAP_X) : 0;
+  pushHistory();
+  const idMap = new Map();
+  const reuse = c.mode === "cut" && c.pastes === 0; // the first paste after a cut moves
+  for (const it of c.items) {
+    let meta = null;
+    if (reuse && !snaps.has(it.id)) meta = await fetch(`/api/snapshots/${it.id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
+    if (!meta) meta = await fetch(`/api/snapshots/${it.id}/duplicate`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
+    if (!meta) continue;
+    snaps.set(meta.id, meta);
+    for (const p of doc.pages) delete p.layout[meta.id]; // in case another event placed it already
+    doc.layout[meta.id] = { x: it.x + step, y: it.y }; // exactly in line with the originals
+    idMap.set(it.id, meta.id);
+  }
+  // Annotations, re-attached to the pasted snapshots (the originals' own, after a cut).
+  for (const a of c.annotations || []) {
+    const copy = JSON.parse(JSON.stringify(a));
+    if (!reuse || doc.annotations.some((x) => x.id === copy.id)) copy.id = uid();
+    let ok = true;
+    for (const p of pointsOf(copy)) {
+      if (!p.snap) continue;
+      if (!idMap.has(p.snap)) ok = false;
+      else p.snap = idMap.get(p.snap);
+    }
+    if (ok) doc.annotations.push(copy);
+  }
+  writeClip({ ...c, mode: "copy", pastes: c.pastes + 1 });
+  selectSnaps([...idMap.values()]);
+  save();
+  if (!idMap.size) showToast("Nothing to paste");
+}
+
 async function deleteSnapshots(ids) {
   if (!ids.length) return;
   pushHistory();
@@ -1299,6 +1380,7 @@ function openMenu(x, y, kind, id) {
   const del = menu.querySelector('[data-action="delete"]');
   rename.hidden = kind === "ann";
   menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann";
+  for (const a of ["cut", "copy"]) menu.querySelector(`[data-action="${a}"]`).hidden = kind !== "snap" && kind !== "frame";
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
@@ -1338,6 +1420,10 @@ menu.addEventListener("click", (e) => {
   if (!action) return;
   closeMenu();
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
+  if (action === "cut" || action === "copy") {
+    if (!selectedSnaps.has(id)) select({ kind: "snap", id });
+    return copySnapshots(action === "cut");
+  }
   if (action === "copy-link") return copyLink(kind === "page" ? `page=${encodeURIComponent(id)}` : `snap=${encodeURIComponent(id)}`);
   if (kind === "page") deletePage(id);
   else if (kind === "snap" || kind === "frame") deleteSnapshots(selectedSnaps.has(id) ? [...selectedSnaps] : [id]);
@@ -1568,6 +1654,16 @@ addEventListener("keydown", (e) => {
     return e.shiftKey ? redo() : undo();
   }
   if (mod && e.key.toLowerCase() === "y") return redo();
+  if (mod && !e.shiftKey && !e.altKey && ["c", "x", "v"].includes(e.key.toLowerCase())) {
+    const k = e.key.toLowerCase();
+    if (k === "v") {
+      if (!readClip()?.items?.length) return;
+      e.preventDefault();
+      return pasteSnapshots();
+    }
+    if (selectedSnaps.size && copySnapshots(k === "x")) e.preventDefault();
+    return;
+  }
   if (e.ctrlKey && e.altKey && e.code === "KeyT") {
     e.preventDefault();
     return tidyUp(); // ⌃⌥T, as in Figma
