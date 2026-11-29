@@ -340,7 +340,9 @@
       .combo { position: relative; min-width: 0; flex: 0 1 auto; display: block; }
       .sizer { display: block; visibility: hidden; overflow: hidden; padding-right: 2px; font-size: 12px; font-weight: 500; white-space: pre; }
       /* Laid over the copy, so the input's own default width doesn't count. */
-      input.page-input { position: absolute; inset: 0; width: 100%; height: auto; margin: 0; padding: 0; background: transparent; box-shadow: none;
+      /* No rounded corners: at 16px tall they'd turn the left edge into a half-circle that
+         clips the caret when the field is empty. */
+      input.page-input { position: absolute; inset: 0; width: 100%; height: auto; margin: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none;
         font-size: 12px; font-weight: 500; text-overflow: ellipsis; }
       input.page-input:hover, input.page-input:focus { background: transparent; box-shadow: none; }
       .chev-btn { width: 24px; height: 30px; flex: none; color: var(--muted); border-radius: 6px; }
