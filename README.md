@@ -14,10 +14,14 @@ Add this to the page while developing:
 <script src="http://localhost:4400/relay.js" defer></script>
 ```
 
-A small toolbar appears in the bottom-right corner. Its screen-size buttons switch between
-**desktop** (the page itself), **tablet** (768 × 1024) and **mobile** (390 × 664, an iPhone's visible browser area); tablet and
-mobile show the page at that size in a device frame, and snapshots capture it at that size. Type an optional label, click **Snap** (or press
-**⌥⇧S**), then open **Canvas ↗**. If relay isn't running, the script tag fails quietly.
+A small toolbar appears in the bottom-right corner: a drag grip, the page picker, a name field,
+**Snap**, the screen sizes and a button that opens the canvas.
+- **Snap** (or **⌥⇧S**) saves the page as it is now, with the optional name you typed.
+- The screen-size buttons switch between **desktop** (the page itself), **tablet** (768 × 1024) and
+  **mobile** (390 × 664, an iPhone's visible browser area). Tablet and mobile show the page at that size
+  in a device frame, and snapshots capture it at that size.
+- Drag the grip to move the toolbar; it settles in whichever corner you throw it towards.
+- If relay isn't running, the script tag fails quietly.
 
 The page picker at the start of the toolbar chooses which canvas page snapshots go to. It's a
 combobox: type to filter your pages, or type a new name and choose **Add "…"** (the add option stays
@@ -108,8 +112,11 @@ A frozen copy of the page's HTML, not a screenshot:
   of scroll boxes inside the page are kept
 - window-height units (`vh`, `dvh`, `vmin`, …) are frozen to the pixel sizes they had, so a
   "full-screen" section keeps its height on the full-length card
-- every stylesheet is read from the CSSOM (so CSS-in-JS rules are included), and `@import` and
-  relative `url()`s are resolved
+- every stylesheet is kept as written (a `<style>`'s contents, or the stylesheet file), with `@import`
+  inlined and relative `url()`s resolved. Only when a page has changed its styles from script (CSS-in-JS)
+  is the browser's view of the rules used instead. (Writing every sheet back out through the browser
+  loses declarations such as `background: var(--x); background-clip: padding-box;`, which Chrome
+  turns into empty values, so snapshots taken before this fix can be missing some backgrounds.)
 - same-origin images, background images and fonts are stored inline as data URIs, so a snapshot still
   renders after the dev server stops
 - scripts and `on*` handlers are removed, and the server also serves snapshots with `script-src 'none'`
@@ -119,6 +126,9 @@ that can't be read cross-origin (these stay linked, which is how Google Fonts ke
 
 ## Canvas
 
+The toolbar at the bottom has the tools (**Move**, **Hand**, **Annotate**), **Tidy up**, the
+light/dark switch and the zoom level.
+
 | | |
 |---|---|
 | Scroll, **H** (Hand) and drag, or hold space and drag | pan |
@@ -126,13 +136,15 @@ that can't be read cross-origin (these stay linked, which is how Google Fonts ke
 | **V** (Move) | select and move snapshots and annotations; drag on empty canvas to select several, Shift-click (or ⌘-click) to add or remove one, and drag any selected snapshot to move them all |
 | **Y** | annotate the element you click (only elements inside a snapshot); Enter saves, Shift+Enter adds a line (double-click to edit) |
 | double-click a snapshot | scroll inside the frozen page (Esc to leave) |
+| **F** | zoom to the selection, or to everything if nothing is selected |
+| Esc | clear the selection and go back to Move |
 | **Tidy up** (toolbar) or ⌃⌥T | with 2+ snapshots selected: line them up in rows (tops aligned, even spacing with room for annotations), from the selection's top-left; one ⌘Z undoes it |
 | ⌫, or right-click → Delete | delete the selected annotation or snapshots, immediately |
 | ⌘D (or right-click → Duplicate) | duplicate the selected snapshots with their annotations, right beside them (again to carry on along the row) |
 | ⌘C / ⌘X / ⌘V (or right-click → Cut, Copy) | copy or cut the selected snapshots with their annotations; paste into the middle of the view, arrangement kept (again without moving the view nudges each one down and right; the first paste after a cut moves the originals) |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
 | double-click a snapshot's name | rename it in place |
-| ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo: annotations, moves and deleted snapshots (Ctrl on Windows) |
+| ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo (Ctrl on Windows): annotations, moves, deletes, pastes and duplicates, renames, tidying, reordering, and pages. Undo only takes away what you did in this tab: snapshots that arrived meanwhile from the toolbar or another tab stay. |
 
 Annotations work like Figma's. Each one is a card in a column just outside the snapshot, on the side
 of the frame its element is closer to, joined to it by a thin dashed grey line. The line ends in a small dot on the
@@ -144,7 +156,8 @@ hold their size on screen so they never get oversized.
   their element and never overlap. The layout redoes itself as you type, move the snapshot, or
   scroll inside it.
 - Drag the dot onto another element to re-attach it.
-- Right-click an annotation (card, arrow or box) and choose **Delete**, or select it and press ⌫. ⌘Z brings it back.
+- Right-click an annotation card and choose **Delete**, or select it and press ⌫. ⌘Z brings it back.
+- Short notes hug their text; long ones wrap at 280px.
 
 With the Annotate tool, hovering outlines the element and shows its tag (`button#clear`, `li.item`). Deleting a snapshot deletes the annotations attached to it.
 
@@ -167,7 +180,9 @@ page you're viewing.
   Double-click a page to rename it.
 - Each page has its own snapshots, annotations and view. New snapshots land on the page picked in the
   toolbar, which follows the page you're viewing until you pick one.
-- Click a frame in the list to select it (the view stays put; press **F** to zoom to it).
+- Click a frame in the list to select it (the view stays put; press **F** to zoom to it); Shift-click
+  or ⌘-click adds or removes one. Hovering a frame outlines its snapshot on the canvas, and hovering a
+  snapshot highlights its frame.
 - Each frame's chevron shows its HTML underneath, as a tree (in the sidebar's own style): hover a
   line to outline that element on the canvas, and click it to annotate that element (with any tool).
   Annotating works either way round: clicking an element on the canvas with the Annotate tool
@@ -236,3 +251,7 @@ over automatically.
 ```
 
 Options: `relay --port 4401 --dir ../other-project --open`.
+
+A running relay restarts itself when its own code changes (a plugin update, a `git pull`), on the same
+port and folder, so it never serves old server code next to new page and canvas code. Open canvases
+and toolbars reconnect by themselves.
