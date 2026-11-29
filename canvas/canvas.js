@@ -1182,7 +1182,7 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
     tip.style.left = `${Math.round(Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2))}px`;
     // Measured from the toolbar's edge (not the button's), so the tail clears the bar.
     const bar = el.closest(".toolbar").getBoundingClientRect();
-    tip.style.top = `${Math.round(bar.top - tip.offsetHeight - 11)}px`; // whole pixels keep edges crisp
+    tip.style.top = `${Math.round(bar.top - tip.offsetHeight - 8)}px`; // whole pixels keep edges crisp
   });
   el.addEventListener("pointerleave", () => (tip.hidden = true));
 }
