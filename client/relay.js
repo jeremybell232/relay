@@ -357,7 +357,12 @@
       .option.current .tick { visibility: visible; }
       .option.add { color: var(--fg); }
       .option.add .name b { font-weight: 500; }
-      .menu hr { height: 1px; margin: 4px -4px; border: 0; background: #ffffff1a; }
+      .menu hr { height: 1px; margin: 0 -4px 4px; border: 0; background: #ffffff1a; }
+      /* Pinned header and footer; the pages scroll between them (scroll-padding keeps the
+         highlighted page clear of both when arrowing through). */
+      .menu { scroll-padding: 30px 0 42px; }
+      .menu-label { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 0; padding: 12px 12px 6px; background: #1e1e1e; }
+      .menu-foot { position: sticky; bottom: -4px; z-index: 1; margin: 4px -4px -4px; padding: 0 4px 4px; background: #1e1e1e; }
       .menu-empty { padding: 6px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
       .menu .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* Tablet/mobile: the page shown at that size in a device frame on a plain backdrop. */
@@ -754,7 +759,10 @@
     const parts = [Object.assign(document.createElement("div"), { className: "menu-label", textContent: "Snap to page" })];
     if (els.length > 1) parts.push(...els.slice(0, -1));
     else parts.push(Object.assign(document.createElement("div"), { className: "menu-empty", textContent: "No matching pages" }));
-    parts.push(document.createElement("hr"), els.at(-1));
+    // Add stays pinned to the bottom while a long list of pages scrolls above it.
+    const foot = Object.assign(document.createElement("div"), { className: "menu-foot" });
+    foot.append(document.createElement("hr"), els.at(-1));
+    parts.push(foot);
     menu.replaceChildren(...parts);
     menu.style.left = `${pageBox.offsetLeft}px`; // line it up with the field
     highlight(active);
