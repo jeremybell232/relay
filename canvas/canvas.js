@@ -1339,13 +1339,20 @@ async function deletePage(id) {
 }
 
 // A snapshot's label: the name on its card and in the frame list.
+// Shown straight away (so the old name never flashes back while the server saves);
+// put back if the save fails.
 async function setLabel(id, label) {
+  const old = snaps.get(id);
+  if (!old) return;
+  updateSnap({ ...old, label });
   const meta = await fetch(`/api/snapshots/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ label }),
-  }).then((r) => (r.ok ? r.json() : null));
-  if (meta) updateSnap(meta);
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  updateSnap(meta || old);
 }
 function updateSnap(meta) {
   if (!snaps.has(meta.id)) return;
@@ -1375,9 +1382,8 @@ function renameFrame(id) {
     const label = input.value.replace(/\s+/g, " ").trim();
     if (commit && meta && label !== (meta.label || meta.title || "")) {
       pushHistory();
-      setLabel(id, label);
-    }
-    renderSidebar();
+      setLabel(id, label); // updates the list and card right away
+    } else renderSidebar();
   };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") finish(true);
