@@ -732,7 +732,9 @@ const childPath = (el) => {
   return path;
 };
 const walk = (d, path) => path.reduce((el, i) => el?.children[i], d.documentElement);
-const describe = (el) => el.localName + (el.id ? `#${el.id}` : el.classList?.[0] ? `.${el.classList[0]}` : "");
+// An element's name for hover labels and pins: the label an image snapshot's element
+// box carries ("Button · Sign in"), else its tag with its id or first class.
+const describe = (el) => el.dataset?.label || el.localName + (el.id ? `#${el.id}` : el.classList?.[0] ? `.${el.classList[0]}` : "");
 
 // The element under a world point, descending into frozen iframes.
 function elementAt(w) {

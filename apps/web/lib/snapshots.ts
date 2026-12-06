@@ -76,7 +76,7 @@ const cleanMeta = (meta: any) => ({
     ? {
         kind: "image",
         source: String(meta?.source || "").slice(0, 200),
-        image: meta?.image && { w: Number(meta.image.w) || 0, h: Number(meta.image.h) || 0, scale: Number(meta.image.scale) || 1, mime: String(meta.image.mime || "").slice(0, 40) },
+        image: meta?.image && { w: Number(meta.image.w) || 0, h: Number(meta.image.h) || 0, scale: Number(meta.image.scale) || 1, mime: String(meta.image.mime || "").slice(0, 40), ...(Number(meta.image.elements) > 0 ? { elements: Number(meta.image.elements) } : {}) },
       }
     : {}),
 });

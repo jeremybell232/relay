@@ -530,7 +530,7 @@ async function handle(req, res) {
     // kept as a tiny page showing it at its on-screen size.
     if (typeof body.image === "string") {
       try {
-        const made = imageSnapshot({ bytes: Buffer.from(body.image, "base64"), scale: body.scale, title: meta?.title, source: meta?.source });
+        const made = imageSnapshot({ bytes: Buffer.from(body.image, "base64"), scale: body.scale, title: meta?.title, source: meta?.source, elements: body.elements });
         html = made.html;
         meta = { ...made.meta, label: meta?.label, page: meta?.page };
       } catch (e) {

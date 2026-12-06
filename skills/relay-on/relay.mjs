@@ -243,6 +243,7 @@ async function startRelay(port) {
     detached: true,
     stdio: ["ignore", log.fd, log.fd],
   }).unref();
+  await log.close(); // relay has its own copy; left open, Node 25 fails the script on exit
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 50));
     if ((await relayAt(port))?.root === ROOT) return out_restarted ? "restarted (was running older code)" : "started";
@@ -614,6 +615,84 @@ async function screenScale(device, width) {
   return /iPad/i.test(device.name) ? 2 : width >= 1000 ? 3 : 2;
 }
 
+// ---------------------------------------------------------------- the simulator probe
+//
+// relay's UI-test runner (ios/probe) reads the element tree of the app in front, so a
+// comment on a simulator snap can pin to a button or row. Built once with Xcode into
+// ~/Library/Caches/relay/probe; one runner per simulator then stays up in the background
+// and answers each snap in well under a second (it stops itself after 20 idle minutes).
+
+const PROBE_SRC = path.resolve(path.dirname(RELAY_BIN), "../ios/probe");
+const PROBE_CACHE = path.join(HOME, "Library", "Caches", "relay", "probe");
+const PROBE_FILES = ["project.yml", "RelayProbe.xcodeproj/project.pbxproj", "Probe/Probe.swift", "Host/HostApp.swift"];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function probeBuild() {
+  const { createHash } = await import("node:crypto");
+  const hash = createHash("sha256");
+  for (const f of PROBE_FILES) hash.update(f).update((await read(path.join(PROBE_SRC, f))) ?? "missing");
+  const want = hash.digest("hex");
+  const stamp = path.join(PROBE_CACHE, "built.txt");
+  const products = path.join(PROBE_CACHE, "Build", "Products");
+  const xctestrun = async () => {
+    const f = (await fs.readdir(products).catch(() => [])).find((n) => n.endsWith(".xctestrun"));
+    return f ? path.join(products, f) : null;
+  };
+  const built = await xctestrun();
+  if (built && (await read(stamp)) === want) return { xctestrun: built, rebuilt: false };
+  await fs.mkdir(PROBE_CACHE, { recursive: true });
+  await run_("xcodebuild", ["build-for-testing", "-project", path.join(PROBE_SRC, "RelayProbe.xcodeproj"), "-scheme", "RelayProbe", "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", PROBE_CACHE, "-quiet"], { maxBuffer: 64 * 1024 * 1024, timeout: 300_000 });
+  await fs.writeFile(stamp, want);
+  return { xctestrun: await xctestrun(), rebuilt: true };
+}
+
+async function probeAlive(dir) {
+  const st = await fs.stat(path.join(dir, "alive")).catch(() => null);
+  return !!st && Date.now() - st.mtimeMs < 3000;
+}
+
+// The element tree of the app in front on simulator `udid`: { bundle, screen, tree }.
+async function probeElements(udid) {
+  const { xctestrun, rebuilt } = await probeBuild();
+  const dir = path.join(PROBE_CACHE, "run", udid);
+  await fs.mkdir(dir, { recursive: true });
+  if (rebuilt && (await probeAlive(dir))) {
+    // A runner from the old build: stop it and start the new one.
+    await fs.writeFile(path.join(dir, "stop"), "");
+    for (let i = 0; i < 50 && (await probeAlive(dir)); i++) await sleep(100);
+  }
+  if (!(await probeAlive(dir))) {
+    await fs.rm(path.join(dir, "stop"), { force: true });
+    await fs.rm(path.join(dir, "alive"), { force: true });
+    const log = await fs.open(path.join(dir, "runner.log"), "w");
+    spawn("xcodebuild", ["test-without-building", "-xctestrun", xctestrun, "-destination", `id=${udid}`, "-only-testing:RelayProbe/Probe/testServe"], {
+      env: { ...process.env, TEST_RUNNER_RELAY_DIR: dir },
+      detached: true,
+      stdio: ["ignore", log.fd, log.fd],
+    }).unref();
+    await log.close();
+    for (let i = 0; i < 900 && !(await probeAlive(dir)); i++) await sleep(100);
+    if (!(await probeAlive(dir))) throw new Error(`the element reader didn't start; see ${path.join(dir, "runner.log")}`);
+  }
+  const list = await simctl("spawn", udid, "launchctl", "list");
+  const bundles = [...list.matchAll(/^\s*\d+\s+\S+\s+UIKitApplication:([^\[\s]+)\[/gm)].map((m) => m[1]);
+  const id = `${Date.now()}-${process.pid}`;
+  await fs.writeFile(path.join(dir, `req-${id}.json`), JSON.stringify({ bundles }));
+  const res = path.join(dir, `res-${id}.json`);
+  for (let i = 0; i < 150; i++) {
+    const text = await read(res);
+    if (text) {
+      await fs.rm(res, { force: true });
+      const out = JSON.parse(text);
+      if (out.error) throw new Error(out.error);
+      return out;
+    }
+    await sleep(100);
+  }
+  await fs.rm(path.join(dir, `req-${id}.json`), { force: true });
+  throw new Error("the element reader didn't answer in time");
+}
+
 // The relay for this project: the one already running, or a new one in the background.
 async function relayForProject() {
   for (const s of await runningServers()) if (s.root === ROOT) return { port: s.port, status: "already running" };
@@ -681,6 +760,17 @@ async function simSnap() {
   const width = bytes.readUInt32BE(16);
   const scale = Number(flagValue("--scale")) || (await screenScale(device, width));
 
+  // The app's elements, so comments can pin to them; the snap still goes without them.
+  let elements = null;
+  if (!args.includes("--no-elements")) {
+    try {
+      elements = await probeElements(device.udid);
+    } catch (e) {
+      out.notes.push(`Snapped without elements (comments pin to a spot instead): ${String(e.message).split("\n")[0]}`);
+    }
+  }
+  out.app = elements?.bundle || null;
+
   const relay = await relayForProject();
   out.relay = relay.status;
   out.canvas = `http://localhost:${relay.port}/`;
@@ -703,7 +793,13 @@ async function simSnap() {
   const res = await fetch(`${out.canvas}api/snapshots`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image: bytes.toString("base64"), scale, meta: { title: device.name, label, source: `${device.name} · ${out.runtime}`, ...(page ? { page } : {}) } }),
+    body: JSON.stringify({
+      image: bytes.toString("base64"),
+      scale,
+      elements,
+      // The title is the app's name (its root element's label) when the probe read it.
+      meta: { title: elements?.tree?.label || device.name, label, source: `${device.name} · ${out.runtime}`, ...(page ? { page } : {}) },
+    }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok && res.status !== 202) {
@@ -711,7 +807,7 @@ async function simSnap() {
     return out;
   }
   if (body.queued) out.notes.push(`Saved, but not uploaded to the cloud yet (${body.error}); relay will retry.`);
-  Object.assign(out, { ok: true, id: body.id, label: label || null, image: body.image, screen: body.viewport, page: page || null, cloud: body.cloud || null });
+  Object.assign(out, { ok: true, id: body.id, label: label || null, image: body.image, elements: body.image?.elements || 0, screen: body.viewport, page: page || null, cloud: body.cloud || null });
   return out;
 }
 

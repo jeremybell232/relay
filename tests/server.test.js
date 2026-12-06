@@ -160,4 +160,23 @@ test("an image becomes a snapshot at its on-screen size", async () => {
 
   const bad = await r.api("POST", "/api/snapshots", { image: Buffer.from("not an image at all, sorry").toString("base64"), meta: {} });
   assert.equal(bad.status, 400);
+
+  // With the app's elements: a box per element, smallest on top, named for the canvas.
+  const elements = {
+    screen: { w: 2, h: 3 },
+    tree: { type: "application", label: "Demo", frame: [0, 0, 2, 3], children: [
+      { type: "other", frame: [0, 0, 2, 3], children: [
+        { type: "button", label: "Sign in", frame: [0, 1, 2, 1], children: [{ type: "text", label: "Sign in", frame: [0.5, 1.2, 1, 0.5] }] },
+        { type: "other", frame: [0, 0, 2, 3] }, // an unlabelled container adds nothing
+        { type: "button", label: "Off screen", frame: [5, 5, 1, 1] },
+      ] },
+    ] },
+  };
+  const withEls = await r.api("POST", "/api/snapshots", { image: png.toString("base64"), scale: 3, elements, meta: { source: "iPhone 17 · iOS 27.2" } });
+  assert.equal(withEls.status, 201);
+  assert.equal(withEls.json.image.elements, 3);
+  const page = await (await fetch(`${r.base}/snaps/${withEls.json.id}.html`)).text();
+  const labels = [...page.matchAll(/data-label="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["View · Demo", "Button · Sign in", "Text · Sign in"]);
+  assert.match(page, /data-label="Button · Sign in"[^>]*style="left:0px;top:1px;width:2px;height:1px"/);
 });

@@ -1,0 +1,42 @@
+# relay's simulator probe: a UI-test bundle that reads the element tree (types, labels,
+# frames in points) of whatever app is in front on a booted iOS Simulator, so a
+# snapshot of the screen can carry its elements and comments can pin to them.
+# Regenerate the project with `xcodegen` after editing this file.
+name: RelayProbe
+options:
+  bundleIdPrefix: design.relayhandoff
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  RelayProbeHost:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: design.relayhandoff.probe.host
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  RelayProbe:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Probe]
+    dependencies:
+      - target: RelayProbeHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: design.relayhandoff.probe
+        TEST_TARGET_NAME: RelayProbeHost
+schemes:
+  RelayProbe:
+    build:
+      targets:
+        RelayProbe: [test]
+    test:
+      targets: [RelayProbe]

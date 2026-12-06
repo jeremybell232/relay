@@ -58,24 +58,80 @@ function base64(b) {
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// Element types a box is drawn for even without a label; an unlabelled container (a
+// window, a plain view) adds nothing, so its children are drawn in its place.
+const CONTAINERS = new Set(["application", "window", "other", "group"]);
+const TYPE_NAMES = {
+  button: "Button", text: "Text", textField: "Text field", secureTextField: "Password field", textView: "Text view",
+  image: "Image", icon: "Icon", cell: "Row", table: "List", collectionView: "Grid", scrollView: "Scroll view",
+  navigationBar: "Navigation bar", tabBar: "Tab bar", toolbar: "Toolbar", switch: "Switch", toggle: "Toggle",
+  slider: "Slider", searchField: "Search field", segmentedControl: "Segmented control", link: "Link", alert: "Alert",
+  sheet: "Sheet", webView: "Web view", map: "Map", picker: "Picker", pageIndicator: "Page indicator",
+  progressIndicator: "Progress", activityIndicator: "Spinner", menu: "Menu", menuItem: "Menu item", key: "Key",
+  keyboard: "Keyboard", statusBar: "Status bar", other: "View", group: "Group", window: "Window",
+};
+
+// The app's elements as invisible boxes over the picture, so a comment can pin to a
+// button or row and the canvas outlines and names it. `tree` is relay's simulator
+// probe's: { type, label?, id?, value?, frame: [x, y, w, h], children? }, frames in the
+// screen's points; `sx`, `sy` scale them to the picture's size.
+//
+// The boxes are siblings, largest first: the one under the pointer is then always the
+// smallest element there, the way you'd expect to pick a button inside a full-screen view.
+function elementBoxes(tree, w, h, sx, sy) {
+  const boxes = [];
+  const walk = (node, depth) => {
+    const [x = 0, y = 0, fw = 0, fh = 0] = Array.isArray(node?.frame) ? node.frame.map(Number) : [];
+    const label = String(node?.label || node?.title || node?.id || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const type = typeof node?.type === "string" ? node.type : "other";
+    const inside = fw > 0 && fh > 0 && x < w / sx && y < h / sy && x + fw > 0 && y + fh > 0;
+    if (inside && !(CONTAINERS.has(type) && !label)) boxes.push({ x, y, fw, fh, label, type, value: node.value, depth });
+    for (const c of Array.isArray(node?.children) ? node.children : []) walk(c, depth + 1);
+  };
+  walk(tree, 0);
+  boxes.sort((a, b) => b.fw * b.fh - a.fw * a.fh || a.depth - b.depth);
+  const px = (n) => `${Math.round(n * 100) / 100}px`;
+  const html = boxes
+    .map((b) => {
+      const name = TYPE_NAMES[b.type] || "View";
+      const attrs = [
+        `class="el"`,
+        `data-type="${escapeHtml(b.type)}"`,
+        `data-label="${escapeHtml(b.label ? `${name} · ${b.label}` : name)}"`,
+        b.label ? `aria-label="${escapeHtml(b.label)}"` : "",
+        b.value ? `data-value="${escapeHtml(String(b.value).slice(0, 200))}"` : "",
+        `style="left:${px(b.x * sx)};top:${px(b.y * sy)};width:${px(b.fw * sx)};height:${px(b.fh * sy)}"`,
+      ].filter(Boolean);
+      return `<div ${attrs.join(" ")}></div>`;
+    })
+    .join("");
+  return { html, count: boxes.length };
+}
+
 /**
  * A snapshot from an image: `{ html, meta }`, ready to save or upload like any snapshot.
  * `scale` is the image's pixels per point (3 for an iPhone screenshot), so a 1179×2556
  * screenshot shows at the 393×852 the phone's screen is. `source` says where it came
  * from ("iPhone 16 Pro · iOS Simulator") and shows where a page snapshot shows its
  * address.
- * @param {{ bytes: Uint8Array, scale?: number, title?: string, source?: string }} o
+ * `elements`, when given, is the screen's element tree from relay's simulator probe
+ * (`{ screen: {w, h}, tree }`, in points): each element becomes a box a comment can pin to.
+ * @param {{ bytes: Uint8Array, scale?: number, title?: string, source?: string, elements?: { screen?: { w: number, h: number }, tree: object } }} o
  */
-export function imageSnapshot({ bytes, scale = 1, title = "", source = "" }) {
+export function imageSnapshot({ bytes, scale = 1, title = "", source = "", elements = null }) {
   const size = imageSize(bytes);
   if (!size) throw new Error("That isn't a PNG, JPEG, WebP or GIF image");
   const s = Number(scale) > 0 && Number(scale) <= 8 ? Number(scale) : 1;
   const w = Math.max(1, Math.round(size.w / s));
   const h = Math.max(1, Math.round(size.h / s));
+  const sw = Number(elements?.screen?.w) || w;
+  const sh = Number(elements?.screen?.h) || h;
+  const boxes = elements?.tree ? elementBoxes(elements.tree, w, h, w / sw, h / sh) : { html: "", count: 0 };
   const html =
     `<!doctype html>\n<html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
-    `<style>html,body{margin:0;background:#fff}img{display:block;width:${w}px;height:${h}px}</style></head>` +
-    `<body><img alt="${escapeHtml(title || source || "Image")}" src="data:${size.mime};base64,${base64(bytes)}"></body></html>\n`;
+    `<style>html,body{margin:0;background:#fff}body{position:relative;width:${w}px;height:${h}px}` +
+    `img{display:block;width:${w}px;height:${h}px}.el{position:absolute;box-sizing:border-box}</style></head>` +
+    `<body><img alt="${escapeHtml(title || source || "Image")}" src="data:${size.mime};base64,${base64(bytes)}">${boxes.html}</body></html>\n`;
   return {
     html,
     meta: {
@@ -83,7 +139,7 @@ export function imageSnapshot({ bytes, scale = 1, title = "", source = "" }) {
       url: "",
       title: String(title),
       source: String(source),
-      image: { w: size.w, h: size.h, scale: s, mime: size.mime },
+      image: { w: size.w, h: size.h, scale: s, mime: size.mime, ...(boxes.count ? { elements: boxes.count } : {}) },
       viewport: { w, h },
       scroll: { x: 0, y: 0 },
       docHeight: h,

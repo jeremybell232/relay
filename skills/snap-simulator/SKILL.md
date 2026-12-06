@@ -7,8 +7,15 @@ description: "Snap the iOS Simulator's screen onto the relay canvas, for apps th
 Takes a screenshot of the running iOS Simulator and adds it to this project's relay canvas as
 an image snapshot, shown at the phone's size in points (a 1206×2622 screenshot at 3× shows as
 402×874). The card shows the device ("iPhone 18 Pro · iOS 27.2") where a page snapshot shows
-its address, and comments pin to a spot on the screen like on any snapshot. Starts relay for
-this project if it isn't running.
+its address. Starts relay for this project if it isn't running.
+
+It also reads the app's elements (buttons, rows, text, fields, with their labels and
+positions) through relay's simulator probe, a small Xcode UI-test runner. Comments then pin
+to an element ("Button · Sign in") and the canvas outlines it on hover, as on web snapshots.
+The first snap on a Mac builds the probe (about 15 s) and starts it (about 20 s); after
+that it stays running and a snap takes a second or two. If the probe can't run, the snap
+goes without elements (comments pin to a spot) and `notes` says why. `--no-elements`
+skips it.
 
 `<base directory>` is this skill's folder, shown as "Base directory for this skill" when it loads.
 
@@ -25,8 +32,8 @@ node "<base directory>/relay.mjs" sim [name] [--device "<name or udid>"] [--page
 - `--page` takes a canvas page's name or id; without it the snap lands on the current page.
 - `--scale <n>` overrides the screen scale read from the device type; rarely needed.
 
-It prints JSON: `ok`, `id`, `label`, `device`, `runtime`, `image` (pixels), `screen` (points),
-`relay`, `canvas`, `cloud`, `notes`.
+It prints JSON: `ok`, `id`, `label`, `device`, `runtime`, `app` (bundle id), `elements` (how
+many), `image` (pixels), `screen` (points), `relay`, `canvas`, `cloud`, `notes`.
 
 - If `ok`: reply in one line, for example "Snapped iPhone 18 Pro (402×874) as *Checkout · Card
   declined*. Canvas: localhost:4400". If `cloud` is set, give that link instead.
