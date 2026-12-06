@@ -553,8 +553,12 @@
       /* While snapping, the camera turns into a spinner. */
       .snap .spinner { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #ffffff59; border-top-color: #fff;
         animation: relay-spin 700ms linear infinite; }
-      .snap.busy svg { display: none; }
+      .snap .done-mark { display: none; stroke-width: 2; }
+      .snap.busy svg, .snap.done svg { display: none; }
       .snap.busy .spinner { display: block; }
+      /* Snapped: a checkmark for a moment, then the camera again. */
+      .snap.done .done-mark { display: block; animation: relay-pop 220ms cubic-bezier(0.2, 0, 0, 1); }
+      @keyframes relay-pop { from { transform: scale(0.6); opacity: 0; } }
       .snap.busy:disabled { opacity: 1; }
       @keyframes relay-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .snap .spinner { animation-duration: 1600ms; } }
@@ -737,6 +741,10 @@
           <circle cx="12" cy="13" r="3" />
         </svg>
         <span class="spinner" aria-hidden="true"></span>
+        <!-- Lucide: check -->
+        <svg class="done-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
       </button>
       <span class="sep"></span>
       <span class="devices" role="group" aria-label="Screen size">
@@ -1087,7 +1095,8 @@
     snapBtn.disabled = true;
     snapBtn.classList.add("busy");
     snapBtn.setAttribute("aria-busy", "true");
-    say("Snapping…");
+    clearTimeout(doneTimer);
+    snapBtn.classList.remove("done");
     let stage = "capture";
     let bytes = null;
     try {
@@ -1107,8 +1116,7 @@
       };
       if (CLOUD) {
         await cloudSnap(html, meta);
-        say(`Snapped to ${conn.project.name} › ${currentPage().name} ✓`);
-        return;
+        return showDone();
       }
       const res = await fetch(`${SERVER}/api/snapshots`, {
         method: "POST",
@@ -1119,7 +1127,7 @@
       const saved = await res.json().catch(() => ({}));
       // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
       if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
-      else say(`Snapped to ${currentPage().name} ✓`);
+      else showDone();
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
@@ -1130,6 +1138,18 @@
       snapBtn.classList.remove("busy");
       snapBtn.removeAttribute("aria-busy");
     }
+  }
+
+  // Done: the snap button shows a checkmark for a moment (no message).
+  let doneTimer;
+  function showDone() {
+    snapBtn.classList.add("done");
+    snapBtn.setAttribute("aria-label", "Snapped");
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => {
+      snapBtn.classList.remove("done");
+      snapBtn.setAttribute("aria-label", "Snap this page state");
+    }, 1500);
   }
 
   snapBtn.addEventListener("click", snap);
