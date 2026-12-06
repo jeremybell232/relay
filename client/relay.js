@@ -1094,10 +1094,9 @@
         docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
         page: pageId(),
       };
-      const size = `${(html.length / 1024).toFixed(0)} KB`;
       if (CLOUD) {
         await cloudSnap(html, meta);
-        say(`Snapped to ${conn.project.name} › ${currentPage().name} ✓  ${size}`);
+        say(`Snapped to ${conn.project.name} › ${currentPage().name} ✓`);
         return;
       }
       const res = await fetch(`${SERVER}/api/snapshots`, {
@@ -1109,7 +1108,7 @@
       const saved = await res.json().catch(() => ({}));
       // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
       if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
-      else say(`Snapped to ${currentPage().name} ✓  ${size}`);
+      else say(`Snapped to ${currentPage().name} ✓`);
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
