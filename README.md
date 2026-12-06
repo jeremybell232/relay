@@ -289,6 +289,15 @@ Once a folder is linked, its toolbar works as before, but snapshots go to the cl
 
 Links are per computer, kept in `~/.config/relay/projects.json`.
 
+### Moving a local project to the cloud
+
+```bash
+relay upload                  # to the project this folder is linked to
+relay upload <project-id>     # or another one (the folder is then linked to it)
+```
+
+It copies everything in `<project>.relay/`: snapshots with their pictures, pages, where everything sits, and notes. First it shows what will be uploaded, including which sites the snapshots were captured from, and asks before sending anything (`--yes` skips the question). Pages whose names the cloud project already uses get the folder's name added. It's safe to run again: only what's new is added. Your local copy is left as it is, with a `MOVED.json` noting where it went.
+
 ## Development
 
 ```

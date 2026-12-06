@@ -78,7 +78,7 @@ export async function addCloudPage(link, name, id) {
   return { id, name: title };
 }
 
-async function putObject(auth, link, kind, buf, contentType) {
+export async function putObject(auth, link, kind, buf, contentType) {
   const sha = sha256(buf);
   const body = kind === "html" ? { html_sha: sha } : { picture_sha: sha };
   const { uploads } = await cloudFetch(auth, `/api/projects/${link.projectId}/snapshots/prepare`, { method: "POST", body: JSON.stringify(body) });

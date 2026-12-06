@@ -19,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 
 // Account commands (relay login, logout, whoami, projects) don't start a server.
-if (["login", "logout", "whoami", "projects", "link", "unlink"].includes(args[0])) {
+if (["login", "logout", "whoami", "projects", "link", "unlink", "upload"].includes(args[0])) {
   const { runCloudCommand } = await import("./cloud.js");
   await runCloudCommand(args[0], args.slice(1));
   process.exit();
@@ -43,7 +43,8 @@ Relay cloud:
   relay logout     sign out
   relay whoami     who you're signed in as
   relay projects   your teams and their projects
-  relay link       snap this folder into a cloud project (relay unlink to stop)`);
+  relay link       snap this folder into a cloud project (relay unlink to stop)
+  relay upload     copy this folder's local snapshots, pages and notes to a cloud project`);
   process.exit(0);
 }
 

@@ -965,7 +965,10 @@ function drawInk() {
 
   if (hover) hoverEl.append(...outline(hover, "outline"));
 
-  for (const a of doc.annotations) {
+  // A note on a snapshot that isn't on this page (it was moved, or arrived on another
+  // page from elsewhere) has nowhere to point; it stays in the data, just not drawn.
+  const drawable = doc.annotations.filter((a) => [a.at, a.from, a.to].every((p) => !p?.snap || doc.layout[p.snap]));
+  for (const a of drawable) {
     const selected = selection?.kind === "ann" && selection.id === a.id;
     const lit = selected || (a.type === "note" && hoveredNote === a.id);
     if (lit) for (const p of pointsOf(a)) if (p.snap) handlesEl.append(...(a.type === "note" ? highlight(p) : outline(p, "outline anchor")));
@@ -988,7 +991,7 @@ function drawInk() {
   }
 
   // Annotation cards: fill them in, measure, lay out, then connect them to their elements.
-  const notes = doc.annotations.filter((a) => a.type === "note");
+  const notes = drawable.filter((a) => a.type === "note");
   const seen = new Set();
   for (const a of notes) {
     seen.add(a.id);
