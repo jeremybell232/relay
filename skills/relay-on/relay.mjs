@@ -715,12 +715,60 @@ async function simSnap() {
   return out;
 }
 
+// relay's own modules (cloud sign-in and links), next to bin/relay.js.
+const serverModule = (name) => import(pathToFileURL(path.resolve(path.dirname(RELAY_BIN), "../packages/server/src", name)).href);
+
+// Where this folder's snaps go: its own canvas, or the cloud project it's linked to.
+async function snapTarget() {
+  const { linkFor, projectUrl } = await serverModule("cloud-link.js");
+  const link = await linkFor(ROOT);
+  return link ? { kind: "cloud", projectId: link.projectId, name: link.name, url: projectUrl(link) } : { kind: "local" };
+}
+
+// The cloud projects the relay CLI's sign-in can add snapshots to.
+async function simProjects() {
+  const out = { signedIn: false, cloud: null, projects: [], target: await snapTarget(), notes: [] };
+  const { readAuth, cloudFetch } = await serverModule("cloud-config.js");
+  const auth = await readAuth().catch(() => null);
+  if (!auth) {
+    out.notes.push("Not signed in to relay cloud. Run `relay login` to snap into a cloud project.");
+    return out;
+  }
+  out.cloud = auth.url;
+  try {
+    const me = await cloudFetch(auth, "/api/me");
+    out.signedIn = true;
+    out.projects = me.teams.filter((t) => t.role !== "commenter").flatMap((t) => t.projects.map((p) => ({ id: p.id, name: p.name, team: t.name })));
+  } catch (e) {
+    out.notes.push(e.status === 401 ? "Your relay sign-in has expired. Run `relay login`." : `Couldn't reach relay cloud (${e.message}).`);
+  }
+  return out;
+}
+
+// Point this folder's snaps at a cloud project (by id or name), or back at its own canvas
+// ("local"). The running relay follows straight away: it reads the link on every request.
+async function simTarget() {
+  const want = words()[0];
+  const { setLink } = await serverModule("cloud-link.js");
+  if (!want) return { ok: false, target: await snapTarget(), notes: ["Say which project: a cloud project's id or name, or local."] };
+  if (want === "local") {
+    await setLink(ROOT, null);
+    return { ok: true, target: await snapTarget(), notes: [] };
+  }
+  const list = await simProjects();
+  const project = list.projects.find((p) => p.id === want) || list.projects.find((p) => p.name.toLowerCase() === want.toLowerCase());
+  if (!project) return { ok: false, target: list.target, notes: list.notes.length ? list.notes : [`No cloud project "${want}" you can add snapshots to.`] };
+  await setLink(ROOT, { url: list.cloud, projectId: project.id, name: project.name });
+  return { ok: true, target: await snapTarget(), notes: [] };
+}
+
 // What a Snap button needs to know, quickly and without starting anything: the running
 // simulators, whether this folder uses relay, its relay (if running) and canvas pages.
 async function simStatus() {
   // `project`: this folder already uses relay (it has a .relay folder), so a band may
   // offer to snap into it; a folder that never has shouldn't get one by a stray click.
-  const out = { project: !!(await relayDir(ROOT)), booted: [], relay: null, canvas: null, pages: [] };
+  const target = await snapTarget();
+  const out = { project: !!(await relayDir(ROOT)) || target.kind === "cloud", target, booted: [], relay: null, canvas: null, pages: [] };
   if (process.platform !== "darwin") return out;
   try {
     const list = JSON.parse(await simctl("list", "devices", "booted", "-j")).devices;
@@ -732,13 +780,21 @@ async function simStatus() {
   if (port) {
     out.relay = port;
     out.canvas = `http://localhost:${port}/`;
-    const doc = await fetch(`${out.canvas}api/canvas`, { signal: AbortSignal.timeout(800) }).then((r) => r.json()).catch(() => null);
+    const doc = await fetch(`http://localhost:${port}/api/canvas`, { signal: AbortSignal.timeout(800) }).then((r) => r.json()).catch(() => null);
     out.pages = (doc?.pages || []).map((p) => ({ id: p.id, name: p.name || "Untitled" }));
+  }
+  if (target.kind === "cloud") {
+    out.canvas = target.url; // the canvas lives in the cloud
+    if (!port) {
+      const { linkFor, cloudPages } = await serverModule("cloud-link.js");
+      const doc = await cloudPages(await linkFor(ROOT)).catch(() => null);
+      out.pages = (doc?.pages || []).map((p) => ({ id: p.id, name: p.name || "Untitled" }));
+    }
   }
   return out;
 }
 
-const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots, sim: simSnap, "sim-status": simStatus }[cmd];
+const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots, sim: simSnap, "sim-status": simStatus, "sim-projects": simProjects, "sim-target": simTarget }[cmd];
 if (!run) {
   console.error(`Unknown command "${cmd}". Use add, off, sim, snapshots or rename.`);
   process.exit(1);
