@@ -49,6 +49,8 @@ a { color: inherit; }
 .shell button.provider { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; transition: background 140ms; }
 .shell button.provider:hover:not(:disabled) { background: var(--bg); }
 .shell button.provider svg { width: 16px; height: 16px; flex: none; }
+/* Google draws its own button (an iframe); this keeps its place while it loads. */
+.shell .google-button { min-height: 40px; display: flex; justify-content: center; }
 .shell .auth-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 12px; }
 .shell .auth-or::before, .shell .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .shell .auth-form { display: grid; gap: 14px; }

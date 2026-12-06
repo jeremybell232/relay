@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
 export type Provider = "google" | "azure" | "slack_oidc";
@@ -9,7 +9,15 @@ const NAMES: Record<Provider, string> = { google: "Google", azure: "Microsoft", 
 
 // Sign in with Google, Microsoft (Outlook and work accounts) or Slack, or an email
 // and password. Every way in comes back through /auth/callback.
-export function LoginForm(props: { url: string; anonKey: string; next: string; providers: Provider[]; initialMode: Mode; initialError?: string }) {
+export function LoginForm(props: {
+  url: string;
+  anonKey: string;
+  next: string;
+  providers: Provider[];
+  initialMode: Mode;
+  initialError?: string;
+  googleClientId?: string;
+}) {
   const { url, anonKey, next, providers } = props;
   const [mode, setMode] = useState<Mode>(props.initialMode);
   const [email, setEmail] = useState("");
@@ -88,12 +96,30 @@ export function LoginForm(props: { url: string; anonKey: string; next: string; p
       {mode !== "reset" && providers.length > 0 && (
         <>
           <div className="auth-providers">
-            {providers.map((p) => (
-              <button key={p} type="button" className="secondary provider" disabled={!!busy} onClick={() => oauth(p)}>
-                <ProviderIcon provider={p} />
-                {busy === p ? "Opening…" : `Continue with ${NAMES[p]}`}
-              </button>
-            ))}
+            {providers.map((p) =>
+              p === "google" && props.googleClientId ? (
+                <GoogleButton
+                  key={p}
+                  clientId={props.googleClientId}
+                  onToken={async (token, nonce) => {
+                    setBusy("google");
+                    setError("");
+                    const { error } = await supabase().auth.signInWithIdToken({ provider: "google", token, nonce });
+                    if (error) {
+                      setBusy(null);
+                      return setError(error.message);
+                    }
+                    location.assign(next);
+                  }}
+                  fallback={() => oauth("google")}
+                />
+              ) : (
+                <button key={p} type="button" className="secondary provider" disabled={!!busy} onClick={() => oauth(p)}>
+                  <ProviderIcon provider={p} />
+                  {busy === p ? "Opening…" : `Continue with ${NAMES[p]}`}
+                </button>
+              ),
+            )}
           </div>
           <div className="auth-or" role="separator">or</div>
         </>
@@ -142,6 +168,79 @@ export function LoginForm(props: { url: string; anonKey: string; next: string; p
       </p>
     </div>
   );
+}
+
+// Google's own sign-in button (Google Identity Services). It signs in from this page,
+// so Google's prompt names relayhandoff.design (or "relay", once the app's branding is
+// verified) instead of the Supabase address the redirect flow shows. Google hands back
+// an ID token, which Supabase checks. If Google's script doesn't load (blocked, offline),
+// the usual redirect button stands in.
+type GoogleId = {
+  initialize(o: object): void;
+  renderButton(el: HTMLElement, o: object): void;
+};
+declare global {
+  interface Window {
+    google?: { accounts: { id: GoogleId } };
+  }
+}
+function loadGoogle(): Promise<GoogleId> {
+  if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+  return new Promise((resolve, reject) => {
+    const s = Object.assign(document.createElement("script"), { src: "https://accounts.google.com/gsi/client", async: true });
+    s.onload = () => (window.google?.accounts?.id ? resolve(window.google.accounts.id) : reject(new Error("no google")));
+    s.onerror = () => reject(new Error("blocked"));
+    document.head.append(s);
+  });
+}
+async function makeNonce() {
+  const raw = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const hashed = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { raw, hashed }; // Google signs the hash into the token; Supabase is given the raw one to check it
+}
+function GoogleButton({ clientId, onToken, fallback }: { clientId: string; onToken: (token: string, nonce: string) => void; fallback: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const handler = useRef(onToken);
+  handler.current = onToken;
+  useEffect(() => {
+    let gone = false;
+    (async () => {
+      try {
+        const [gid, nonce] = await Promise.all([loadGoogle(), makeNonce()]);
+        if (gone || !box.current) return;
+        gid.initialize({
+          client_id: clientId,
+          nonce: nonce.hashed,
+          ux_mode: "popup",
+          use_fedcm_for_button: true,
+          callback: (r: { credential: string }) => handler.current(r.credential, nonce.raw),
+        });
+        gid.renderButton(box.current, {
+          type: "standard",
+          theme: "outline",
+          size: "large",
+          text: "continue_with",
+          shape: "rectangular",
+          logo_alignment: "center",
+          width: Math.min(400, Math.round(box.current.getBoundingClientRect().width)),
+        });
+      } catch {
+        if (!gone) setFailed(true);
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [clientId]);
+  if (failed)
+    return (
+      <button type="button" className="secondary provider" onClick={fallback}>
+        <ProviderIcon provider="google" />
+        Continue with Google
+      </button>
+    );
+  return <div ref={box} className="google-button" />;
 }
 
 function ProviderIcon({ provider }: { provider: Provider }) {

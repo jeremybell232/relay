@@ -19,6 +19,10 @@ export const env = {
   postgresUrl: pick("POSTGRES_URL", "DATABASE_URL", "POSTGRES_URL_NON_POOLING"),
 };
 
+// Optional. The Google OAuth client's ID (not a secret): with it, /login uses Google's own
+// sign-in button, so Google's prompt names relayhandoff.design rather than Supabase.
+export const googleClientId = pick("GOOGLE_CLIENT_ID", "NEXT_PUBLIC_GOOGLE_CLIENT_ID");
+
 export function requireEnv() {
   const missing = Object.entries(env).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length) throw new Error(`Missing settings: ${missing.join(", ")}. Run \`vercel env pull\` in apps/web.`);
