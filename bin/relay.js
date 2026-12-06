@@ -12,6 +12,7 @@ import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
 import { LocalProject } from "../packages/server/src/local-project.js";
 import { codeVersion, serverFiles } from "../packages/server/src/code-version.js";
+import { PICTURE_VERSION, takePicture } from "../packages/server/src/picture.js";
 import { addCloudPage, cloudPages, linkFor, Outbox, projectUrl } from "../packages/server/src/cloud-link.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -267,7 +268,7 @@ const newId = () => `${Date.now().toString(36)}-${randomBytes(3).toString("hex")
 // headless, through its DevTools protocol (Node's built-in WebSocket), in a throwaway
 // profile. No Chrome (or an old Node) just means no pictures: everything stays live.
 
-const PREVIEW_VERSION = 1; // bump to re-render every picture after changing how they're taken
+const PREVIEW_VERSION = PICTURE_VERSION;
 const CHROME_PATHS = {
   darwin: [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -369,48 +370,21 @@ try {
 
 // Restores the scroll positions the capture recorded (as the canvas does), then waits
 // for fonts and images, then reports the page's real height.
-const SETTLE = `(async () => {
-  const restore = async (d) => {
-    for (const el of d.querySelectorAll("[data-relay-scroll-el]")) {
-      const [x, y] = el.dataset.relayScrollEl.split(",").map(Number);
-      el.scrollLeft = x; el.scrollTop = y;
-    }
-    for (const f of d.querySelectorAll("iframe[data-relay-scroll]")) {
-      if (f.contentDocument?.readyState !== "complete") await new Promise((r) => { f.addEventListener("load", r, { once: true }); setTimeout(r, 2000); });
-      try {
-        const [x, y] = f.dataset.relayScroll.split(",").map(Number);
-        f.contentWindow.scrollTo(x, y);
-        await restore(f.contentDocument);
-      } catch {}
-    }
-  };
-  await restore(document);
-  await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]);
-  await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
-  return Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
-})()`;
+
 
 // A picture of a snapshot page served by this server at `pagePath`: { data (webp), w, h }, or null without Chrome.
 async function renderPicture(pagePath, meta) {
   const b = await getBrowser();
   if (!b) return null;
-  const w = Math.max(320, Math.min(4000, meta.viewport?.w || 1280));
-  const h0 = Math.max(200, meta.viewport?.h || meta.docHeight || 800);
-  await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h0, deviceScaleFactor: 1, mobile: false });
-  const loaded = new Promise((resolve) => {
-    const t = setTimeout(done, 10000);
-    function done() { clearTimeout(t); b.off(on); resolve(); }
-    function on(msg) { if (msg.method === "Page.loadEventFired" && msg.sessionId === b.session) done(); }
-    b.on(on);
-  });
-  await b.send("Page.navigate", { url: `http://127.0.0.1:${PORT}${pagePath}` });
-  await loaded;
-  const { result } = await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true, returnByValue: true });
-  const h = Math.max(100, Math.min(16000, Math.round(result?.value || meta.docHeight || h0)));
-  await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-  await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true }); // re-settle at the full height
-  const { data } = await b.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
-  return { data: Buffer.from(data, "base64"), w, h, r: PREVIEW_VERSION };
+  const cdp = {
+    send: (method, params) => b.send(method, params),
+    on(event, fn) {
+      const h = (msg) => msg.method === event && msg.sessionId === b.session && fn(msg.params);
+      b.on(h);
+      return () => b.off(h);
+    },
+  };
+  return takePicture(cdp, { url: `http://127.0.0.1:${PORT}${pagePath}`, meta });
 }
 
 // Pictures are taken one at a time (one Chrome tab); this keeps cloud uploads in that line too.

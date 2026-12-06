@@ -84,3 +84,27 @@ export async function insertSnapshot(projectId: string, userId: string, s: { id?
   );
   return snapshotMeta(row);
 }
+
+// A snapshot's picture is in storage: record it and tell open canvases. Only the first
+// one counts (the relay CLI and the cloud may both take one).
+export async function attachPicture(projectId: string, id: string, sha: string, size: { w: number; h: number; r?: number }) {
+  const preview = { w: Math.round(size.w) || 0, h: Math.round(size.h) || 0, r: Number(size.r) || 1 };
+  const [row] = await db.q(
+    `update snapshots set picture_sha = $3,
+       meta = meta || jsonb_build_object('preview', $4::text::jsonb, 'pageHeight', $5::int)
+     where project_id = $1 and id = $2 returning *`,
+    [projectId, id, sha, JSON.stringify(preview), preview.h || null],
+  );
+  if (!row) return null;
+  const meta = snapshotMeta(row);
+  const { broadcast } = await import("@/lib/project");
+  await broadcast(projectId, "updated", meta);
+  return meta;
+}
+
+export async function storePicture(orgId: string, data: Buffer) {
+  const sha = sha256(data);
+  const { error } = await storage().upload(objectPath(orgId, sha, "webp"), data, { contentType: "image/webp", upsert: true });
+  if (error) throw new Error(`Couldn't store the picture: ${error.message}`);
+  return sha;
+}

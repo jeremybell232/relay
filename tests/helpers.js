@@ -141,6 +141,15 @@ export async function launchChrome() {
     await s("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
     const page = {
       errors,
+      // The raw protocol for this page, in the shape packages/server/src/picture.js takes.
+      cdp: {
+        send: s,
+        on(event, fn) {
+          const h = (msg) => msg.sessionId === sessionId && msg.method === event && fn(msg.params);
+          listeners.add(h);
+          return () => listeners.delete(h);
+        },
+      },
       async goto(u) {
         const loaded = new Promise((r) => {
           const on = (msg) => msg.sessionId === sessionId && msg.method === "Page.loadEventFired" && (listeners.delete(on), r());

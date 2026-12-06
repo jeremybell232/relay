@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { canEdit, caller, HttpError, projectRole, route } from "@/lib/access";
 import { db } from "@/lib/db";
 import { broadcast, snapshotMeta } from "@/lib/project";
-import { pictureExists } from "@/lib/snapshots";
+import { attachPicture, pictureExists } from "@/lib/snapshots";
 
 type Ctx = { params: Promise<{ id: string; sid: string }> };
 
@@ -31,15 +31,11 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   if (body.label !== undefined)
     [row] = await db.q("update snapshots set label = $3 where project_id = $1 and id = $2 returning *", [id, sid, String(body.label ?? "").replace(/\s+/g, " ").trim().slice(0, 200)]);
   if (body.picture) {
-    const { sha, w, h } = body.picture;
+    const { sha, w, h, r } = body.picture;
     if (!(await pictureExists(orgId, sha))) throw new HttpError(400, "The picture wasn't uploaded");
-    const preview = { w: Number(w) || 0, h: Number(h) || 0, r: Number(body.picture.r) || 1 };
-    [row] = await db.q(
-      `update snapshots set picture_sha = $3,
-         meta = meta || jsonb_build_object('preview', $4::text::jsonb, 'pageHeight', $5::int)
-       where project_id = $1 and id = $2 returning *`,
-      [id, sid, sha, JSON.stringify(preview), Math.round(preview.h) || null],
-    );
+    const meta = await attachPicture(id, sid, sha, { w, h, r });
+    if (!meta) throw new HttpError(404, "Not found");
+    return NextResponse.json(meta);
   }
   if (!row) throw new HttpError(404, "Not found");
   const meta = snapshotMeta(row);

@@ -3,6 +3,7 @@ import { canEdit, caller, HttpError, projectRole, route } from "@/lib/access";
 import { db } from "@/lib/db";
 import { broadcast } from "@/lib/project";
 import { insertSnapshot, verifyHtml } from "@/lib/snapshots";
+import { queuePicture } from "@/lib/pictures";
 import { applyBatch } from "@relay/server/cloud-project.js";
 import { keyBetween, newOpId } from "@relay/core";
 
@@ -24,6 +25,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   for (const s of snapshots) {
     await verifyHtml(orgId, s.html_sha);
     added.push(await insertSnapshot(id, userId, s));
+    if (!s.picture_sha) await queuePicture(id, added.at(-1).id, { delaySeconds: 0 });
   }
   const imported = added.length;
 
