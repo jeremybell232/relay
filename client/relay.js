@@ -550,6 +550,14 @@
       input, .sizer { line-height: 16px; }
       .snap { background: var(--blue); }
       .snap:hover { background: #0b88e2; }
+      /* While snapping, the camera turns into a spinner. */
+      .snap .spinner { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #ffffff59; border-top-color: #fff;
+        animation: relay-spin 700ms linear infinite; }
+      .snap.busy svg { display: none; }
+      .snap.busy .spinner { display: block; }
+      .snap.busy:disabled { opacity: 1; }
+      @keyframes relay-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .snap .spinner { animation-duration: 1600ms; } }
       /* Screen sizes: a recessed segmented group, like Figma's. */
       .devices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #383838; }
       .device { width: 34px; height: 34px; border-radius: 6px; color: var(--muted); }
@@ -728,6 +736,7 @@
           <path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" />
           <circle cx="12" cy="13" r="3" />
         </svg>
+        <span class="spinner" aria-hidden="true"></span>
       </button>
       <span class="sep"></span>
       <span class="devices" role="group" aria-label="Screen size">
@@ -1076,6 +1085,8 @@
     }
     busy = true;
     snapBtn.disabled = true;
+    snapBtn.classList.add("busy");
+    snapBtn.setAttribute("aria-busy", "true");
     say("Snapping…");
     let stage = "capture";
     let bytes = null;
@@ -1116,6 +1127,8 @@
     } finally {
       busy = false;
       snapBtn.disabled = false;
+      snapBtn.classList.remove("busy");
+      snapBtn.removeAttribute("aria-busy");
     }
   }
 
