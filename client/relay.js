@@ -568,6 +568,10 @@
       .page.editing { width: 220px; max-width: 220px; } /* while typing a page name */
       .page.editing .combo { flex: 1 1 auto; }
       .page > svg { width: 14px; height: 14px; color: var(--muted); }
+      /* Until the toolbar knows where snaps go (connection, pages), the label stays blank
+         rather than flashing "Page 1" or "Connect to relay". */
+      .page .combo, .page .chev-btn { transition: opacity 160ms; }
+      .page.loading .combo, .page.loading .chev-btn { opacity: 0; }
       /* The field sizes to its text: an invisible copy sets the width. */
       .combo { position: relative; min-width: 0; flex: 0 1 auto; display: block; }
       .sizer { display: block; visibility: hidden; overflow: hidden; padding-right: 2px; font-size: 12px; font-weight: 500; white-space: pre; }
@@ -686,7 +690,7 @@
           <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
         </svg>
       </button>
-      <label class="page" data-tip="Snap to page">
+      <label class="page loading" data-tip="Snap to page">
         <!-- Lucide: file -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
@@ -775,16 +779,18 @@
   }
   // The extension keeps the connection itself (not in the site's storage, where the
   // site could read it), for every site.
+  let connChecked = !EXT; // the extension answers a moment after the toolbar appears
   if (EXT)
     chrome.runtime
       .sendMessage({ type: "connection" })
       .then((c) => {
-        if (live(c)) {
-          conn = c;
-          loadPages();
-        }
+        if (live(c)) conn = c;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        connChecked = true;
+        loadPages();
+      });
   const setConn = (c) => {
     conn = c;
     if (EXT) !c && chrome.runtime.sendMessage({ type: "disconnect" }).catch(() => {});
@@ -1189,6 +1195,7 @@
   });
   const showPage = () => {
     const name = pageLabel();
+    pageBox.classList.remove("loading");
     if (CLOUD) {
       projBtn.hidden = !connected();
       projBtn.dataset.tip = connected() ? `In ${conn.project.name} · Switch project` : "Switch project";
@@ -1205,6 +1212,7 @@
   };
   async function loadPages() {
     try {
+      if (!connChecked) return; // asked again once the extension answers
       if (CLOUD && !connected()) return void showPage();
       const doc = CLOUD ? await cloudApi("") : await fetch(`${SERVER}/api/canvas`).then((r) => r.json());
       if (CLOUD) setConn({ ...conn, project: doc.project }); // renamed since
