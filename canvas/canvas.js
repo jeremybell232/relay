@@ -7,7 +7,9 @@ const STATIC = window.RELAY_STATIC || null;
 const VIEW_ONLY = !!STATIC;
 
 // Name this tab so the toolbar's Canvas button switches to it instead of opening another.
-if (!STATIC) window.name = `relay-canvas-${location.port || "80"}`;
+// The toolbar switches to this tab by name instead of opening another (client/relay.js):
+// per local relay (its port), or per cloud project.
+if (!STATIC) window.name = `relay-canvas-${location.pathname.match(/^\/p\/([^/]+)/)?.[1] || location.port || "80"}`;
 
 // ------------------------------------------------------------------ state
 //

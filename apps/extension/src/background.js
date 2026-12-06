@@ -181,6 +181,21 @@ const handlers = {
   connect: (m) => connect(m.project),
   api: (m) => api(m.path, m),
   snap: (m) => snap(m),
+  // The toolbar's canvas button: switch to that canvas's tab if one is open (on any
+  // page of the project), else open it next to the page you're on.
+  "open-canvas": async (m, sender) => {
+    const url = new URL(m.url);
+    if (url.origin !== CLOUD) return { ok: false };
+    const path = url.pathname.replace(/\/$/, "");
+    const [tab] = await chrome.tabs.query({ url: path ? `${CLOUD}${path}*` : `${CLOUD}/*` });
+    if (tab) {
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return { ok: true, reused: true };
+    }
+    await chrome.tabs.create({ url: url.href, ...(sender.tab ? { index: sender.tab.index + 1, openerTabId: sender.tab.id, windowId: sender.tab.windowId } : {}) });
+    return { ok: true, reused: false };
+  },
   fetch: async (m) => ({ data: await fetchFile(m.url, m.as).catch(() => null) }),
   // Sites you've agreed to snap into relay (asked once per site).
   site: async (m) => {

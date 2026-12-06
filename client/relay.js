@@ -1350,6 +1350,11 @@
   $(".canvas-link").addEventListener("click", (e) => {
     e.preventDefault();
     const url = canvasUrl();
+    // The extension can find the canvas however it was opened (a bookmark, the projects
+    // page, another site's toolbar) and switch to it.
+    if (EXT && extAlive())
+      return void chrome.runtime.sendMessage({ type: "open-canvas", url }).then((r) => !r?.ok && window.open(url, "_blank"), () => window.open(url, "_blank"));
+    // Otherwise only by name: a tab this toolbar opened, or that the canvas named itself.
     const name = CLOUD ? `relay-canvas-${conn?.project.id || "projects"}` : CANVAS_TAB;
     const tab = window.open("", name); // finds the open canvas tab, or opens a blank one
     if (!tab) return void window.open(url, "_blank"); // popup blocked: plain new tab
