@@ -63,7 +63,9 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 
 /* ---- snapshot cards */
 /* Frames are flat: no border or shadow until hovered or selected (then an outline). */
-.card { position: absolute; background: var(--card); border: 0; border-radius: 0; }
+/* padding: 0 too: relay cloud's own stylesheet has a .card (dashboard cards, 16px of padding) that would
+   otherwise shrink the page inside and throw every outline off. */
+.card { position: absolute; background: var(--card); border: 0; border-radius: 0; padding: 0; }
 /* Size label under a selected frame, Figma-style; same size on screen at any zoom. */
 .card .dims {
   position: absolute; left: 50%; top: 100%; display: none; padding: 4px 6px; border-radius: 4px; white-space: nowrap;

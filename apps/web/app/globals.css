@@ -13,27 +13,29 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: inherit; }
+/* The app's own pages (all inside main.shell). Scoped, so none of it reaches the canvas
+   page (/p/[id]), whose cards, rows and buttons share these class names. */
 .shell { max-width: 880px; margin: 0 auto; padding: 48px 24px; }
 .shell h1 { font-size: 20px; font-weight: 600; margin: 0 0 24px; }
 .shell h2 { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 32px 0 12px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.spread { justify-content: space-between; }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
-.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.project { display: block; text-decoration: none; transition: border-color 140ms; }
-.project:hover { border-color: var(--accent); }
-.project .name { font-weight: 500; font-size: 14px; }
-.project .when { font-size: 12px; color: var(--muted); margin-top: 4px; }
-input { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 14px; background: var(--card); }
-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
-button { height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
-button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
-.muted { color: var(--muted); font-size: 13px; }
-.error { color: #d92d20; font-size: 13px; }
-.choices { display: grid; gap: 6px; max-height: 280px; overflow: auto; }
-.choice { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 14px; transition: border-color 140ms; }
-.choice:has(input:checked) { border-color: var(--accent); }
-.choice input { height: auto; margin: 0; accent-color: var(--accent); }
-.choice .name { font-weight: 500; }
-button:disabled { opacity: 0.6; cursor: default; }
-.snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }
+.shell .row { display: flex; gap: 8px; align-items: center; }
+.shell .spread { justify-content: space-between; }
+.shell .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.shell .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.shell .project { display: block; text-decoration: none; transition: border-color 140ms; }
+.shell .project:hover { border-color: var(--accent); }
+.shell .project .name { font-weight: 500; font-size: 14px; }
+.shell .project .when { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.shell input { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 14px; background: var(--card); }
+.shell input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
+.shell button { height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.shell button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
+.shell .muted { color: var(--muted); font-size: 13px; }
+.shell .error { color: #d92d20; font-size: 13px; }
+.shell .choices { display: grid; gap: 6px; max-height: 280px; overflow: auto; }
+.shell .choice { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 14px; transition: border-color 140ms; }
+.shell .choice:has(input:checked) { border-color: var(--accent); }
+.shell .choice input { height: auto; margin: 0; accent-color: var(--accent); }
+.shell .choice .name { font-weight: 500; }
+.shell button:disabled { opacity: 0.6; cursor: default; }
+.shell .snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }

@@ -506,6 +506,26 @@ function showPicture(el, meta) {
   el.dataset.mode = "picture";
 }
 
+// Jumps a page's animations and transitions to their end (endless ones back to their
+// start), in it and its frames. Same as packages/server/src/picture.js does for pictures.
+function settleMotion(d) {
+  for (const a of d?.getAnimations ? d.getAnimations() : []) {
+    try {
+      a.finish();
+    } catch {
+      try {
+        a.currentTime = 0;
+        a.pause();
+      } catch {}
+    }
+  }
+  for (const f of d?.querySelectorAll("iframe") || []) {
+    try {
+      settleMotion(f.contentDocument);
+    } catch {}
+  }
+}
+
 function showLive(el, meta) {
   if (el.dataset.mode === "live") return;
   el.dataset.mode = "live";
@@ -525,6 +545,9 @@ function showLive(el, meta) {
       if (frame.contentDocument?.URL === "about:blank") return;
     } catch {}
     try {
+      // Entrance animations (a list sliding in) would be measured halfway and those
+      // boxes remembered: show the page at rest, as its picture does.
+      settleMotion(frame.contentDocument);
       restoreFrameScroll(frame.contentDocument);
       // Measure once; the page is frozen, so this is its real height.
       const d = frame.contentDocument;
@@ -611,6 +634,7 @@ function restoreFrameScroll(d) {
     const [x, y] = f.dataset.relayScroll.split(",").map(Number);
     const go = () => {
       try {
+        settleMotion(f.contentDocument);
         f.contentWindow.scrollTo({ left: x, top: y, behavior: "instant" });
         restoreFrameScroll(f.contentDocument);
       } catch {}
