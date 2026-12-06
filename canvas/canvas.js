@@ -131,10 +131,13 @@ function flush() {
 addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
 
+let retryDelay = 0; // after a failed send: 1.5s, doubling to 30s, until one goes through
+let retryTimer = 0;
 async function send() {
-  if (sending || !outbox.length) return;
+  if (sending || retryTimer || !outbox.length) return;
   sending = true;
   const ops = outbox.splice(0);
+  let failed = false;
   try {
     // keepalive: the save can finish after the page is gone.
     const result = await store.submit(TAB_ID, ops, { keepalive: true });
@@ -145,13 +148,21 @@ async function send() {
       rep.reject(result.rejected.map((r) => r.opId));
       refresh(true);
     }
+    retryDelay = 0;
   } catch {
-    outbox.unshift(...ops); // offline or the server restarted: try again shortly
-    setTimeout(send, 1500);
+    // Offline, or the server is struggling: try again shortly, backing off, and never
+    // straight away (a tight retry loop is what keeps a struggling server down).
+    failed = true;
+    outbox.unshift(...ops);
+    retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 1500);
+    retryTimer = setTimeout(() => {
+      retryTimer = 0;
+      send();
+    }, retryDelay);
   } finally {
     sending = false;
   }
-  if (outbox.length) send();
+  if (!failed && outbox.length) send();
 }
 
 // Where you are on each page, kept for next time (not shared: it's your view).

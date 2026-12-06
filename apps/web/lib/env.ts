@@ -11,8 +11,12 @@ export const env = {
   supabaseAnonKey: pick("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY"),
   // Server only: bypasses row-level security.
   supabaseServiceKey: pick("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"),
-  // Direct Postgres, for the transactions that apply ops.
-  postgresUrl: pick("POSTGRES_URL_NON_POOLING", "POSTGRES_URL", "DATABASE_URL"),
+  // Postgres, for the transactions that apply ops: Supabase's transaction pooler (6543),
+  // which many short-lived server instances can share. The session pooler
+  // (POSTGRES_URL_NON_POOLING, 5432) allows only 15 clients in all; a few warm
+  // instances with a small pool each used them up and every request failed. Nothing
+  // here needs session state, and lib/db.ts sets prepare: false as this pooler needs.
+  postgresUrl: pick("POSTGRES_URL", "DATABASE_URL", "POSTGRES_URL_NON_POOLING"),
 };
 
 export function requireEnv() {
