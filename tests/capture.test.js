@@ -134,3 +134,83 @@ test("extension toolbar left behind by an extension reload says so, and steps as
     server.close();
   }
 });
+
+// The extension mode toolbar, with a stand-in for its background worker.
+async function extensionPage(chrome, server, worker) {
+  const page = await chrome.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.eval(new Function("worker", "window.__sent = []; window.chrome = { runtime: { id: 'test', sendMessage: async (m) => { window.__sent.push(m); return (" + worker + ")(m); } } };"), "");
+  const src = (await fs.readFile(path.join(REPO, "client/relay.js"), "utf8")).replace('const MODE = "local";', 'const MODE = "extension";').replaceAll('"__RELAY_CLOUD__"', '"https://relay.example"');
+  await page.eval(new Function("src", "eval(src)"), src);
+  await page.waitFor(() => document.querySelector("#__relay-toolbar")?.shadowRoot.querySelector(".snap"));
+  return page;
+}
+
+test("extension: typed text is left out unless allowed for the site; hidden fields and passwords never kept", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end(`<!doctype html><html><body><form>
+      <input name="email" placeholder="Email">
+      <input type="hidden" name="csrf" value="secret-token">
+      <input type="submit" value="Sign up">
+      <input type="checkbox" name="agree">
+      <textarea name="note"></textarea>
+    </form></body></html>`);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const chrome = await launchChrome();
+  try {
+    const page = await extensionPage(chrome, server, "() => null");
+    await page.eval(() => {
+      document.querySelector("[name=email]").value = "typed@example.com";
+      document.querySelector("textarea").value = "a private note";
+      document.querySelector("[name=agree]").checked = true;
+    });
+    const html = await page.eval(() => window.relay.capture());
+    assert.doesNotMatch(html, /typed@example\.com|a private note|secret-token/);
+    assert.match(html, /placeholder="Email"/);
+    assert.match(html, /value="Sign up"/); // a button's label stays
+    assert.match(html, /name="agree" checked/); // choices stay
+  } finally {
+    await chrome.close();
+    server.close();
+  }
+});
+
+test("extension: the first snap on a site asks in the toolbar, and remembers the answer", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end(`<!doctype html><html><body><input name="q"></body></html>`);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const chrome = await launchChrome();
+  const worker = `(m) => {
+    if (m.type === "connection") return { token: "rct_x", expiresAt: new Date(Date.now() + 864e5).toISOString(), project: { id: "p", name: "Checkout" } };
+    if (m.type === "site") return m.allow ? { allowed: true, keepTyped: m.keepTyped } : { allowed: false };
+    if (m.type === "api") return { ok: true, status: 200, body: { project: { id: "p", name: "Checkout" }, pages: [{ id: "p1", name: "Page 1" }] } };
+    if (m.type === "snap") return { ok: true, body: {} };
+    return null;
+  }`;
+  try {
+    const page = await extensionPage(chrome, server, worker);
+    await page.eval(() => (document.querySelector("[name=q]").value = "typed"));
+    const sr = () => document.querySelector("#__relay-toolbar").shadowRoot;
+    await page.waitFor(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".proj").textContent.includes("Checkout"));
+    await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".snap").click());
+    await page.waitFor(() => !document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".ask").hidden);
+    assert.match(await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector("#relay-ask-title").textContent), /into “Checkout”/);
+    await page.eval(() => {
+      const s = document.querySelector("#__relay-toolbar").shadowRoot;
+      s.querySelector(".ask-typed").click(); // include typed text
+      s.querySelector(".ask .ok").click();
+    });
+    await page.waitFor(() => window.__sent.some((m) => m.type === "snap"));
+    const sent = await page.eval(() => window.__sent);
+    assert.ok(sent.some((m) => m.type === "site" && m.allow && m.keepTyped === true));
+    assert.match(sent.find((m) => m.type === "snap").html, /value="typed"/);
+    void sr;
+  } finally {
+    await chrome.close();
+    server.close();
+  }
+});

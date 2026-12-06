@@ -12,6 +12,31 @@ async function render() {
     ? `Snapping into “${c.project.name}” until ${new Date(c.expiresAt).toLocaleDateString()}.`
     : "Not connected. Click Snap on any page to pick a project.";
   $("disconnect").hidden = !live;
+  await renderSites();
+}
+
+async function renderSites() {
+  const sites = await chrome.runtime.sendMessage({ type: "sites" });
+  const list = $("sites");
+  const origins = Object.keys(sites || {}).sort();
+  if (!origins.length) {
+    list.replaceChildren(Object.assign(document.createElement("li"), { className: "muted", textContent: "None yet." }));
+    return;
+  }
+  list.replaceChildren(
+    ...origins.map((origin) => {
+      const li = document.createElement("li");
+      const name = Object.assign(document.createElement("span"), { className: "site", textContent: new URL(origin).host });
+      const typed = Object.assign(document.createElement("label"), { className: "typed" });
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: !!sites[origin].keepTyped });
+      box.addEventListener("change", () => chrome.runtime.sendMessage({ type: "site", origin, allow: true, keepTyped: box.checked }));
+      typed.append(box, " Include typed text");
+      const forget = Object.assign(document.createElement("button"), { className: "secondary small", textContent: "Forget" });
+      forget.addEventListener("click", () => chrome.runtime.sendMessage({ type: "site", origin, forget: true }));
+      li.append(name, typed, forget);
+      return li;
+    }),
+  );
 }
 
 $("allow").addEventListener("click", () => chrome.permissions.request(ALL).then(render));

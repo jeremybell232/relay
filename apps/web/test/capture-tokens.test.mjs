@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { freshDb, addUser } from "./pg.mjs";
-import { checkCaptureToken, cleanOrigin, createCaptureToken, revokeCaptureToken } from "../../../packages/server/src/capture-tokens.js";
+import { checkCaptureToken, cleanOrigin, createCaptureToken, olderThan, revokeCaptureToken } from "../../../packages/server/src/capture-tokens.js";
 
 async function setup() {
   const db = await freshDb();
@@ -83,4 +83,19 @@ test("capture tokens: relay's extension gets 30 days, from the extension only; o
   // And a website's token still needs its website.
   const site = await createCaptureToken(db.q, { userId: alice, projectId: project, origin: SITE });
   await assert.rejects(checkCaptureToken(db.q, { token: site.token, origin: null }), { status: 403 });
+});
+
+test("extension versions compare as numbers", () => {
+  assert.equal(olderThan("0.1.0", "0.2.0"), true);
+  assert.equal(olderThan("0.10.0", "0.9.0"), false);
+  assert.equal(olderThan("0.2.0", "0.2.0"), false);
+  assert.equal(olderThan("1.0", "0.9.9"), false);
+  assert.equal(olderThan("garbage", "0.1.0"), true);
+});
+
+test("capture failures: a table only the server can read", async () => {
+  const { db, alice, project } = await setup();
+  await db.q("insert into capture_failures (user_id, project_id, source, stage, message, host) values ($1, $2, 'extension', 'upload', 'boom', 'example.com')", [alice, project]);
+  assert.equal((await db.q("select * from capture_failures")).length, 1);
+  assert.equal((await db.as(alice, (q) => q("select * from capture_failures"))).length, 0);
 });

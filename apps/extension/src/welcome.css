@@ -14,3 +14,10 @@ button:hover { background: color-mix(in oklab, var(--fg) 90%, white); }
 button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
 button.secondary:hover { background: var(--bg); }
 button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in oklab, var(--accent) 65%, transparent); }
+.sites { list-style: none; margin: 0; padding: 0; }
+.sites li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.sites li:first-child { border-top: 0; }
+.sites .site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sites .typed { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.sites .typed input { accent-color: var(--accent); margin: 0; }
+button.small { height: 28px; padding: 0 10px; font-size: 13px; }

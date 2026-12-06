@@ -314,6 +314,11 @@
       .replace(/:focus(?![\w-])/g, ":is(:focus,.__relay-focus)");
 
   // Captures `d` (the page, or recursively a same-origin iframe's document).
+  // Text typed into forms (names, emails, messages): kept on your own site (the CLI or
+  // the snippet); with the extension, on other people's sites, only if you allow it for
+  // that site. Passwords and hidden fields are never kept.
+  let keepTyped = !EXT;
+  const BUTTON_INPUT = /^(submit|button|reset|image)$/i;
   async function capture(d = document) {
     const pageBase = d.baseURI;
     const live = d.documentElement;
@@ -356,10 +361,14 @@
       const tag = el.localName;
       if (tag === "input") {
         if (el.type === "checkbox" || el.type === "radio") c.toggleAttribute("checked", el.checked);
-        else if (el.type === "password") c.removeAttribute("value"); // never copied, even if the page's HTML has one
+        // Never copied, even if the page's HTML has one: passwords, and hidden fields
+        // (often security tokens; nothing you can see).
+        else if (el.type === "password" || el.type === "hidden") c.removeAttribute("value");
+        else if (BUTTON_INPUT.test(el.type)) {} // its value is its label
+        else if (!keepTyped) c.removeAttribute("value"); // shows its placeholder instead
         else if (el.type !== "file") c.setAttribute("value", el.value);
       } else if (tag === "textarea") {
-        c.textContent = el.value;
+        c.textContent = keepTyped ? el.value : "";
       } else if (tag === "select") {
         [...el.options].forEach((o, j) => c.options[j] && c.options[j].toggleAttribute("selected", o.selected));
       } else if (tag === "canvas") {
@@ -633,12 +642,38 @@
         opacity: 0; transform: translateY(4px); transition: opacity 250ms, transform 250ms; pointer-events: none; }
       .toast.show { opacity: 1; transform: none; }
       .toast.err { color: #ffb4b4; }
+      /* First snap on a site, in the extension: where the snaps go, who sees them, and
+         whether typed text comes along. On the side of the bar facing the screen's middle. */
+      .ask { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 4; width: 300px; padding: 14px; border-radius: 12px;
+        background: var(--bg); color: var(--fg); box-shadow: 0 0 0 0.5px #ffffff1f inset, 0 8px 28px #00000059; font-size: 12px; line-height: 1.45; }
+      .ask[hidden] { display: none; }
+      :host([data-corner^="top"]) .ask { bottom: auto; top: calc(100% + 8px); }
+      :host([data-corner$="left"]) .ask { right: auto; left: 0; }
+      .ask h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; line-height: 1.35; }
+      .ask p { margin: 0 0 10px; color: var(--muted); }
+      .ask label { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; cursor: pointer; }
+      .ask label input { width: auto; height: auto; margin: 2px 0 0; padding: 0; accent-color: var(--blue); }
+      .ask .actions { display: flex; justify-content: flex-end; gap: 6px; }
+      .ask .actions button { height: 30px; padding: 0 12px; font-size: 12px; font-weight: 500; }
+      .ask .cancel { background: #383838; }
+      .ask .cancel:hover { background: #444444; }
+      .ask .ok { background: var(--blue); }
+      .ask .ok:hover { background: #0b88e2; }
+      /* Cloud: the project snaps go into, before the page picker. */
+      .proj { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+      .proj[hidden] { display: none; }
     </style>
     <div class="stage" hidden>
       <div class="device-frame"><iframe name="relay-device" title="Device preview"></iframe></div>
       <div class="device-label"></div>
     </div>
     <div class="toast" part="toast"></div>
+    <div class="ask" role="dialog" aria-modal="false" aria-labelledby="relay-ask-title" hidden>
+      <h2 id="relay-ask-title"></h2>
+      <p>Everyone on the project's team will see these snapshots. Passwords are never copied.</p>
+      <label><input type="checkbox" class="ask-typed" /><span>Include text typed into forms on this site</span></label>
+      <div class="actions"><button type="button" class="cancel">Cancel</button><button type="button" class="ok">Snap</button></div>
+    </div>
     <div class="tip" role="tooltip"></div>
     <div class="menu" id="relay-pages" role="listbox" aria-label="Canvas pages"></div>
     <div class="bar">
@@ -650,6 +685,7 @@
         </svg>
       </span>
       <span class="sep"></span>
+      <span class="proj" hidden></span>
       <label class="page" data-tip="Snap to page">
         <!-- Lucide: file -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -948,9 +984,48 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
   };
 
+  // The first snap from a site, in the extension. Resolves to null (cancelled) or
+  // { keepTyped }.
+  const askBox = $(".ask");
+  function askSite(projectName) {
+    return new Promise((resolve) => {
+      $("#relay-ask-title").textContent = `Snap pages from ${location.host} into “${projectName}”?`;
+      const typed = $(".ask-typed");
+      typed.checked = false;
+      askBox.hidden = false;
+      const ok = $(".ask .ok");
+      ok.focus();
+      const done = (v) => {
+        askBox.hidden = true;
+        askBox.removeEventListener("click", onClick);
+        askBox.removeEventListener("keydown", onKey);
+        resolve(v);
+      };
+      const onClick = (e) => {
+        if (e.target.closest(".ok")) done({ keepTyped: typed.checked });
+        else if (e.target.closest(".cancel")) done(null);
+      };
+      const onKey = (e) => {
+        e.stopPropagation(); // the page's shortcuts stay out of it
+        if (e.key === "Escape") done(null);
+      };
+      askBox.addEventListener("click", onClick);
+      askBox.addEventListener("keydown", onKey);
+    });
+  }
+
+  // Tells relay cloud a snap failed, so sites it can't capture get fixed: where it
+  // failed, the error, this site's host and the size. Never the page or its address.
+  // Only while connected (it goes with the capture token); never in the way.
+  function reportFailure(stage, message, bytes) {
+    if (!connected() || /Update the relay extension|Reconnect relay/.test(message)) return;
+    const body = JSON.stringify({ stage, message: message.slice(0, 500), host: location.host, bytes });
+    (EXT ? chrome.runtime.sendMessage({ type: "api", path: "/failures", method: "POST", body }) : cloudApi("/failures", { method: "POST", body })).catch(() => {});
+  }
+
   let busy = false;
   async function snap() {
-    if (busy || !host.isConnected) return; // not a toolbar that stepped aside (below)
+    if (busy || !host.isConnected || !askBox.hidden) return; // not a toolbar that stepped aside (below), nor while asking
     // The extension was reloaded or updated since this toolbar was shown: it can't
     // reach the extension any more, and every click would quietly do nothing.
     if (EXT && !extAlive()) return say("relay was updated. Reload this page to keep snapping.", true);
@@ -965,11 +1040,13 @@
     }
     if (EXT) {
       try {
-        const { allowed } = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
-        if (!allowed) {
-          const ok = confirm(`Snap pages from ${location.host} into “${conn.project.name}”?\n\nEveryone on the project's team will see the snapshots. Form fields are copied as they are, except passwords.`);
-          if (!ok) return say("Not snapped", true);
-          await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true });
+        const site = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
+        if (site.allowed) keepTyped = !!site.keepTyped;
+        else {
+          const answer = await askSite(conn.project.name);
+          if (!answer) return say("Not snapped", true);
+          keepTyped = answer.keepTyped;
+          await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true, keepTyped });
         }
       } catch (e) {
         return say(extAlive() ? `Snapshot failed: ${e.message || e}` : "relay was updated. Reload this page to keep snapping.", true);
@@ -978,11 +1055,15 @@
     busy = true;
     snapBtn.disabled = true;
     say("Snapping…");
+    let stage = "capture";
+    let bytes = null;
     try {
       // In tablet/mobile mode, capture the page inside the device frame at that size.
       const doc = deviceDoc() || document;
       const win = doc.defaultView;
       const html = await capture(doc);
+      stage = "upload";
+      bytes = html.length;
       const meta = {
         url: win.location.href,
         title: doc.title,
@@ -1013,6 +1094,7 @@
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
+      if (CLOUD) reportFailure(stage, String(e.message || e), bytes);
     } finally {
       busy = false;
       snapBtn.disabled = false;
@@ -1101,8 +1183,15 @@
   const RESIZE = { duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)" };
   // Cloud mode, before connecting: the picker is where you connect.
   const pageLabel = () => (CLOUD && !connected() ? "Connect to relay" : currentPage().name);
+  const projLabel = $(".proj");
   const showPage = () => {
     const name = pageLabel();
+    if (CLOUD) {
+      const proj = connected() ? conn.project.name : "";
+      projLabel.hidden = !proj;
+      projLabel.textContent = proj ? `${proj} ›` : "";
+      projLabel.title = proj ? `Snapping into ${proj}` : "";
+    }
     pageBox.dataset.tip = !CLOUD ? `Snap to ${name}` : connected() ? `Snap to ${conn.project.name} › ${name}` : "Choose the relay project to snap into";
     if (root.activeElement === pageInput || pageInput.value === name) return; // don't fight typing
     const before = host.isConnected ? pageBox.getBoundingClientRect().width : 0;

@@ -20,6 +20,14 @@ export const EXTENSION_IDS = ["kggbbhoakbhbfjhmbekclligndiemaeo"];
 const EXTENSION_RE = /^chrome-extension:\/\/([a-p]{32})$/;
 export const isExtension = (origin) => EXTENSION_RE.test(String(origin));
 
+/** Is extension version `v` ("0.2.0") older than `min`? */
+export function olderThan(v, min) {
+  const parts = (x) => String(x).split(".").map((n) => parseInt(n, 10) || 0);
+  const [a, b] = [parts(v), parts(min)];
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  return false;
+}
+
 /**
  * "https://example.com" from a page's origin, or relay's extension's origin; null if
  * it's neither.

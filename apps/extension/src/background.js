@@ -8,9 +8,16 @@
 //   - fetching other sites' stylesheets, fonts and images the page itself may not
 //     (needs the optional "all sites" permission, see welcome.html).
 const CLOUD = "__CLOUD__";
+const VERSION = chrome.runtime.getManifest().version; // relay cloud checks it (apps/web/lib/capture.ts)
 
 const get = async (key) => (await chrome.storage.local.get(key))[key];
 const set = (key, value) => chrome.storage.local.set({ [key]: value });
+// { origin: { keepTyped } }. Version 0.1 kept a plain list of origins.
+async function getSites() {
+  const s = await get("sites");
+  if (Array.isArray(s)) return Object.fromEntries(s.map((o) => [o, { keepTyped: false }]));
+  return s && typeof s === "object" ? s : {};
+}
 const live = (c) => !!(c && c.token && c.project && Date.parse(c.expiresAt) > Date.now());
 
 async function connection() {
@@ -98,7 +105,7 @@ async function api(path, { method = "GET", body } = {}) {
   if (!c) return { ok: false, status: 401, body: { error: "Not connected" } };
   const res = await fetch(`${CLOUD}/api/capture${path}`, {
     method,
-    headers: { authorization: `Bearer ${c.token}`, ...(body ? { "content-type": "application/json" } : {}) },
+    headers: { authorization: `Bearer ${c.token}`, "x-relay-extension": VERSION, ...(body ? { "content-type": "application/json" } : {}) },
     body,
   });
   const out = await res.json().catch(() => ({}));
@@ -197,12 +204,22 @@ const handlers = {
     return { ok: true, reused: false };
   },
   fetch: async (m) => ({ data: await fetchFile(m.url, m.as).catch(() => null) }),
-  // Sites you've agreed to snap into relay (asked once per site).
+  // Sites you've agreed to snap into relay (asked once per site), and whether text
+  // typed into their forms comes along (off unless you said so).
   site: async (m) => {
-    const sites = (await get("sites")) || [];
-    if (m.allow && !sites.includes(m.origin)) await set("sites", [...sites, m.origin]);
-    return { allowed: m.allow || sites.includes(m.origin) };
+    const sites = await getSites();
+    if (m.allow) {
+      sites[m.origin] = { keepTyped: !!m.keepTyped };
+      await set("sites", sites);
+    }
+    if (m.forget) {
+      delete sites[m.origin];
+      await set("sites", sites);
+    }
+    const s = sites[m.origin];
+    return { allowed: !!s, keepTyped: !!s?.keepTyped };
   },
+  sites: () => getSites(),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
