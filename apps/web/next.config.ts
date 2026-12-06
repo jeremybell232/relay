@@ -10,7 +10,7 @@ const config: NextConfig = {
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core"],
   outputFileTracingIncludes: {
     "/api/queues/pictures": ["./node_modules/@sparticuz/chromium/bin/**"],
-    "/api/projects/[id]/snapshots/[sid]/picture": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/projects/\\[id\\]/snapshots/\\[sid\\]/picture": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
 };
 
