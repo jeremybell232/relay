@@ -568,10 +568,22 @@
       .page.editing { width: 220px; max-width: 220px; } /* while typing a page name */
       .page.editing .combo { flex: 1 1 auto; }
       .page > svg { width: 14px; height: 14px; color: var(--muted); }
-      /* Until the toolbar knows where snaps go (connection, pages), the label stays blank
-         rather than flashing "Page 1" or "Connect to relay". */
-      .page .combo, .page .chev-btn { transition: opacity 160ms; }
-      .page.loading .combo, .page.loading .chev-btn { opacity: 0; }
+      /* Until the toolbar knows where snaps go (connection, pages), a shimmering bar
+         stands in for the label rather than flashing "Page 1" or "Connect to relay";
+         then the label fades and rises into place as the bar fades out. */
+      .page { position: relative; }
+      .page .combo, .page .chev-btn { transition: opacity 220ms ease-out, transform 260ms cubic-bezier(0.2, 0, 0, 1); }
+      .page.loading .combo, .page.loading .chev-btn { opacity: 0; transform: translateY(3px); }
+      .page .skeleton { position: absolute; left: 30px; top: 50%; width: 52px; height: 8px; margin-top: -4px; border-radius: 4px; pointer-events: none;
+        background: linear-gradient(90deg, #ffffff12 0%, #ffffff12 35%, #ffffff33 50%, #ffffff12 65%, #ffffff12 100%) 0 0 / 300% 100%;
+        opacity: 0; transition: opacity 180ms ease-out; animation: relay-shimmer 1.3s linear infinite; }
+      .page.loading .skeleton { opacity: 1; }
+      .page:not(.loading) .skeleton { animation: none; }
+      @keyframes relay-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        .page .skeleton { animation: none; }
+        .page .combo, .page .chev-btn { transition: opacity 220ms ease-out; transform: none; }
+      }
       /* The field sizes to its text: an invisible copy sets the width. */
       .combo { position: relative; min-width: 0; flex: 0 1 auto; display: block; }
       .sizer { display: block; visibility: hidden; overflow: hidden; padding-right: 2px; font-size: 12px; font-weight: 500; white-space: pre; }
@@ -659,7 +671,7 @@
       .ask .ok { background: var(--blue); }
       .ask .ok:hover { background: #0b88e2; }
       /* Cloud: the project snaps go into, before the page picker. */
-      .proj { background: #383838; }
+      .proj { background: #383838; overflow: hidden; }
       .proj:hover { background: #444444; }
       .proj[hidden] { display: none; }
     </style>
@@ -695,6 +707,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
         </svg>
+        <span class="skeleton" aria-hidden="true"></span>
         <span class="combo"><span class="sizer" aria-hidden="true">Page 1</span><input class="page-input" value="Page 1" role="combobox"
           aria-label="Canvas page for snapshots" aria-autocomplete="list" aria-expanded="false" aria-controls="relay-pages" spellcheck="false" autocomplete="off" /></span>
         <button class="chev-btn" type="button" tabindex="-1" aria-label="Show pages">
@@ -1195,9 +1208,17 @@
   });
   const showPage = () => {
     const name = pageLabel();
+    const revealing = pageBox.classList.contains("loading");
     pageBox.classList.remove("loading");
     if (CLOUD) {
+      const appearing = projBtn.hidden && connected();
       projBtn.hidden = !connected();
+      // Slides open (the bar grows smoothly) instead of popping in.
+      if (appearing && host.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        projBtn.animate(
+          [{ width: "0px", marginRight: "-4px", opacity: 0, transform: "scale(0.85)" }, { width: "38px", marginRight: "0px", opacity: 1, transform: "none" }],
+          RESIZE,
+        );
       projBtn.dataset.tip = connected() ? `In ${conn.project.name} · Switch project` : "Switch project";
       projBtn.setAttribute("aria-label", projBtn.dataset.tip);
     }
@@ -1208,7 +1229,7 @@
     const after = pageBox.getBoundingClientRect().width;
     if (!before || Math.abs(after - before) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     pageBox.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
-    pageInput.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+    if (!revealing) pageInput.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" }); // the reveal has its own fade
   };
   async function loadPages() {
     try {
