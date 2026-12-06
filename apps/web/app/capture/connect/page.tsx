@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase/server";
-import { cleanOrigin } from "@relay/server/capture-tokens.js";
+import { cleanOrigin, isExtension } from "@relay/server/capture-tokens.js";
 import { ConnectForm } from "./connect-form";
 
 export const metadata = { title: "Connect relay" };
@@ -17,7 +17,7 @@ export default async function Connect({ searchParams }: Props) {
     return (
       <main className="shell" style={{ maxWidth: 440 }}>
         <h1>That link isn't complete</h1>
-        <p className="muted">Click Connect in the relay toolbar on your website again.</p>
+        <p className="muted">Click Connect in the relay toolbar again.</p>
       </main>
     );
   const supabase = await supabaseForUser();
@@ -36,7 +36,7 @@ export default async function Connect({ searchParams }: Props) {
     <main className="shell" style={{ maxWidth: 440, padding: "32px 24px" }}>
       <h1>Connect relay</h1>
       {projects.length ? (
-        <ConnectForm origin={origin} projects={projects} initial={projects.some((p) => p.id === wanted) ? wanted : null} />
+        <ConnectForm origin={origin} extension={isExtension(origin)} projects={projects} initial={projects.some((p) => p.id === wanted) ? wanted : null} />
       ) : (
         <div className="card">
           <p style={{ marginTop: 0 }}>You don't have a project you can add snapshots to yet.</p>

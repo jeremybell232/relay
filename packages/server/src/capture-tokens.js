@@ -2,16 +2,31 @@
 // a cloud project without the relay CLI. See
 // supabase/migrations/20261207000000_capture_tokens.sql and client/relay.js (cloud mode).
 //
-// A token is pinned to one project and one origin (the site's page that asked for it),
-// lasts 12 hours, and only works on the /api/capture/* routes. `q(text, params)` runs
-// a query (postgres.js or PGlite).
+// A token is pinned to one project and one origin, and only works on the
+// /api/capture/* routes. The origin is either
+//   - a website (the page that loaded the toolbar and asked for it): 12 hours, and
+//     only from that website, or
+//   - relay's browser extension (chrome-extension://<id>, apps/extension), which snaps
+//     whatever sites you click it on: 30 days, and only from the extension.
+// `q(text, params)` runs a query (postgres.js or PGlite).
 import { createHash, randomBytes } from "node:crypto";
 
 const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-/** "https://example.com" from a page's origin; null if it isn't a plain http(s) origin. */
+// relay's own extensions: the unpacked development build (its key is in
+// apps/extension/manifest.json) and, once published, the store builds.
+export const EXTENSION_IDS = ["kggbbhoakbhbfjhmbekclligndiemaeo"];
+const EXTENSION_RE = /^chrome-extension:\/\/([a-p]{32})$/;
+export const isExtension = (origin) => EXTENSION_RE.test(String(origin));
+
+/**
+ * "https://example.com" from a page's origin, or relay's extension's origin; null if
+ * it's neither.
+ */
 export function cleanOrigin(origin) {
+  const ext = EXTENSION_RE.exec(String(origin));
+  if (ext) return EXTENSION_IDS.includes(ext[1]) ? ext[0] : null;
   try {
     const u = new URL(String(origin));
     if ((u.protocol !== "https:" && u.protocol !== "http:") || u.origin !== String(origin)) return null;
@@ -33,8 +48,8 @@ export async function createCaptureToken(q, { userId, projectId, origin }) {
   const token = `rct_${randomBytes(32).toString("base64url")}`;
   await q("delete from capture_tokens where user_id = $1 and (expires_at < now() or revoked_at is not null)", [userId]);
   const [row] = await q(
-    "insert into capture_tokens (token_hash, user_id, project_id, origin) values ($1, $2, $3, $4) returning id, expires_at",
-    [sha256hex(token), userId, projectId, o],
+    "insert into capture_tokens (token_hash, user_id, project_id, origin, expires_at) values ($1, $2, $3, $4, now() + $5::interval) returning id, expires_at",
+    [sha256hex(token), userId, projectId, o, isExtension(o) ? "30 days" : "12 hours"],
   );
   return { token, id: row.id, expiresAt: new Date(row.expires_at).toISOString() };
 }
@@ -60,7 +75,10 @@ export async function checkCaptureToken(q, { token, origin }) {
   );
   if (!row) throw gone();
   // Pinned to the site it was given to: a copied token doesn't work from another page.
-  if (row.origin !== origin) throw fail(403, "This connection is for another website");
+  // The extension calls from its background worker, which some requests send without
+  // an Origin; no web page can claim the extension's origin.
+  const ok = row.origin === origin || (isExtension(row.origin) && origin == null);
+  if (!ok) throw fail(403, isExtension(row.origin) ? "This connection is for the relay extension" : "This connection is for another website");
   return { userId: row.user_id, projectId: row.project_id, orgId: row.org_id, origin: row.origin };
 }
 

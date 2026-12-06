@@ -1,0 +1,169 @@
+// relay's browser extension, background worker. Clicking the toolbar button (or
+// ⌥⇧R) shows the relay toolbar on the page you're on; the toolbar (relay.js, built
+// from client/relay.js in "extension" mode) asks this worker for everything that
+// touches the network:
+//   - the connection to a relay cloud project (a capture token, kept here in
+//     chrome.storage, never in the site's own storage),
+//   - relay cloud's capture API and the upload of each snapshot,
+//   - fetching other sites' stylesheets, fonts and images the page itself may not
+//     (needs the optional "all sites" permission, see welcome.html).
+const CLOUD = "__CLOUD__";
+
+const get = async (key) => (await chrome.storage.local.get(key))[key];
+const set = (key, value) => chrome.storage.local.set({ [key]: value });
+const live = (c) => !!(c && c.token && c.project && Date.parse(c.expiresAt) > Date.now());
+
+async function connection() {
+  const c = await get("connection");
+  if (c && !live(c)) await chrome.storage.local.remove("connection");
+  return live(c) ? c : null;
+}
+
+// ---------------------------------------------------------------- the toolbar
+
+async function toggle(tab) {
+  if (!tab?.id || !/^https?:/.test(tab.url || "")) return; // not on chrome:// pages, the store, etc.
+  const target = { tabId: tab.id };
+  // Already there: hide or show it again.
+  const [{ result: found } = {}] = await chrome.scripting.executeScript({
+    target,
+    func: () => {
+      const host = document.getElementById("__relay-toolbar");
+      if (!host) return false;
+      host.style.display = host.style.display === "none" ? "" : "none";
+      return true;
+    },
+  });
+  if (!found) await chrome.scripting.executeScript({ target, files: ["relay.js"] });
+}
+chrome.action.onClicked.addListener((tab) => toggle(tab).catch((e) => console.warn("[relay]", e)));
+// Tests drive it without a click.
+globalThis.relayToggle = toggle;
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
+});
+
+// ---------------------------------------------------------------- connecting
+// The Connect window on relay cloud sends the token straight here
+// (externally_connectable); nothing else can.
+
+let waiting = null; // { windowId, resolve }
+
+async function connect(project) {
+  if (waiting) {
+    chrome.windows.update(waiting.windowId, { focused: true }).catch(() => {});
+    return waiting.promise;
+  }
+  const q = new URLSearchParams({ origin: `chrome-extension://${chrome.runtime.id}` });
+  if (project) q.set("project", project);
+  const win = await chrome.windows.create({ url: `${CLOUD}/capture/connect?${q}`, type: "popup", width: 460, height: 640, focused: true });
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  waiting = { windowId: win.id, resolve, promise };
+  return promise;
+}
+const finish = (answer) => {
+  const w = waiting;
+  waiting = null;
+  w?.resolve(answer);
+};
+chrome.windows.onRemoved.addListener((id) => {
+  if (waiting?.windowId === id) finish({ error: "Not connected" });
+});
+
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+  if (sender.origin !== CLOUD) return;
+  if (msg?.type === "relay:connected" && live(msg.connection)) {
+    const c = { token: msg.connection.token, expiresAt: msg.connection.expiresAt, project: { id: msg.connection.project.id, name: msg.connection.project.name } };
+    set("connection", c).then(() => {
+      reply({ ok: true });
+      finish({ connection: c });
+    });
+    return true;
+  }
+  if (msg?.type === "relay:cancelled") {
+    reply({ ok: true });
+    finish({ error: "Not connected" });
+  }
+});
+
+// ---------------------------------------------------------------- relay cloud
+
+async function api(path, { method = "GET", body } = {}) {
+  const c = await connection();
+  if (!c) return { ok: false, status: 401, body: { error: "Not connected" } };
+  const res = await fetch(`${CLOUD}/api/capture${path}`, {
+    method,
+    headers: { authorization: `Bearer ${c.token}`, ...(body ? { "content-type": "application/json" } : {}) },
+    body,
+  });
+  const out = await res.json().catch(() => ({}));
+  if (res.status === 401) await chrome.storage.local.remove("connection"); // expired or revoked
+  return { ok: res.ok, status: res.status, body: out };
+}
+
+const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+
+// Hash, upload straight to storage (a signed URL), then add it to the project. The
+// picture is taken in the cloud.
+async function snap({ html, meta, label, page }) {
+  const bytes = new TextEncoder().encode(html);
+  const sha = hex(await crypto.subtle.digest("SHA-256", bytes));
+  const prep = await api("/prepare", { method: "POST", body: JSON.stringify({ html_sha: sha }) });
+  if (!prep.ok) return { ok: false, status: prep.status, error: prep.body.error };
+  const up = prep.body.uploads?.html;
+  if (up) {
+    const res = await fetch(up.signedUrl, { method: "PUT", headers: { "content-type": "text/html; charset=utf-8" }, body: bytes });
+    if (!res.ok) return { ok: false, status: res.status, error: `upload failed (${res.status})` };
+  }
+  const made = await api("/snapshots", { method: "POST", body: JSON.stringify({ meta, label, page, html_sha: sha }) });
+  return made.ok ? { ok: true, body: made.body } : { ok: false, status: made.status, error: made.body.error };
+}
+
+// ---------------------------------------------------------------- other sites' files
+
+const MAX_ASSET = 2 * 1024 * 1024;
+async function fetchFile(url, as) {
+  if (!/^https?:/.test(url)) return null;
+  // Only with permission for that site (the "all sites" option, or the tab's own site).
+  if (!(await chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] }))) return null;
+  const res = await fetch(url, { credentials: "omit" });
+  if (!res.ok) return null;
+  if (as === "text") return res.text();
+  const blob = await res.blob();
+  if (blob.size > MAX_ASSET) return null;
+  const b64 = btoa(Array.from(new Uint8Array(await blob.arrayBuffer()), (b) => String.fromCharCode(b)).join(""));
+  return `data:${blob.type || "application/octet-stream"};base64,${b64}`;
+}
+
+// ---------------------------------------------------------------- messages from the toolbar
+
+const handlers = {
+  connection: () => connection(),
+  disconnect: async () => {
+    const c = await connection();
+    await chrome.storage.local.remove("connection");
+    if (c) await fetch(`${CLOUD}/api/capture`, { method: "DELETE", headers: { authorization: `Bearer ${c.token}` } }).catch(() => {});
+    return { ok: true };
+  },
+  connect: (m) => connect(m.project),
+  api: (m) => api(m.path, m),
+  snap: (m) => snap(m),
+  fetch: async (m) => ({ data: await fetchFile(m.url, m.as).catch(() => null) }),
+  // Sites you've agreed to snap into relay (asked once per site).
+  site: async (m) => {
+    const sites = (await get("sites")) || [];
+    if (m.allow && !sites.includes(m.origin)) await set("sites", [...sites, m.origin]);
+    return { allowed: m.allow || sites.includes(m.origin) };
+  },
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // Only the toolbar (a content script of this extension) and its own pages.
+  if (sender.id !== chrome.runtime.id || !handlers[msg?.type]) return;
+  Promise.resolve(handlers[msg.type](msg, sender))
+    .then(reply)
+    .catch((e) => reply({ ok: false, error: e.message || String(e) }));
+  return true; // answering later
+});

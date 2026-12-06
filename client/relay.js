@@ -21,12 +21,15 @@
   if (window.__relay) return;
   window.__relay = true;
 
-  const SERVER = document.currentScript ? new URL(document.currentScript.src).origin : "http://localhost:4400";
   // "local": served by a relay on this computer, which saves the snaps. "cloud": served
   // by relay cloud (apps/web/scripts/sync-canvas.mjs switches it), where the toolbar
-  // connects to a project with a capture token and uploads snaps itself.
+  // connects to a project with a capture token and uploads snaps itself. "extension":
+  // injected by relay's browser extension (apps/extension/build.mjs switches it), which
+  // connects, uploads and fetches other sites' files through its background worker.
   const MODE = "local";
-  const CLOUD = MODE === "cloud";
+  const CLOUD = MODE !== "local";
+  const EXT = MODE === "extension";
+  const SERVER = EXT ? "__RELAY_CLOUD__" : document.currentScript ? new URL(document.currentScript.src).origin : "http://localhost:4400";
   // <script src=".../relay.js" data-project="<id>">: the project to suggest when connecting.
   const PROJECT_HINT = document.currentScript?.dataset.project || null;
   const MAX_ASSET = 2 * 1024 * 1024;
@@ -43,6 +46,16 @@
       return u;
     }
   };
+
+  // The extension's background worker can fetch what the page itself may not: other
+  // sites' stylesheets, fonts and images that don't allow it (CORS).
+  const viaExtension = (url, as) =>
+    EXT && /^https?:/.test(url)
+      ? chrome.runtime
+          .sendMessage({ type: "fetch", url, as })
+          .then((r) => (r && r.data) || null)
+          .catch(() => null)
+      : Promise.resolve(null);
 
   const assetCache = new Map();
   const inlineAsset = (url) => {
@@ -62,7 +75,7 @@
                   fr.readAsDataURL(blob);
                 }),
           )
-          .catch(() => url),
+          .catch(() => viaExtension(url, "dataurl").then((d) => d || url)),
       );
     }
     return assetCache.get(url);
@@ -139,7 +152,14 @@
   // the rules no longer match the text) does it fall back to the CSSOM.
   const sourceCache = new Map();
   const fetchText = (url) => {
-    if (!sourceCache.has(url)) sourceCache.set(url, fetch(url, { credentials: "same-origin" }).then((r) => (r.ok ? r.text() : null)).catch(() => null));
+    if (!sourceCache.has(url))
+      sourceCache.set(
+        url,
+        fetch(url, { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.text() : null))
+          .catch(() => null)
+          .then((t) => (t == null ? viaExtension(url, "text") : t)),
+      );
     return sourceCache.get(url);
   };
   async function sourceOf(sheet) {
@@ -164,7 +184,13 @@
     try {
       rules = sheet.cssRules;
     } catch {
-      return null; // cross-origin: linked instead
+      // Cross-origin: linked instead, unless the extension can fetch its text.
+      if (!EXT || !sheet.href) return null;
+      const text = await viaExtension(sheet.href, "text");
+      if (text == null) return null;
+      const IMPORT_RE = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?([^;]*);/gi;
+      for (const [, href, media] of text.matchAll(IMPORT_RE)) links.push({ href: abs(href, sheet.href), media: media.trim() || undefined });
+      return text.replace(IMPORT_RE, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, sheet.href)}")`));
     }
     const base = sheet.href || docBase;
     const text = await sourceOf(sheet);
@@ -237,7 +263,8 @@
       const tag = el.localName;
       if (tag === "input") {
         if (el.type === "checkbox" || el.type === "radio") c.toggleAttribute("checked", el.checked);
-        else if (el.type !== "file" && el.type !== "password") c.setAttribute("value", el.value);
+        else if (el.type === "password") c.removeAttribute("value"); // never copied, even if the page's HTML has one
+        else if (el.type !== "file") c.setAttribute("value", el.value);
       } else if (tag === "textarea") {
         c.textContent = el.value;
       } else if (tag === "select") {
@@ -606,15 +633,28 @@
   const CONN_KEY = `relay:cloud:${SERVER}`;
   let conn = null; // { token, expiresAt, project: { id, name } }
   const live = (c) => !!(c && c.token && c.project && Date.parse(c.expiresAt) > Date.now());
-  if (CLOUD) {
+  if (CLOUD && !EXT) {
     try {
       conn = JSON.parse(store.get(CONN_KEY));
     } catch {}
     if (!live(conn)) conn = null;
   }
+  // The extension keeps the connection itself (not in the site's storage, where the
+  // site could read it), for every site.
+  if (EXT)
+    chrome.runtime
+      .sendMessage({ type: "connection" })
+      .then((c) => {
+        if (live(c)) {
+          conn = c;
+          loadPages();
+        }
+      })
+      .catch(() => {});
   const setConn = (c) => {
     conn = c;
-    store.set(CONN_KEY, c ? JSON.stringify(c) : "");
+    if (EXT) !c && chrome.runtime.sendMessage({ type: "disconnect" }).catch(() => {});
+    else store.set(CONN_KEY, c ? JSON.stringify(c) : "");
   };
   const connected = () => {
     if (conn && !live(conn)) setConn(null);
@@ -624,6 +664,24 @@
   let connecting = null;
   function connect() {
     if (connecting) return connecting;
+    connecting = (EXT ? connectExtension() : connectPopup())
+      .then((c) => {
+        if (EXT) conn = c;
+        else setConn(c);
+        loadPages();
+        say(`Connected to ${c.project.name}`);
+        return c;
+      })
+      .finally(() => (connecting = null));
+    return connecting;
+  }
+  // The extension opens the Connect window and waits for relay cloud to hand it the token.
+  async function connectExtension() {
+    const r = await chrome.runtime.sendMessage({ type: "connect", project: conn?.project.id || null });
+    if (!live(r && r.connection)) throw new Error((r && r.error) || "Not connected");
+    return r.connection;
+  }
+  function connectPopup() {
     const q = new URLSearchParams({ origin: location.origin });
     const hint = conn?.project.id || PROJECT_HINT;
     if (hint) q.set("project", hint);
@@ -632,11 +690,10 @@
     const features = `popup,width=${w},height=${h},left=${Math.round(screenX + (outerWidth - w) / 2)},top=${Math.round(screenY + (outerHeight - h) / 3)}`;
     const win = window.open(`${SERVER}/capture/connect?${q}`, "relay-connect", features);
     if (!win) return Promise.reject(new Error("Allow pop-ups for this site to connect relay"));
-    connecting = new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const done = (fn, v) => {
         removeEventListener("message", onMessage);
         clearInterval(poll);
-        connecting = null;
         fn(v);
       };
       // Only messages from that popup, on relay cloud.
@@ -647,22 +704,19 @@
       };
       addEventListener("message", onMessage);
       const poll = setInterval(() => win.closed && done(reject, new Error("Not connected")), 500);
-    }).then((c) => {
-      setConn(c);
-      loadPages();
-      say(`Connected to ${c.project.name}`);
-      return c;
     });
-    return connecting;
   }
 
   async function cloudApi(path, init = {}) {
     if (!connected()) throw new Error("Not connected");
-    const res = await fetch(`${SERVER}/api/capture${path}`, {
-      ...init,
-      headers: { authorization: `Bearer ${conn.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
-    });
-    const body = await res.json().catch(() => ({}));
+    // The extension calls from its background worker (no CORS, and the site never sees the token).
+    const res = EXT
+      ? await chrome.runtime.sendMessage({ type: "api", path, method: init.method || "GET", body: init.body })
+      : await fetch(`${SERVER}/api/capture${path}`, {
+          ...init,
+          headers: { authorization: `Bearer ${conn.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+        });
+    const body = EXT ? res.body || {} : await res.json().catch(() => ({}));
     if (res.status === 401) {
       setConn(null); // expired or revoked: the next snap reconnects
       showPage();
@@ -674,6 +728,16 @@
   // Hash, upload straight to storage (a signed URL), then add it to the project. Its
   // picture is taken in the cloud.
   async function cloudSnap(html, meta) {
+    if (EXT) {
+      const { page, label, ...rest } = meta;
+      const r = await chrome.runtime.sendMessage({ type: "snap", html, meta: rest, label, page });
+      if (r.status === 401) {
+        conn = null;
+        showPage();
+      }
+      if (!r.ok) throw new Error(r.error || "upload failed");
+      return r.body;
+    }
     if (!crypto.subtle) throw new Error("snapping to relay cloud needs an https or localhost page");
     const bytes = new TextEncoder().encode(html);
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -796,6 +860,14 @@
       } catch (e) {
         if (e.message !== "Not connected") say(e.message, true);
         return;
+      }
+    }
+    if (EXT) {
+      const { allowed } = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
+      if (!allowed) {
+        const ok = confirm(`Snap pages from ${location.host} into “${conn.project.name}”?\n\nEveryone on the project's team will see the snapshots. Form fields are copied as they are, except passwords.`);
+        if (!ok) return;
+        await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true });
       }
     }
     busy = true;

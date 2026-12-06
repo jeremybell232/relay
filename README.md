@@ -300,7 +300,23 @@ Add the toolbar from relay cloud to a site you're building (staging, a preview d
 
 The first snap opens a **Connect relay** popup on relay cloud: sign in, pick the project, and the toolbar gets a capture token for it. A capture token only adds snapshots and pages to that one project, only from that site (its origin), and lasts 12 hours; then the next snap asks again. The page uploads straight to storage and the picture is taken in the cloud. "Switch project" at the bottom of the page picker connects to another one.
 
-It needs an https (or localhost) page, pop-ups allowed for the site, and a Content-Security-Policy (if the site sets one) that lets the page load `relayhandoff.design` scripts and connect to `relayhandoff.design` and the storage host. For sites you can't change, see the browser extension (planned).
+It needs an https (or localhost) page, pop-ups allowed for the site, and a Content-Security-Policy (if the site sets one) that lets the page load `relayhandoff.design` scripts and connect to `relayhandoff.design` and the storage host. For sites you can't change, use the browser extension.
+
+### The browser extension
+
+`apps/extension` is a Chrome (and Edge) extension that brings the toolbar to any site, including ones you don't control, behind a login, or with a strict Content-Security-Policy. Click its button (or press <kbd>⌥⇧R</kbd>) to show or hide the toolbar on the page you're on.
+
+- **Connecting:** the first snap opens the same Connect window; relay cloud hands the capture token straight to the extension, which keeps it (not the site). It lasts 30 days, or until you disconnect on the extension's page.
+- **Other sites' files:** stylesheets, fonts and images from CDNs are fetched by the extension and copied into the snapshot. That needs the optional "all sites" permission, which the extension's welcome page asks for; without it, files that don't allow it (CORS) are left as links and may be missing from the snapshot.
+- **Asking first:** the first snap from each site asks before anything is uploaded. Password fields are never copied.
+- **Not yet:** cross-origin iframes are shown as placeholders.
+
+Build it and load it from `chrome://extensions` → Developer mode → **Load unpacked**:
+
+```bash
+node apps/extension/build.mjs                                            # → apps/extension/dist (relayhandoff.design)
+node apps/extension/build.mjs --cloud http://localhost:3100 --out dist-dev   # a local relay cloud
+```
 
 ### Moving a local project to the cloud
 

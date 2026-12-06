@@ -1,0 +1,11 @@
+{
+  "name": "@relay/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --cloud http://localhost:3100 --out dist-dev",
+    "zip": "node build.mjs && cd dist && zip -qr ../relay-extension.zip ."
+  }
+}

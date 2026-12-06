@@ -4,18 +4,19 @@ import { insertSnapshot, verifyHtml } from "@/lib/snapshots";
 import { queuePicture } from "@/lib/pictures";
 import { HttpError } from "@/lib/access";
 import { captureCaller, captureRoute, preflight } from "@/lib/capture";
+import { isExtension } from "@relay/server/capture-tokens.js";
 
 // Step two: the uploaded page becomes a snapshot on everyone's canvas. Its picture is
 // taken in the cloud a few seconds later.
 export const POST = captureRoute(async (req: Request) => {
   const { userId, projectId, orgId, origin } = await captureCaller(req);
   const body = await req.json().catch(() => ({}));
-  // Snaps come from the site the connection was made for.
+  // Snaps come from the site the connection was made for (the extension snaps any site).
   let from = "";
   try {
     from = new URL(body.meta?.url).origin;
   } catch {}
-  if (from !== origin) throw new HttpError(400, "That page isn't on the connected website");
+  if (isExtension(origin) ? !/^https?:/.test(from) : from !== origin) throw new HttpError(400, "That page isn't on the connected website");
   await verifyHtml(orgId, body.html_sha);
   const meta = await insertSnapshot(projectId, userId, { meta: body.meta, label: body.label, html_sha: body.html_sha, page: body.page });
   await broadcast(projectId, "snapshot", meta);

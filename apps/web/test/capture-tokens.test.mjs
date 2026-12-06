@@ -65,3 +65,22 @@ test("capture tokens: only plain http(s) origins, and browsers can't read them",
   await createCaptureToken(db.q, { userId: alice, projectId: project, origin: SITE });
   assert.equal((await db.as(alice, (q) => q("select * from capture_tokens"))).length, 0);
 });
+
+test("capture tokens: relay's extension gets 30 days, from the extension only; other extensions are refused", async () => {
+  const { db, alice, project } = await setup();
+  const EXT = "chrome-extension://kggbbhoakbhbfjhmbekclligndiemaeo";
+  assert.equal(cleanOrigin(EXT), EXT);
+  assert.equal(cleanOrigin("chrome-extension://abcdefghijklmnopabcdefghijklmnop"), null); // not relay's
+  await assert.rejects(createCaptureToken(db.q, { userId: alice, projectId: project, origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" }), { status: 400 });
+
+  const { token, expiresAt } = await createCaptureToken(db.q, { userId: alice, projectId: project, origin: EXT });
+  const days = (new Date(expiresAt) - Date.now()) / 86400e3;
+  assert.ok(days > 29.9 && days <= 30, `expires in ${days} days`);
+  assert.equal((await checkCaptureToken(db.q, { token, origin: EXT })).origin, EXT);
+  assert.equal((await checkCaptureToken(db.q, { token, origin: null })).origin, EXT); // background requests without an Origin
+  // A website that got hold of it can't use it from its pages.
+  await assert.rejects(checkCaptureToken(db.q, { token, origin: SITE }), { status: 403 });
+  // And a website's token still needs its website.
+  const site = await createCaptureToken(db.q, { userId: alice, projectId: project, origin: SITE });
+  await assert.rejects(checkCaptureToken(db.q, { token: site.token, origin: null }), { status: 403 });
+});

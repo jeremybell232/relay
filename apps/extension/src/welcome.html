@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>relay</title>
+    <link rel="stylesheet" href="welcome.css" />
+  </head>
+  <body>
+    <main>
+      <h1>relay</h1>
+      <p class="lead">Snap any page onto your team's relay canvas.</p>
+
+      <ol>
+        <li>Open the page you want to snap.</li>
+        <li>Click the relay button in the toolbar (pin it from the puzzle-piece menu), or press <kbd>⌥⇧R</kbd>.</li>
+        <li>Click <b>Snap</b>. The first time, pick the project your snapshots go to.</li>
+      </ol>
+
+      <section>
+        <h2>Styles, fonts and images from other sites</h2>
+        <p>
+          Most sites load their stylesheets, fonts and images from other domains (a CDN). To copy those into the snapshot, relay needs
+          to read them, which takes permission to read all sites. relay only reads them when you click Snap, and only the files that page uses.
+        </p>
+        <p id="perm-state" class="muted"></p>
+        <button id="allow" hidden>Allow</button>
+        <button id="revoke" class="secondary" hidden>Turn off</button>
+      </section>
+
+      <section>
+        <h2>Project</h2>
+        <p id="conn-state" class="muted">Not connected. Click Snap on any page to pick a project.</p>
+        <button id="disconnect" class="secondary" hidden>Disconnect</button>
+      </section>
+    </main>
+    <script src="welcome.js" type="module"></script>
+  </body>
+</html>
