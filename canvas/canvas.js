@@ -2935,8 +2935,20 @@ function themeFromColour(hex) {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) < 0.4 ? "dark" : "light";
 }
 
+// Remembered per canvas in this browser, so the next visit starts in the right one
+// (index.html's inline script; relay cloud's page sets it from the project).
+const THEME_KEY = `relay:theme:${location.host}${location.pathname}`;
 function applyTheme() {
-  const theme = doc.theme === "dark" || doc.theme === "light" ? doc.theme : systemDark.matches ? "dark" : "light";
+  const before = document.documentElement.dataset.theme; // set before the page was drawn
+  const theme =
+    doc.theme === "dark" || doc.theme === "light" ? doc.theme
+    : !loaded && (before === "dark" || before === "light") ? before // not loaded yet: keep it
+    : systemDark.matches ? "dark" : "light";
+  if (loaded) {
+    try {
+      localStorage.setItem(THEME_KEY, doc.theme === "dark" || doc.theme === "light" ? doc.theme : "");
+    } catch {}
+  }
   document.documentElement.dataset.theme = theme;
   viewport.dataset.tone = theme; // annotation cards and connectors follow
   const next = theme === "dark" ? "light" : "dark";
@@ -3054,7 +3066,13 @@ if (VIEW_ONLY) {
 setTool("select");
 applyTheme();
 applyCamera();
-load().catch((err) => console.error("[relay] failed to load canvas", err));
+load()
+  .then(() => viewport.classList.add("ready"))
+  .catch((err) => {
+    console.error("[relay] failed to load canvas", err);
+    const box = $(".canvas-loading");
+    if (box) box.replaceChildren(Object.assign(document.createElement("p"), { className: "message", textContent: "Couldn't load this canvas. Reload the page to try again." }));
+  });
 
 if (!STATIC) {
   store.subscribe({

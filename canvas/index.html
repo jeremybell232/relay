@@ -7,9 +7,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" />
     <link rel="stylesheet" href="/canvas.css" />
+    <!-- The theme this canvas had last time, before anything is drawn (no flash of the
+         wrong one while it loads). canvas.js keeps it up to date. -->
+    <script>
+      try {
+        var t = document.documentElement.dataset.relayTheme || localStorage.getItem("relay:theme:" + location.host + location.pathname);
+        document.documentElement.dataset.theme = t === "dark" || t === "light" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="viewport">
+      <div class="canvas-loading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span class="sr-only">Loading canvas…</span></div>
       <div id="world">
         <div id="cards"></div>
         <svg id="ink" width="1" height="1">

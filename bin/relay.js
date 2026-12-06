@@ -481,7 +481,11 @@ async function handle(req, res) {
 
   if (req.method === "GET" && STATIC[p]) {
     const [file, type] = STATIC[p];
-    return send(res, 200, await fs.readFile(path.join(ROOT, file)), `${type}; charset=utf-8`);
+    let body = await fs.readFile(path.join(ROOT, file), "utf8");
+    // The canvas page starts in the canvas's theme, before anything is drawn.
+    const theme = project.state?.project?.theme;
+    if (p === "/" && (theme === "dark" || theme === "light")) body = body.replace("<html lang=\"en\">", () => `<html lang="en" data-theme="${theme}" data-relay-theme="${theme}">`);
+    return send(res, 200, body, `${type}; charset=utf-8`);
   }
 
   // The shared data model, loaded by the canvas as ES modules.

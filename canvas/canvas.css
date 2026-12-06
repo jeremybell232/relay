@@ -447,3 +447,20 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast[hidden] { display: none; }
 #copy-link + #sidebar-close { margin-left: -6px; } /* the header's two icon buttons sit together */
+
+/* ---- loading: a quiet spinner while the canvas loads, shown only if it takes a moment */
+.canvas-loading {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none;
+  opacity: 0; animation: canvas-loading-in 200ms ease 300ms forwards;
+}
+.canvas-loading .spinner {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid color-mix(in oklab, var(--foreground) 15%, transparent); border-top-color: color-mix(in oklab, var(--foreground) 60%, transparent);
+  animation: canvas-spin 700ms linear infinite;
+}
+.canvas-loading .message { font: 400 13px/1.4 var(--font-sans); color: var(--muted-foreground); pointer-events: auto; }
+#viewport.ready .canvas-loading { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@keyframes canvas-loading-in { to { opacity: 1; } }
+@keyframes canvas-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .canvas-loading .spinner { animation-duration: 2s; } }
