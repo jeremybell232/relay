@@ -70,3 +70,35 @@ test("capture keeps only the fonts the page loaded, each in its best format", { 
     server.close();
   }
 });
+
+test("cloud toolbar: clicking the page picker before connecting opens Connect, without looping", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end("<!doctype html><html><body><h1>Site</h1></body></html>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const src = (await fs.readFile(path.join(REPO, "client/relay.js"), "utf8")).replace('const MODE = "local";', 'const MODE = "cloud";');
+    await page.eval(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null); // as if pop-ups were blocked
+    });
+    await page.eval(new Function("src", "eval(src)"), src);
+    const input = () => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input");
+    await page.waitFor(() => document.querySelector("#__relay-toolbar")?.shadowRoot.querySelector(".page-input"));
+    assert.equal(await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input").value), "Connect to relay");
+    await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input").focus());
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(page.errors.filter((e) => /Maximum call stack/.test(e)), []);
+    const opened = await page.eval(() => window.__opened);
+    assert.equal(opened.length, 1);
+    assert.match(opened[0], /\/capture\/connect\?origin=http%3A%2F%2F127\.0\.0\.1/);
+    void input;
+  } finally {
+    await chrome.close();
+    server.close();
+  }
+});

@@ -1178,13 +1178,14 @@
     pageInput.setAttribute("aria-activedescendant", el ? el.id : "");
     el?.scrollIntoView({ block: "nearest" });
   }
+  // Cloud mode, not connected yet: the picker connects instead of opening.
+  const connectFromPicker = () => {
+    pageInput.blur();
+    connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
+  };
   const openMenu = () => {
     if (isOpen()) return;
-    if (CLOUD && !connected()) {
-      pageInput.blur();
-      connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
-      return;
-    }
+    if (CLOUD && !connected()) return connectFromPicker();
     hideTip();
     typed = false;
     renderMenu();
@@ -1250,6 +1251,8 @@
   }
 
   pageInput.addEventListener("focus", () => {
+    // Not openMenu() then select(): select() would focus the field again, and round it goes.
+    if (CLOUD && !connected()) return connectFromPicker();
     openMenu();
     pageInput.select();
   });
