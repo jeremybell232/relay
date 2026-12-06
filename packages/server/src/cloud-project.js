@@ -20,6 +20,11 @@ export function allowed(role, op) {
   return false;
 }
 
+/**
+ * @param {{ tx: (fn: (q: (sql: string, params?: unknown[]) => Promise<any[]>) => Promise<any>) => Promise<any> }} db
+ * @param {{ projectId: string, userId?: string | null, clientId?: string, role: string, ops: any[] }} batch
+ * @returns {Promise<{ accepted: { seq: number, op: any }[], rejected: { opId?: string, error: string }[], seq: number }>}
+ */
 export async function applyBatch(db, { projectId, userId = null, clientId = "", role, ops }) {
   if (!Array.isArray(ops)) ops = [];
   return db.tx(async (q) => {
@@ -62,7 +67,13 @@ export async function applyBatch(db, { projectId, userId = null, clientId = "", 
   });
 }
 
-// Ops after `since`, or null if the log doesn't go back that far.
+/**
+ * Ops after `since`, or null if the log doesn't go back that far.
+ * @param {{ tx: Function }} db
+ * @param {string} projectId
+ * @param {number} since
+ * @returns {Promise<{ seq: number, op: any }[] | null>}
+ */
 export async function opsSince(db, projectId, since, limit = 2000) {
   return db.tx(async (q) => {
     const [project] = await q("select seq from projects where id = $1", [projectId]);

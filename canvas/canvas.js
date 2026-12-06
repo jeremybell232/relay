@@ -2269,12 +2269,13 @@ for (const el of document.querySelectorAll(".side-head [data-tip]")) {
 
 // Project name in the panel header and the tab title.
 (async () => {
-  const root = STATIC ? STATIC.root : (await store.info())?.root;
-  if (!root) return;
-  const name = root.split(/[\\/]/).filter(Boolean).pop();
+  const info = STATIC ? { root: STATIC.root } : await store.info();
+  const root = info?.root;
+  const name = info?.name || root?.split(/[\\/]/).filter(Boolean).pop();
+  if (!name) return;
   document.title = `${name} · relay`;
   $("#project").textContent = name;
-  $("#project").title = root;
+  $("#project").title = root || name;
 })();
 
 function showPage(id, { keep = false, push = false } = {}) {

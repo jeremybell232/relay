@@ -12,7 +12,7 @@
 //   subscribe(handlers)           → unsubscribe; handlers: ops(entries), snapshot(meta),
 //                                   restored(meta), updated(meta), deleted({id}), off(), reconnect()
 //   trash(id, why, opts)  restore(id) → meta|null  duplicate(id) → meta|null  rename(id, label) → meta|null
-//   info()                        → { root? }
+//   info()                        → { name?, root? }        shown in the panel header
 //   snapshotUrl(id)  pictureUrl(meta)  toolbarSnippet()
 
 export function localStore(base = "") {

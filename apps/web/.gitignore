@@ -1,2 +1,10 @@
 .vercel
 .env*
+# Copied from canvas/ and packages/core by scripts/sync-canvas.mjs
+/public/canvas.js
+/public/canvas.css
+/public/camera.js
+/public/core/
+/generated/
+/.next/
+next-env.d.ts

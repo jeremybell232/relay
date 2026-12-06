@@ -160,11 +160,13 @@ test("a move in one tab shows in the other", { skip }, async () => {
   const a = await r.snap({ label: "Shared", page: "p1" });
   await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
   const other = await chrome.newPage(r.base + "/");
+  await other.front(); // background tabs barely render (animation frames are throttled)
   await other.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
   const pos = () => (id) => document.querySelector(`#cards .card[data-id="${id}"]`).style.transform || document.querySelector(`#cards .card[data-id="${id}"]`).style.left;
   const was = await other.eval(pos(), a.id);
   const from = await cardBox(a.id);
   await page.drag(from, { x: from.x + 200, y: from.y });
+  await other.front();
   await other.waitFor((id, was) => {
     const c = document.querySelector(`#cards .card[data-id="${id}"]`);
     return (c.style.transform || c.style.left) !== was;
