@@ -62,3 +62,12 @@ a { color: inherit; }
 .shell button.link { height: auto; padding: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 500; }
 .shell button.link:hover { text-decoration: underline; }
 .shell .auth-switch { margin: 20px 0 0; text-align: center; }
+
+/* Long-form text (privacy policy). */
+.shell.prose { max-width: 680px; line-height: 1.6; font-size: 14px; }
+.shell.prose h1 { margin-bottom: 4px; }
+.shell.prose h2 { margin-top: 32px; }
+.shell.prose p, .shell.prose ul { margin: 0 0 12px; }
+.shell.prose ul { padding-left: 20px; }
+.shell.prose li { margin-bottom: 8px; }
+.shell.prose a { color: inherit; }

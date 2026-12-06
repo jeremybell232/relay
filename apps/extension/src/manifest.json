@@ -9,7 +9,7 @@
   "action": { "default_title": "Snap with relay" },
   "background": { "service_worker": "background.js", "type": "module" },
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["__CLOUD__/*", "https://*.supabase.co/*"],
+  "host_permissions": ["__CLOUD__/*", "__STORAGE__/*"],
   "optional_host_permissions": ["<all_urls>"],
   "externally_connectable": { "matches": ["__CLOUD__/*"] },
   "options_page": "welcome.html",
