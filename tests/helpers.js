@@ -35,7 +35,7 @@ export async function startRelay({ fixture, env = {} } = {}) {
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(REPO, "bin/relay.js"), "--dir", project, "--port", String(port)], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, RELAY_CHROME: "/nonexistent", ...env }, // no pictures unless a test asks
+    env: { ...process.env, RELAY_CHROME: "none", ...env }, // no pictures unless a test asks (a missing path would fall back to the real Chrome)
   });
   let log = "";
   proc.stdout.on("data", (d) => (log += d));

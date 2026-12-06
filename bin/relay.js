@@ -289,6 +289,7 @@ async function findChrome() {
   if (chromePath !== undefined) return chromePath;
   chromePath = null;
   if (typeof WebSocket !== "function") return null; // Node 22+
+  if (process.env.RELAY_CHROME === "none") return null; // pictures off (tests)
   for (const p of [process.env.RELAY_CHROME, ...(CHROME_PATHS[process.platform] || [])].filter(Boolean)) {
     if (await exists(p)) return (chromePath = p);
   }
