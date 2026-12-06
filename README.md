@@ -289,6 +289,19 @@ Once a folder is linked, its toolbar works as before, but snapshots go to the cl
 
 Links are per computer, kept in `~/.config/relay/projects.json`.
 
+### Snapping from a website, without the CLI
+
+Add the toolbar from relay cloud to a site you're building (staging, a preview deploy, or localhost):
+
+```html
+<script src="https://relayhandoff.design/relay.js" defer></script>
+<!-- optional: data-project="<project-id>" preselects the project -->
+```
+
+The first snap opens a **Connect relay** popup on relay cloud: sign in, pick the project, and the toolbar gets a capture token for it. A capture token only adds snapshots and pages to that one project, only from that site (its origin), and lasts 12 hours; then the next snap asks again. The page uploads straight to storage and the picture is taken in the cloud. "Switch project" at the bottom of the page picker connects to another one.
+
+It needs an https (or localhost) page, pop-ups allowed for the site, and a Content-Security-Policy (if the site sets one) that lets the page load `relayhandoff.design` scripts and connect to `relayhandoff.design` and the storage host. For sites you can't change, see the browser extension (planned).
+
 ### Moving a local project to the cloud
 
 ```bash

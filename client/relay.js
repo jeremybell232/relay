@@ -22,6 +22,13 @@
   window.__relay = true;
 
   const SERVER = document.currentScript ? new URL(document.currentScript.src).origin : "http://localhost:4400";
+  // "local": served by a relay on this computer, which saves the snaps. "cloud": served
+  // by relay cloud (apps/web/scripts/sync-canvas.mjs switches it), where the toolbar
+  // connects to a project with a capture token and uploads snaps itself.
+  const MODE = "local";
+  const CLOUD = MODE === "cloud";
+  // <script src=".../relay.js" data-project="<id>">: the project to suggest when connecting.
+  const PROJECT_HINT = document.currentScript?.dataset.project || null;
   const MAX_ASSET = 2 * 1024 * 1024;
   const HOST_ID = "__relay-toolbar";
   // The canvas tab's name; the canvas page names itself the same way.
@@ -454,6 +461,10 @@
       .option.add { color: var(--fg); }
       .option.disabled { color: var(--muted); }
       .option.add .name b { font-weight: 500; }
+      .option.switch { color: var(--muted); }
+      .option.switch:hover { background: var(--hover); color: var(--fg); }
+      .option.switch .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .option.switch .name b { font-weight: 500; color: var(--fg); }
       .menu hr { height: 1px; margin: 0 -4px 4px; border: 0; background: #ffffff1a; }
       /* A pinned footer; the pages scroll above it (scroll-padding keeps the highlighted
          page clear of it when arrowing through). */
@@ -586,6 +597,96 @@
       } catch {}
     },
   };
+
+  // ---------------------------------------------------------------- relay cloud
+  // In cloud mode the toolbar is connected to one project by a capture token: made in
+  // a popup on relay cloud (where you sign in and pick the project), sent back here
+  // with postMessage, and kept for this site. It lasts 12 hours and only works from
+  // this site.
+  const CONN_KEY = `relay:cloud:${SERVER}`;
+  let conn = null; // { token, expiresAt, project: { id, name } }
+  const live = (c) => !!(c && c.token && c.project && Date.parse(c.expiresAt) > Date.now());
+  if (CLOUD) {
+    try {
+      conn = JSON.parse(store.get(CONN_KEY));
+    } catch {}
+    if (!live(conn)) conn = null;
+  }
+  const setConn = (c) => {
+    conn = c;
+    store.set(CONN_KEY, c ? JSON.stringify(c) : "");
+  };
+  const connected = () => {
+    if (conn && !live(conn)) setConn(null);
+    return !!conn;
+  };
+
+  let connecting = null;
+  function connect() {
+    if (connecting) return connecting;
+    const q = new URLSearchParams({ origin: location.origin });
+    const hint = conn?.project.id || PROJECT_HINT;
+    if (hint) q.set("project", hint);
+    const w = 460;
+    const h = 620;
+    const features = `popup,width=${w},height=${h},left=${Math.round(screenX + (outerWidth - w) / 2)},top=${Math.round(screenY + (outerHeight - h) / 3)}`;
+    const win = window.open(`${SERVER}/capture/connect?${q}`, "relay-connect", features);
+    if (!win) return Promise.reject(new Error("Allow pop-ups for this site to connect relay"));
+    connecting = new Promise((resolve, reject) => {
+      const done = (fn, v) => {
+        removeEventListener("message", onMessage);
+        clearInterval(poll);
+        connecting = null;
+        fn(v);
+      };
+      // Only messages from that popup, on relay cloud.
+      const onMessage = (e) => {
+        if (e.origin !== SERVER || e.source !== win) return;
+        if (e.data?.type === "relay:connected" && live(e.data.connection)) done(resolve, e.data.connection);
+        else if (e.data?.type === "relay:cancelled") done(reject, new Error("Not connected"));
+      };
+      addEventListener("message", onMessage);
+      const poll = setInterval(() => win.closed && done(reject, new Error("Not connected")), 500);
+    }).then((c) => {
+      setConn(c);
+      loadPages();
+      say(`Connected to ${c.project.name}`);
+      return c;
+    });
+    return connecting;
+  }
+
+  async function cloudApi(path, init = {}) {
+    if (!connected()) throw new Error("Not connected");
+    const res = await fetch(`${SERVER}/api/capture${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${conn.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setConn(null); // expired or revoked: the next snap reconnects
+      showPage();
+    }
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  }
+
+  // Hash, upload straight to storage (a signed URL), then add it to the project. Its
+  // picture is taken in the cloud.
+  async function cloudSnap(html, meta) {
+    if (!crypto.subtle) throw new Error("snapping to relay cloud needs an https or localhost page");
+    const bytes = new TextEncoder().encode(html);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const sha = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+    const { uploads } = await cloudApi("/prepare", { method: "POST", body: JSON.stringify({ html_sha: sha }) });
+    if (uploads.html) {
+      const res = await fetch(uploads.html.signedUrl, { method: "PUT", headers: { "content-type": "text/html; charset=utf-8" }, body: bytes });
+      if (!res.ok) throw new Error(`upload failed (${res.status})`);
+    }
+    const { page, label, ...rest } = meta;
+    return cloudApi("/snapshots", { method: "POST", body: JSON.stringify({ meta: rest, label, page, html_sha: sha }) });
+  }
+  const canvasUrl = () => (!CLOUD ? `${SERVER}/` : conn ? `${SERVER}/p/${conn.project.id}` : `${SERVER}/projects`);
   // Drag the grip anywhere; on release the toolbar snaps to the nearest corner,
   // which is remembered for this site.
   const MARGIN = 16;
@@ -688,6 +789,15 @@
   let busy = false;
   async function snap() {
     if (busy) return;
+    // Not connected yet: the popup has to open now, while this is still the click.
+    if (CLOUD && !connected()) {
+      try {
+        await connect();
+      } catch (e) {
+        if (e.message !== "Not connected") say(e.message, true);
+        return;
+      }
+    }
     busy = true;
     snapBtn.disabled = true;
     say("Snapping…");
@@ -705,6 +815,13 @@
         docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
         page: pageId(),
       };
+      const size = `${(html.length / 1024).toFixed(0)} KB`;
+      if (CLOUD) {
+        await cloudSnap(html, meta);
+        label.value = "";
+        say(`Snapped to ${conn.project.name} › ${currentPage().name} ✓  ${size}`);
+        return;
+      }
       const res = await fetch(`${SERVER}/api/snapshots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -715,7 +832,7 @@
       label.value = "";
       // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
       if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
-      else say(`Snapped to ${currentPage().name} ✓  ${(html.length / 1024).toFixed(0)} KB`);
+      else say(`Snapped to ${currentPage().name} ✓  ${size}`);
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
@@ -787,13 +904,14 @@
   const pageInput = $(".page-input");
   const sizer = $(".sizer");
   const menu = $(".menu");
-  const PAGE_KEY = `relay:page:${new URL(SERVER).port || "80"}`;
+  // Remembered per local relay, or per cloud project.
+  const pageKey = () => (CLOUD ? `relay:page:${conn?.project.id}` : `relay:page:${new URL(SERVER).port || "80"}`);
   let pages = [{ id: "p1", name: "Page 1" }];
   let canvasPage = "p1";
   let typed = false; // has the field been edited since it opened
   let active = 0; // highlighted option
   let options = []; // [{ page } | { add: typed name, or "" before anything is typed }]
-  const currentPage = () => pages.find((p) => p.id === store.get(PAGE_KEY)) || pages.find((p) => p.id === canvasPage) || pages[0];
+  const currentPage = () => pages.find((p) => p.id === store.get(pageKey())) || pages.find((p) => p.id === canvasPage) || pages[0];
   const pageId = () => currentPage().id;
   const isOpen = () => pageBox.classList.contains("open");
   const setText = (text) => {
@@ -804,12 +922,14 @@
   // A new name animates the picker's width (and so the whole bar, which stays anchored
   // to its corner) and cross-fades the text, instead of the toolbar jumping in size.
   const RESIZE = { duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+  // Cloud mode, before connecting: the picker is where you connect.
+  const pageLabel = () => (CLOUD && !connected() ? "Connect to relay" : currentPage().name);
   const showPage = () => {
-    const p = currentPage();
-    pageBox.dataset.tip = `Snap to ${p.name}`;
-    if (root.activeElement === pageInput || pageInput.value === p.name) return; // don't fight typing
+    const name = pageLabel();
+    pageBox.dataset.tip = !CLOUD ? `Snap to ${name}` : connected() ? `Snap to ${conn.project.name} › ${name}` : "Choose the relay project to snap into";
+    if (root.activeElement === pageInput || pageInput.value === name) return; // don't fight typing
     const before = host.isConnected ? pageBox.getBoundingClientRect().width : 0;
-    setText(p.name);
+    setText(name);
     const after = pageBox.getBoundingClientRect().width;
     if (!before || Math.abs(after - before) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     pageBox.animate([{ width: `${before}px` }, { width: `${after}px` }], RESIZE);
@@ -817,7 +937,9 @@
   };
   async function loadPages() {
     try {
-      const doc = await fetch(`${SERVER}/api/canvas`).then((r) => r.json());
+      if (CLOUD && !connected()) return void showPage();
+      const doc = CLOUD ? await cloudApi("") : await fetch(`${SERVER}/api/canvas`).then((r) => r.json());
+      if (CLOUD) setConn({ ...conn, project: doc.project }); // renamed since
       const list = Array.isArray(doc.pages) ? doc.pages.filter((p) => p && p.id).map((p) => ({ id: p.id, name: p.name || "Untitled" })) : [];
       pages = list.length ? list : [{ id: "p1", name: "Page 1" }]; // never empty
       canvasPage = pages.some((p) => p.id === doc.activePage) ? doc.activePage : pages[0].id;
@@ -827,6 +949,7 @@
   }
 
   const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
+  const SWAP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>';
   const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>';
   function renderMenu() {
     const q = typed ? pageInput.value.trim() : "";
@@ -867,6 +990,19 @@
     // Add stays pinned to the bottom while a long list of pages scrolls above it.
     const foot = Object.assign(document.createElement("div"), { className: "menu-foot" });
     foot.append(document.createElement("hr"), els.at(-1));
+    // Cloud mode: snap into another project instead (opens the Connect popup again).
+    if (CLOUD) {
+      const sw = Object.assign(document.createElement("div"), { className: "option switch" });
+      sw.setAttribute("role", "option");
+      sw.innerHTML = `${SWAP}<span class="name"></span>`;
+      sw.querySelector(".name").append("In ", Object.assign(document.createElement("b"), { textContent: conn.project.name }), " · switch project");
+      sw.addEventListener("click", () => {
+        closeMenu();
+        pageInput.blur();
+        connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
+      });
+      foot.append(sw);
+    }
     parts.push(foot);
     menu.replaceChildren(...parts);
     menu.style.left = `${pageBox.offsetLeft}px`; // line it up with the field
@@ -879,13 +1015,18 @@
     i = ((i % n) + n) % n;
     for (let k = 0; step && k < n && !usable(i); k++) i = (((i + step) % n) + n) % n;
     active = usable(i) ? i : -1;
-    menu.querySelectorAll(".option").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
+    menu.querySelectorAll(".option:not(.switch)").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
     const el = menu.querySelector(`#relay-opt-${active}`);
     pageInput.setAttribute("aria-activedescendant", el ? el.id : "");
     el?.scrollIntoView({ block: "nearest" });
   }
   const openMenu = () => {
     if (isOpen()) return;
+    if (CLOUD && !connected()) {
+      pageInput.blur();
+      connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
+      return;
+    }
     hideTip();
     typed = false;
     renderMenu();
@@ -907,17 +1048,17 @@
   const closeMenu = () => {
     resizeBox(() => {
       pageBox.classList.remove("editing");
-      setText(currentPage().name);
+      setText(pageLabel());
     });
     pageBox.classList.remove("open");
     menu.classList.remove("open");
     pageInput.setAttribute("aria-expanded", "false");
     pageInput.removeAttribute("aria-activedescendant");
     typed = false;
-    setText(currentPage().name);
+    setText(pageLabel());
   };
   const choose = (page) => {
-    store.set(PAGE_KEY, page.id);
+    store.set(pageKey(), page.id);
     closeMenu();
     pageInput.blur();
     showPage();
@@ -927,6 +1068,12 @@
     if (!o || (!o.page && !o.add)) return; // nothing highlighted, or Add without a name
     if (o.page) return choose(o.page);
     try {
+      if (CLOUD) {
+        const page = await cloudApi("/pages", { method: "POST", body: JSON.stringify({ name: o.add }) });
+        if (!pages.some((p) => p.id === page.id)) pages.push(page);
+        choose(page);
+        return say(`Added ${page.name}`);
+      }
       const res = await fetch(`${SERVER}/api/pages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -989,11 +1136,11 @@
   // Options are picked with the pointer without taking focus from the field.
   menu.addEventListener("pointerdown", (e) => e.preventDefault());
   menu.addEventListener("pointermove", (e) => {
-    const el = e.target.closest(".option");
+    const el = e.target.closest(".option:not(.switch)");
     if (el && !el.classList.contains("disabled") && +el.dataset.index !== active) highlight(+el.dataset.index);
   });
   menu.addEventListener("click", (e) => {
-    const el = e.target.closest(".option");
+    const el = e.target.closest(".option:not(.switch)");
     if (el) commit(+el.dataset.index);
   });
   loadPages();
@@ -1022,15 +1169,17 @@
   // Switch to the canvas tab if it's already open instead of opening another one.
   $(".canvas-link").addEventListener("click", (e) => {
     e.preventDefault();
-    const tab = window.open("", CANVAS_TAB); // finds the open canvas tab, or opens a blank one
-    if (!tab) return void window.open(`${SERVER}/`, "_blank"); // popup blocked: plain new tab
+    const url = canvasUrl();
+    const name = CLOUD ? `relay-canvas-${conn?.project.id || "projects"}` : CANVAS_TAB;
+    const tab = window.open("", name); // finds the open canvas tab, or opens a blank one
+    if (!tab) return void window.open(url, "_blank"); // popup blocked: plain new tab
     let blank = true;
     try {
       blank = tab.location.href === "about:blank";
     } catch {
       blank = false; // cross-origin, so it's the canvas that's already open
     }
-    if (blank) tab.location.replace(`${SERVER}/`);
+    if (blank) tab.location.replace(url);
     tab.focus();
   });
   label.addEventListener("keydown", (e) => {
@@ -1049,7 +1198,7 @@
   );
 
   // `/relay off` broadcasts "off"; take the toolbar down without waiting for a reload.
-  try {
+  if (!CLOUD) try {
     const events = new EventSource(`${SERVER}/api/events`);
     events.addEventListener("canvas", () => loadPages()); // pages added or renamed on the canvas
     events.addEventListener("off", () => {

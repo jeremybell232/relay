@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { createProject, createTeam, signOut } from "./actions";
@@ -11,6 +12,8 @@ export default async function Projects() {
   // Row-level security: only teams you're in, and their projects.
   const { data: orgs } = await supabase.from("orgs").select("id, name, memberships!inner(role)").eq("memberships.user_id", auth.user.id).order("created_at");
   const { data: projects } = await supabase.from("projects").select("id, name, org_id, updated_at").order("updated_at", { ascending: false });
+  const h = await headers();
+  const here = `${h.get("x-forwarded-proto") || "https"}://${h.get("host")}`;
 
   return (
     <main className="shell">
@@ -58,6 +61,21 @@ export default async function Projects() {
           </section>
         );
       })}
+
+      {!!orgs?.length && (
+        <section>
+          <h2>Snap from your website</h2>
+          <div className="card">
+            <p style={{ marginTop: 0 }}>
+              Add the relay toolbar to a site you're building. The first snap asks which project its snapshots go to.
+            </p>
+            <pre className="snippet">{`<script src="${here}/relay.js" defer></script>`}</pre>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Working locally with the relay CLI? Use <code>/relay</code> instead: it snaps into the folder's linked project.
+            </p>
+          </div>
+        </section>
+      )}
 
       {!!orgs?.length && (
         <details style={{ marginTop: 32 }}>

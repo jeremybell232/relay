@@ -12,6 +12,14 @@ const config: NextConfig = {
     "/api/queues/pictures": ["./node_modules/@sparticuz/chromium/bin/**", "./fonts/**"],
     "/api/projects/\\[id\\]/snapshots/\\[sid\\]/picture": ["./node_modules/@sparticuz/chromium/bin/**", "./fonts/**"],
   },
+  async headers() {
+    return [
+      // The Connect popup hands out capture tokens: never inside another site's frame.
+      { source: "/capture/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
+      // The toolbar script is loaded by other websites; keep it fresh.
+      { source: "/relay.js", headers: [{ key: "Cache-Control", value: "public, max-age=300" }] },
+    ];
+  },
 };
 
 export default config;
