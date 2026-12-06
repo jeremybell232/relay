@@ -1,0 +1,105 @@
+// The local server's API: what the toolbar, canvas and skills rely on today.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { startRelay } from "./helpers.js";
+
+let r;
+before(async () => (r = await startRelay()));
+after(() => r.stop());
+
+test("info reports the project", async () => {
+  const { json } = await r.api("GET", "/api/info");
+  assert.equal(json.root, r.project);
+  assert.equal(json.port, r.port);
+});
+
+test("a new project gets an empty canvas", async () => {
+  const { json } = await r.api("GET", "/api/canvas");
+  assert.ok(json);
+});
+
+test("snapshot lifecycle: create, list, rename, delete to trash, restore", async () => {
+  const s = await r.snap({ label: "First", page: "p1" });
+  assert.match(s.id, /^[a-z0-9-]+$/);
+  assert.equal(s.label, "First");
+  assert.equal(s.page, "p1");
+
+  const html = await fetch(`${r.base}/snaps/${s.id}.html`);
+  assert.equal(html.status, 200);
+  assert.match(html.headers.get("content-security-policy"), /script-src 'none'/);
+  assert.match(await html.text(), /Hello/);
+
+  let list = (await r.api("GET", "/api/snapshots")).json;
+  assert.ok(list.some((m) => m.id === s.id));
+
+  const renamed = await r.api("PATCH", `/api/snapshots/${s.id}`, { label: "  Renamed \n twice " });
+  assert.equal(renamed.json.label, "Renamed twice");
+
+  assert.equal((await r.api("DELETE", `/api/snapshots/${s.id}`, undefined, { "X-Relay-Why": "test" })).status, 200);
+  list = (await r.api("GET", "/api/snapshots")).json;
+  assert.ok(!list.some((m) => m.id === s.id));
+  await fs.access(path.join(r.dir, "trash", `${s.id}.json`));
+  assert.match(await fs.readFile(path.join(r.dir, "relay.log"), "utf8"), new RegExp(`trashed ${s.id}  \\(test\\)`));
+
+  const back = await r.api("POST", `/api/snapshots/${s.id}/restore`);
+  assert.equal(back.status, 200);
+  assert.equal(back.json.label, "Renamed twice");
+});
+
+test("duplicate copies a snapshot under a new id, also from the trash", async () => {
+  const s = await r.snap({ label: "Dup me", page: "p1" });
+  const copy = (await r.api("POST", `/api/snapshots/${s.id}/duplicate`)).json;
+  assert.notEqual(copy.id, s.id);
+  assert.equal(copy.label, "Dup me");
+  assert.equal(copy.page, undefined);
+  await r.api("DELETE", `/api/snapshots/${s.id}`);
+  const fromTrash = await r.api("POST", `/api/snapshots/${s.id}/duplicate`);
+  assert.equal(fromTrash.status, 201);
+});
+
+test("bad ids are refused", async () => {
+  assert.equal((await r.api("DELETE", "/api/snapshots/..%2Fx")).status, 400);
+  assert.equal((await fetch(`${r.base}/snaps/BAD!.html`)).status, 400);
+});
+
+test("canvas PUT keeps pages it didn't know about and never revives deleted ones", async () => {
+  const page = (id, name) => ({ id, name, camera: null, layout: {}, annotations: [] });
+  await r.api("PUT", "/api/canvas", { version: 2, activePage: "p1", pages: [page("p1", "One"), page("p2", "Two")] });
+  // Toolbar adds a page meanwhile.
+  const added = (await r.api("POST", "/api/pages", { name: "From toolbar" })).json;
+  // A tab that hadn't seen it saves, and deletes p2.
+  await r.api("PUT", "/api/canvas", { version: 2, activePage: "p1", deletedPages: ["p2"], pages: [page("p1", "One")] });
+  let doc = (await r.api("GET", "/api/canvas")).json;
+  assert.deepEqual(doc.pages.map((p) => p.id).sort(), ["p1", added.id].sort());
+  // A stale tab that still has p2 saves: p2 stays gone.
+  await r.api("PUT", "/api/canvas", { version: 2, activePage: "p1", pages: [page("p1", "One"), page("p2", "Two"), page(added.id, "From toolbar")] });
+  doc = (await r.api("GET", "/api/canvas")).json;
+  assert.ok(!doc.pages.some((p) => p.id === "p2"));
+  assert.ok(doc.deletedPages.includes("p2"));
+});
+
+test("pages get default names", async () => {
+  const a = (await r.api("POST", "/api/pages", {})).json;
+  assert.match(a.name, /^Page \d+$/);
+});
+
+test("events stream announces snapshots", async () => {
+  const ctrl = new AbortController();
+  const res = await fetch(`${r.base}/api/events`, { signal: ctrl.signal });
+  const reader = res.body.getReader();
+  const got = (async () => {
+    let buf = "";
+    for (;;) {
+      const { value } = await reader.read();
+      buf += new TextDecoder().decode(value);
+      const m = buf.match(/event: snapshot\ndata: (.*)\n/);
+      if (m) return JSON.parse(m[1]);
+    }
+  })();
+  const s = await r.snap({ label: "Evented" });
+  const ev = await got;
+  ctrl.abort();
+  assert.equal(ev.id, s.id);
+});

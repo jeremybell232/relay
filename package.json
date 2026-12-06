@@ -18,6 +18,7 @@
   "license": "MIT",
   "scripts": {
     "start": "node bin/relay.js",
-    "demo": "node example/demo.js"
+    "demo": "node example/demo.js",
+    "test": "node --test tests/*.test.js"
   }
 }
