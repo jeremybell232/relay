@@ -1,31 +1,20 @@
 import { NextResponse } from "next/server";
 import { googleClientId, googleClientSecret } from "@/lib/env";
-import { supabaseForUser } from "@/lib/supabase/server";
+import { COOKIE, COOKIE_PATH, callbackUrl, safeNext } from "@/lib/google-auth";
 
-// Signing in with Google from relay's own button: the button opens Google's sign-in
-// window (Google Identity Services' code flow, from relayhandoff.design, so Google's
-// prompt names this site rather than the Supabase address), which hands the page a
-// one-time code. Here the code is swapped for Google's ID token, which Supabase checks
-// and turns into a session (set as cookies on this response).
-export async function POST(req: Request) {
-  if (!googleClientId || !googleClientSecret) return NextResponse.json({ error: "Google sign-in isn't set up" }, { status: 404 });
-  // Only from our own pages.
-  const origin = req.headers.get("origin");
-  if (!origin || origin !== new URL(req.url).origin) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
-  const { code } = await req.json().catch(() => ({}));
-  if (typeof code !== "string" || !code) return NextResponse.json({ error: "Missing code" }, { status: 400 });
+// Signing in with Google, in the same window: relay's button comes here, and this sends
+// the browser to Google's sign-in page. Google's page names relayhandoff.design (where
+// it returns to, /api/auth/google/callback) rather than the Supabase address that
+// Supabase's own Google sign-in shows.
 
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ code, client_id: googleClientId, client_secret: googleClientSecret, redirect_uri: "postmessage", grant_type: "authorization_code" }),
-  });
-  const out = await res.json().catch(() => ({}));
-  if (!res.ok || typeof out.id_token !== "string") {
-    console.warn("[relay] Google code exchange failed", res.status, out.error);
-    return NextResponse.json({ error: "Google didn't accept that sign-in. Try again." }, { status: 400 });
-  }
-  const { error } = await (await supabaseForUser()).auth.signInWithIdToken({ provider: "google", token: out.id_token });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ ok: true });
+export async function GET(req: Request) {
+  const next = safeNext(new URL(req.url).searchParams.get("next"));
+  if (!googleClientId || !googleClientSecret) return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(next)}`, req.url));
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  auth.search = new URLSearchParams({ client_id: googleClientId, redirect_uri: callbackUrl(req), response_type: "code", scope: "openid email profile", state, prompt: "select_account" }).toString();
+  const res = NextResponse.redirect(auth);
+  // Ties Google's answer to this browser (and remembers where to go after).
+  res.cookies.set(COOKIE, JSON.stringify({ state, next }), { httpOnly: true, secure: new URL(req.url).protocol === "https:", sameSite: "lax", path: COOKIE_PATH, maxAge: 600 });
+  return res;
 }

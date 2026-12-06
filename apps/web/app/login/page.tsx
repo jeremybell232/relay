@@ -25,8 +25,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         providers={await enabledProviders()}
         initialMode={mode === "signup" ? "signup" : "signin"}
         initialError={error}
-        googleClientId={googleClientId || undefined}
-        googleCodeFlow={!!(googleClientId && googleClientSecret)}
+        googleSignIn={!!(googleClientId && googleClientSecret)}
       />
     </main>
   );

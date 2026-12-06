@@ -137,6 +137,14 @@ chrome.windows.onRemoved.addListener(async (id) => {
   await chrome.storage.session.remove(["connection", "sites"]);
 });
 
+// The Connect window closes itself once it's done, but Chrome won't let a page close
+// its window after it has moved between pages (signing in on the way), so the
+// extension, which opened it, closes it.
+const closeConnectWindow = (sender) => {
+  const id = sender.tab?.windowId;
+  if (id != null && id === waiting?.windowId) chrome.windows.remove(id).catch(() => {});
+};
+
 chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   if (sender.origin !== CLOUD) return;
   if (msg?.type === "relay:connected" && live(msg.connection)) {
@@ -145,12 +153,14 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
     // connect incognito tabs).
     set("connection", c, isIncognito(sender)).then(() => {
       reply({ ok: true });
+      closeConnectWindow(sender);
       finish({ connection: c });
     });
     return true;
   }
   if (msg?.type === "relay:cancelled") {
     reply({ ok: true });
+    closeConnectWindow(sender);
     finish({ error: "Not connected" });
   }
 });

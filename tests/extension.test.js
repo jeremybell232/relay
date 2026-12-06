@@ -47,6 +47,10 @@ async function loadWorker() {
         return windows.filter((w) => !w.closed);
       },
       async update() {},
+      async remove(id) {
+        const w = windows.find((x) => x.id === id);
+        if (w) w.closed = true;
+      },
     },
     tabs: { onUpdated: event(), onRemoved: event(), query: async () => [], create: async () => ({}), update: async () => ({}) },
     action: { onClicked: event() },
@@ -61,8 +65,8 @@ async function loadWorker() {
   // Sends a message as the toolbar would, from a normal or an incognito tab.
   const send = (msg, incognito = false) =>
     new Promise((resolve) => chrome.runtime.onMessage.fns[0](msg, { id: "ext", tab: { id: 1, index: 0, windowId: 1, incognito } }, resolve));
-  const external = (msg, incognito) =>
-    new Promise((resolve) => chrome.runtime.onMessageExternal.fns[0](msg, { origin: CLOUD, tab: { incognito } }, resolve));
+  const external = (msg, incognito, windowId) =>
+    new Promise((resolve) => chrome.runtime.onMessageExternal.fns[0](msg, { origin: CLOUD, tab: { incognito, windowId } }, resolve));
   const closeWindow = async (w) => {
     w.closed = true;
     for (const f of chrome.windows.onRemoved.fns) await f(w.id);
@@ -88,8 +92,10 @@ test("extension: incognito tabs don't get the normal window's connection; they c
   const popup = w.windows.at(-1);
   assert.equal(popup.incognito, true);
   assert.match(popup.url, /\/capture\/connect\?/);
-  await w.external({ type: "relay:connected", connection: conn("rct_incognito", "Incognito project") }, true);
+  await w.external({ type: "relay:connected", connection: conn("rct_incognito", "Incognito project") }, true, popup.id);
   assert.equal((await connecting).connection.project.name, "Incognito project");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(popup.closed, true); // the extension closes the Connect window once it's done
   assert.equal(w.chrome.storage.session.data.get("connection").token, "rct_incognito");
   assert.equal(w.chrome.storage.local.data.get("connection").token, "rct_normal"); // untouched
 
@@ -105,7 +111,8 @@ test("extension: incognito tabs don't get the normal window's connection; they c
 
   // Closing the last incognito window revokes and forgets its connection.
   const incWin = await w.chrome.windows.create({ incognito: true });
-  await w.closeWindow(popup);
+  const other = await w.chrome.windows.create({ incognito: true });
+  await w.closeWindow(other);
   assert.ok(w.chrome.storage.session.data.get("connection")); // still an incognito window open
   await w.closeWindow(incWin);
   assert.equal(w.chrome.storage.session.data.get("connection"), undefined);

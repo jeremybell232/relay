@@ -3,7 +3,7 @@
   "name": "relay",
   "short_name": "relay",
   "description": "Snap any web page onto your team's relay canvas, styles, fonts and images included.",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiuJlmgjQPsy9PYZ4Te2S4zeESlDl//93UbUjGZUR0BmhMkjHN6afOTUaQJaTl4wyrrcVZ4J+ukkQJ9JvVOFJhAoWHczoS0AvraJFhFt3+JXejnbBoKRieDyXEZ9iQRejqvgnB1WJ0v2PuA6PzXaYVHKjZefb/+gdt2QibnrKTjtw6n2M8QSVqCVnMbkUWnWyhCmDst/SA34txQEfEnmtOfn4A++G42qvmXLH34hWybrcbs3Lwpr47XGFUvZPFDv6e4ekQsRNgHLOopADYwBWo1Mhcwwk5DI/GnrpT1nPyvR/bNFe5Hr8JOWT9bA1Bp9QK1ER+EhIo0vj/o+EuLXfNQIDAQAB",
   "action": { "default_title": "Snap with relay" },
