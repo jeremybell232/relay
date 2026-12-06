@@ -645,7 +645,8 @@
       .canvas-link { background: #383838; }
       .canvas-link:hover { background: #444444; }
       button:disabled { opacity: .6; cursor: progress; }
-      .sep { align-self: stretch; width: 1px; margin: -6px 2px; background: #ffffff1f; }
+      /* Groups are set apart by space alone (12px with the bar's gaps), no rules. */
+      .sep { flex: none; width: 4px; }
       /* The toast sits on the side of the bar facing the middle of the screen. */
       :host([data-corner^="top"]) .toast { bottom: auto; top: calc(100% + 8px); transform: translateY(-4px); }
       :host([data-corner^="top"]) .toast.show { transform: none; }
