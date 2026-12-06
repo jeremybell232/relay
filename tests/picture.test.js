@@ -36,3 +36,26 @@ test("a picture from HTML: full height, offline, no scripts", { skip: !chromePat
     server.close();
   }
 });
+
+test("a picture shows the page at rest: entrance animations and transitions finished", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.newPage();
+    const html = `<!doctype html><html><head><style>
+      @keyframes enter { from { transform: translateY(300px); opacity: 0 } }
+      .item { height: 40px; animation: enter 20s both; }
+      .spin { width: 10px; height: 10px; animation: enter 1s infinite; }
+    </style></head><body style="margin:0"><div class="item" id="a">One</div><div class="spin"></div></body></html>`;
+    await takePicture(page.cdp, { html, meta: { viewport: { w: 800, h: 600 } } });
+    const state = await page.eval(() => ({
+      top: document.getElementById("a").getBoundingClientRect().top,
+      opacity: getComputedStyle(document.getElementById("a")).opacity,
+      plays: document.getAnimations().map((a) => a.playState).sort(),
+    }));
+    assert.equal(state.top, 0); // where the canvas outlines it, not 300px down
+    assert.equal(state.opacity, "1");
+    assert.deepEqual(state.plays, ["finished", "paused"]); // the endless one is stopped at its start
+  } finally {
+    await chrome.close();
+  }
+});

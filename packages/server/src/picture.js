@@ -4,7 +4,7 @@
 //
 // `cdp` is { send(method, params) → result, on(event, fn) → off }, for one page target.
 
-export const PICTURE_VERSION = 1; // bump to re-render every picture after changing how they're taken
+export const PICTURE_VERSION = 2; // bump to re-render every picture after changing how they're taken
 
 // Puts scrolled containers and iframes back where they were captured, waits for fonts
 // and images, and returns the page's full height.
@@ -24,6 +24,20 @@ export const SETTLE = `(async () => {
     }
   };
   await restore(document);
+  // Entrance animations and transitions (a list fading and sliding in) would be caught
+  // halfway, while the canvas outlines elements where they end up: jump them to the end.
+  // Endless ones (spinners) go back to their start instead, which can't be finished.
+  const settleMotion = (d) => {
+    for (const a of d.getAnimations ? d.getAnimations() : []) {
+      try {
+        a.finish();
+      } catch {
+        try { a.currentTime = 0; a.pause(); } catch {}
+      }
+    }
+    for (const f of d.querySelectorAll("iframe")) try { f.contentDocument && settleMotion(f.contentDocument); } catch {}
+  };
+  settleMotion(document);
   await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 3000))]);
   await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
   return Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
