@@ -98,10 +98,14 @@ async function link(args) {
     if (!process.stdin.isTTY) throw new Error("Say which project: relay link <project-id>  (see `relay projects`)");
     editable.forEach((p, i) => console.log(`  ${i + 1}. ${p.team} / ${p.name}`));
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    const n = Number(await rl.question(`Snap ${path.basename(root)} into which project? `));
+    const answer = (await rl.question(`Snap ${path.basename(root)} (${root}) into which project? Number or name: `)).trim();
     rl.close();
-    project = editable[n - 1];
-    if (!project) throw new Error("Nothing linked.");
+    // A number from the list, or (the start of) a project's name.
+    const lower = answer.toLowerCase();
+    const named = editable.filter((p) => p.name.toLowerCase() === lower);
+    const starts = editable.filter((p) => lower && p.name.toLowerCase().startsWith(lower));
+    project = /^\d+$/.test(answer) ? editable[Number(answer) - 1] : named[0] || (starts.length === 1 ? starts[0] : null);
+    if (!project) throw new Error(answer ? `"${answer}" isn't one of the projects listed. Nothing linked.` : "Nothing linked.");
   }
   const target = { url: auth.url, projectId: project.id, name: project.name };
   await setLink(root, target);
