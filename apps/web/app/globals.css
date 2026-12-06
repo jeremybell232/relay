@@ -46,11 +46,16 @@ a { color: inherit; }
 .shell .auth-card h1 { margin-bottom: 20px; }
 .shell .auth-card .auth-sub { margin: -12px 0 16px; }
 .shell .auth-providers { display: grid; gap: 8px; }
-.shell button.provider { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; transition: background 140ms; }
+.shell button.provider { height: 40px; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; transition: background 140ms; }
 .shell button.provider:hover:not(:disabled) { background: var(--bg); }
 .shell button.provider svg { width: 16px; height: 16px; flex: none; }
-/* Google draws its own button (an iframe); this keeps its place while it loads. */
-.shell .google-button { min-height: 40px; display: flex; justify-content: center; }
+/* Google's own button (an iframe), drawn over a look-alike placeholder that holds its
+   40px slot, and faded in once loaded. */
+.shell .google-button { position: relative; height: 40px; }
+.shell .google-button .gis { position: absolute; inset: 0; display: flex; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
+.shell .google-button .gis.ready { opacity: 1; pointer-events: auto; }
+.shell .google-button .stand-in { position: absolute; inset: 0; transition: opacity 200ms ease-out, background 140ms; }
+.shell .google-button .stand-in.gone { opacity: 0; pointer-events: none; }
 .shell .auth-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 12px; }
 .shell .auth-or::before, .shell .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .shell .auth-form { display: grid; gap: 14px; }

@@ -198,13 +198,26 @@ async function makeNonce() {
   const hashed = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))), (b) => b.toString(16).padStart(2, "0")).join("");
   return { raw, hashed }; // Google signs the hash into the token; Supabase is given the raw one to check it
 }
+// Google draws its button in an iframe, and swaps a first draft for the final one as it
+// loads, which made the card jump and briefly show two buttons. It's drawn out of
+// sight, over a look-alike placeholder that holds its place, and fades in once loaded.
 function GoogleButton({ clientId, onToken, fallback }: { clientId: string; onToken: (token: string, nonce: string) => void; fallback: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const handler = useRef(onToken);
   handler.current = onToken;
   useEffect(() => {
     let gone = false;
+    // Ready once Google's iframe has loaded and settled; if it never does, the
+    // placeholder stays and works as the usual redirect button.
+    const watch = new MutationObserver(() => {
+      const frame = box.current?.querySelector("iframe");
+      if (!frame || frame.dataset.watched) return;
+      frame.dataset.watched = "1";
+      frame.addEventListener("load", () => setTimeout(() => !gone && setReady(true), 150), { once: true });
+    });
+    if (box.current) watch.observe(box.current, { childList: true, subtree: true });
     (async () => {
       try {
         const [gid, nonce] = await Promise.all([loadGoogle(), makeNonce()]);
@@ -231,16 +244,18 @@ function GoogleButton({ clientId, onToken, fallback }: { clientId: string; onTok
     })();
     return () => {
       gone = true;
+      watch.disconnect();
     };
   }, [clientId]);
-  if (failed)
-    return (
-      <button type="button" className="secondary provider" onClick={fallback}>
+  return (
+    <div className="google-button">
+      <button type="button" className={ready ? "secondary provider stand-in gone" : "secondary provider stand-in"} onClick={fallback} tabIndex={ready ? -1 : 0} aria-hidden={ready}>
         <ProviderIcon provider="google" />
         Continue with Google
       </button>
-    );
-  return <div ref={box} className="google-button" />;
+      {!failed && <div ref={box} className={ready ? "gis ready" : "gis"} aria-hidden={!ready} />}
+    </div>
+  );
 }
 
 function ProviderIcon({ provider }: { provider: Provider }) {

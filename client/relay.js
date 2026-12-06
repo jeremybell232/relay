@@ -1210,27 +1210,41 @@
   });
   const connectBtn = $(".connect");
   connectBtn.addEventListener("click", () => connect().catch((e) => e.message !== "Not connected" && say(e.message, true)));
+  // Grows a control open from nothing (or closes it to nothing) while it fades, so the
+  // bar changes width smoothly instead of jumping. -4px cancels the bar's gap beside it.
+  const SLIDE = { duration: 320, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+  const smooth = () => host.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function slide(el, open) {
+    if (el.dataset.open === String(open)) return; // already there, or on its way
+    el.dataset.open = String(open);
+    const settled = !el.getAnimations().length;
+    if (settled && el.hidden === !open) return; // already showing (or hidden) as wanted
+    for (const a of el.getAnimations()) a.cancel();
+    if (open) el.hidden = false;
+    if (!smooth()) return void (el.hidden = !open);
+    const cs = getComputedStyle(el);
+    const full = { width: `${el.getBoundingClientRect().width}px`, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, marginRight: cs.marginRight, opacity: 1 };
+    const none = { width: "0px", paddingLeft: "0px", paddingRight: "0px", marginRight: "-4px", opacity: 0 };
+    el.style.overflow = "hidden";
+    el.animate(open ? [none, full] : [full, none], SLIDE).finished.then(
+      () => {
+        el.style.overflow = "";
+        if (!open) el.hidden = true;
+      },
+      () => {}, // cancelled: the next slide takes over
+    );
+  }
   const showPage = () => {
     const name = pageLabel();
     const revealing = pageBox.classList.contains("loading");
     pageBox.classList.remove("loading");
     if (CLOUD) {
+      // Connected or not: the folder, page picker and Snap, or one Connect button. They
+      // trade places in one motion.
       const off = !connected();
-      if (connectBtn.hidden !== !off) {
-        connectBtn.hidden = !off;
-        pageBox.hidden = snapBtn.hidden = $(".snap-sep").hidden = off;
-        const shown = off ? connectBtn : pageBox;
-        if (host.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-          shown.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
-      }
-      const appearing = projBtn.hidden && connected();
-      projBtn.hidden = !connected();
-      // Slides open (the bar grows smoothly) instead of popping in.
-      if (appearing && host.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-        projBtn.animate(
-          [{ width: "0px", marginRight: "-4px", opacity: 0, transform: "scale(0.85)" }, { width: "38px", marginRight: "0px", opacity: 1, transform: "none" }],
-          RESIZE,
-        );
+      if (!off && pageBox.dataset.open === "false") setText(name); // sized for the real page name as it opens
+      slide(connectBtn, off);
+      for (const el of [projBtn, pageBox, $(".snap-sep"), snapBtn]) slide(el, !off);
       projBtn.dataset.tip = connected() ? `In ${conn.project.name} · Switch project` : "Switch project";
       projBtn.setAttribute("aria-label", projBtn.dataset.tip);
     }
