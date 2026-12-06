@@ -844,7 +844,6 @@
         if (EXT) conn = c;
         else setConn(c);
         loadPages();
-        say(`Connected to ${c.project.name}`);
         return c;
       })
       .finally(() => (connecting = null));
