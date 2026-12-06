@@ -1,0 +1,13 @@
+{
+  "name": "@relay/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay's data model: entities, edit operations, the reducer that applies them, undo (inverse ops), ordering keys and migrations. Plain ESM, runs in Node and the browser unbuilt.",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
