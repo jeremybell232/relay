@@ -29,7 +29,10 @@ async function toggle(tab) {
     target,
     func: () => {
       const host = document.getElementById("__relay-toolbar");
-      if (!host) return false;
+      // One shown before the extension was reloaded or updated can't reach it any
+      // more: it removes itself when asked, and a fresh one is put in its place.
+      host?.dispatchEvent(new Event("relay:ping"));
+      if (!host?.isConnected) return false;
       host.style.display = host.style.display === "none" ? "" : "none";
       return true;
     },

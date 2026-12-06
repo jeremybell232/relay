@@ -102,3 +102,35 @@ test("cloud toolbar: clicking the page picker before connecting opens Connect, w
     server.close();
   }
 });
+
+test("extension toolbar left behind by an extension reload says so, and steps aside for a fresh one", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html");
+    res.end("<!doctype html><html><body><h1>Site</h1></body></html>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    // What an orphaned content script sees: chrome.runtime without an id, and every message failing.
+    await page.eval(() => {
+      window.chrome = { runtime: { sendMessage: () => Promise.reject(new Error("Extension context invalidated.")) } };
+    });
+    const src = (await fs.readFile(path.join(REPO, "client/relay.js"), "utf8")).replace('const MODE = "local";', 'const MODE = "extension";').replaceAll('"__RELAY_CLOUD__"', '"https://relay.example"');
+    await page.eval(new Function("src", "eval(src)"), src);
+    await page.waitFor(() => document.querySelector("#__relay-toolbar")?.shadowRoot.querySelector(".snap"));
+    await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".snap").click());
+    await page.waitFor(() => /Reload this page/.test(document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".toast")?.textContent || ""));
+    // The extension's toggle pings it before showing it again: it removes itself.
+    const left = await page.eval(() => {
+      const host = document.querySelector("#__relay-toolbar");
+      host.dispatchEvent(new Event("relay:ping"));
+      return !!document.querySelector("#__relay-toolbar");
+    });
+    assert.equal(left, false);
+  } finally {
+    await chrome.close();
+    server.close();
+  }
+});

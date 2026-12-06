@@ -34,6 +34,14 @@
   const PROJECT_HINT = document.currentScript?.dataset.project || null;
   const MAX_ASSET = 2 * 1024 * 1024;
   const HOST_ID = "__relay-toolbar";
+  // In the extension: false once the extension has been reloaded or updated under us.
+  const extAlive = () => {
+    try {
+      return !!chrome.runtime?.id;
+    } catch {
+      return false;
+    }
+  };
   // The canvas tab's name; the canvas page names itself the same way.
   const CANVAS_TAB = `relay-canvas-${new URL(SERVER).port || "80"}`;
 
@@ -497,6 +505,10 @@
   const host = document.createElement("div");
   host.id = HOST_ID;
   host.style.cssText = "all:initial;position:fixed;left:0;top:0;z-index:2147483647";
+  // The extension asks an existing toolbar if it still works before showing it again
+  // (apps/extension/src/background.js); one left behind by a reload steps aside so a
+  // fresh one takes its place.
+  if (EXT) host.addEventListener("relay:ping", () => !extAlive() && host.remove());
   const root = host.attachShadow({ mode: "open" });
   // Figma-flavoured: a dark floating pill, the relay mark, a borderless name field,
   // Figma's blue for the primary action, and an icon button for the canvas.
@@ -938,7 +950,10 @@
 
   let busy = false;
   async function snap() {
-    if (busy) return;
+    if (busy || !host.isConnected) return; // not a toolbar that stepped aside (below)
+    // The extension was reloaded or updated since this toolbar was shown: it can't
+    // reach the extension any more, and every click would quietly do nothing.
+    if (EXT && !extAlive()) return say("relay was updated. Reload this page to keep snapping.", true);
     // Not connected yet: the popup has to open now, while this is still the click.
     if (CLOUD && !connected()) {
       try {
@@ -949,11 +964,15 @@
       }
     }
     if (EXT) {
-      const { allowed } = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
-      if (!allowed) {
-        const ok = confirm(`Snap pages from ${location.host} into “${conn.project.name}”?\n\nEveryone on the project's team will see the snapshots. Form fields are copied as they are, except passwords.`);
-        if (!ok) return;
-        await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true });
+      try {
+        const { allowed } = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
+        if (!allowed) {
+          const ok = confirm(`Snap pages from ${location.host} into “${conn.project.name}”?\n\nEveryone on the project's team will see the snapshots. Form fields are copied as they are, except passwords.`);
+          if (!ok) return say("Not snapped", true);
+          await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true });
+        }
+      } catch (e) {
+        return say(extAlive() ? `Snapshot failed: ${e.message || e}` : "relay was updated. Reload this page to keep snapping.", true);
       }
     }
     busy = true;
