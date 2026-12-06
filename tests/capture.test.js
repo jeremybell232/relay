@@ -178,7 +178,7 @@ test("extension: typed text is kept unless turned off for the site; hidden field
     assert.match(kept, /value="typed@example\.com"/); // on by default
     assert.match(kept, /a private note/);
     assert.doesNotMatch(kept, /secret-token/);
-    await page.waitFor(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".proj").textContent.includes("Checkout"));
+    await page.waitFor(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".proj").dataset.tip.includes("Checkout"));
     await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".snap").click());
     await page.waitFor(() => window.__sent.some((m) => m.type === "snap"));
     const html = (await page.eval(() => window.__sent)).find((m) => m.type === "snap").html;
@@ -210,7 +210,7 @@ test("extension: the first snap on a site asks in the toolbar, keeps typed text,
     const page = await extensionPage(chrome, server, worker);
     await page.eval(() => (document.querySelector("[name=q]").value = "typed"));
     const sr = () => document.querySelector("#__relay-toolbar").shadowRoot;
-    await page.waitFor(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".proj").textContent.includes("Checkout"));
+    await page.waitFor(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".proj").dataset.tip.includes("Checkout"));
     await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".snap").click());
     await page.waitFor(() => !document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".ask").hidden);
     assert.match(await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector("#relay-ask-title").textContent), /into “Checkout”/);

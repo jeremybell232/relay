@@ -658,7 +658,8 @@
       .ask .ok { background: var(--blue); }
       .ask .ok:hover { background: #0b88e2; }
       /* Cloud: the project snaps go into, before the page picker. */
-      .proj { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+      .proj { background: #383838; }
+      .proj:hover { background: #444444; }
       .proj[hidden] { display: none; }
     </style>
     <div class="stage" hidden>
@@ -682,7 +683,12 @@
         </svg>
       </span>
       <span class="sep"></span>
-      <span class="proj" hidden></span>
+      <button class="icon proj" type="button" hidden aria-label="Switch project" data-tip="Switch project">
+        <!-- Lucide: folder -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+        </svg>
+      </button>
       <label class="page" data-tip="Snap to page">
         <!-- Lucide: file -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1178,14 +1184,18 @@
   const RESIZE = { duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)" };
   // Cloud mode, before connecting: the picker is where you connect.
   const pageLabel = () => (CLOUD && !connected() ? "Connect to relay" : currentPage().name);
-  const projLabel = $(".proj");
+  // Cloud mode: which project snaps go to, and a button to pick another one.
+  const projBtn = $(".proj");
+  projBtn.addEventListener("click", () => {
+    hideTip();
+    connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
+  });
   const showPage = () => {
     const name = pageLabel();
     if (CLOUD) {
-      const proj = connected() ? conn.project.name : "";
-      projLabel.hidden = !proj;
-      projLabel.textContent = proj ? `${proj} ›` : "";
-      projLabel.title = proj ? `Snapping into ${proj}` : "";
+      projBtn.hidden = !connected();
+      projBtn.dataset.tip = connected() ? `In ${conn.project.name} · Switch project` : "Switch project";
+      projBtn.setAttribute("aria-label", projBtn.dataset.tip);
     }
     pageBox.dataset.tip = !CLOUD ? `Snap to ${name}` : connected() ? `Snap to ${conn.project.name} › ${name}` : "Choose the relay project to snap into";
     if (root.activeElement === pageInput || pageInput.value === name) return; // don't fight typing
