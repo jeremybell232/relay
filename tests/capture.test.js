@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { launchChrome, chromePath, REPO } from "./helpers.js";
+import { launchChrome, chromePath, REPO, startRelay } from "./helpers.js";
 
 test("capture keeps typed field values but never a password, even one written in the HTML", { skip: !chromePath && "no Chrome installed" }, async () => {
   const server = http.createServer((_req, res) => {
@@ -228,5 +228,52 @@ test("extension: the first snap on a site asks in the toolbar, keeps typed text,
   } finally {
     await chrome.close();
     server.close();
+  }
+});
+
+test("a snap keeps the page as it was at the click, and you can snap again while earlier ones upload", { skip: !chromePath && "no Chrome installed" }, async () => {
+  const relay = await startRelay();
+  // A slow image keeps each snap busy (inlining it) well after the click.
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/slow.svg"))
+      return setTimeout(() => res.writeHead(200, { "content-type": "image/svg+xml" }).end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'), 600);
+    res.setHeader("content-type", "text/html");
+    res.end(`<!doctype html><html><head><style>h1 { color: rgb(1, 2, 3); }</style></head>
+      <body><h1 id="t">first</h1><img src="/slow.svg"><script src="${relay.base}/relay.js"></script></body></html>`);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const chrome = await launchChrome();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitFor(() => window.relay);
+    // Three snaps in a row, changing the page (its text and its styles) straight after each.
+    const pending = await page.eval(() => {
+      const t = document.getElementById("t");
+      const sheet = document.styleSheets[0];
+      window.relay.snap();
+      t.textContent = "second";
+      sheet.insertRule("h1 { color: rgb(4, 5, 6); }", sheet.cssRules.length);
+      window.relay.snap();
+      t.textContent = "third";
+      window.relay.snap();
+      t.textContent = "changed after the last snap";
+      return document.getElementById("__relay-toolbar").shadowRoot.querySelector(".pending").textContent;
+    });
+    assert.equal(pending, "3"); // all three waiting, none lost to the first still running
+    await page.waitFor(() => document.getElementById("__relay-toolbar").shadowRoot.querySelector(".pending").hidden, { timeout: 20000 });
+    const snaps = (await relay.api("GET", "/api/snapshots")).json;
+    assert.equal(snaps.length, 3);
+    const html = await Promise.all(snaps.map((m) => fs.readFile(path.join(relay.dir, "snaps", `${m.id}.html`), "utf8")));
+    const text = html.map((h) => h.match(/<h1 id="t">([^<]*)<\/h1>/)[1]).sort();
+    assert.deepEqual(text, ["first", "second", "third"]);
+    const first = html.find((h) => h.includes(">first<"));
+    assert.doesNotMatch(first, /rgb\(4, 5, 6\)/); // the rule added after the first click isn't in it
+    assert.match(html.find((h) => h.includes(">second<")), /rgb\(4, 5, 6\)/);
+    for (const h of html) assert.match(h, /src="data:image\/svg\+xml/); // and the slow image did get inlined
+  } finally {
+    await chrome.close();
+    server.close();
+    await relay.stop();
   }
 });

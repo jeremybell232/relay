@@ -256,50 +256,67 @@
       );
     return sourceCache.get(url);
   };
-  async function sourceOf(sheet) {
-    const node = sheet.ownerNode;
-    if (node && node.localName === "style") return node.textContent;
-    if (sheet.href) return fetchText(sheet.href);
-    return null; // constructed (adopted) sheets have no text
-  }
   // Does the text still describe the sheet's rules? (@import rules aren't counted: a
   // constructed sheet ignores them.)
-  function matchesRules(text, rules) {
+  function matchesCount(text, count) {
     try {
       const probe = new CSSStyleSheet();
       probe.replaceSync(text);
-      return probe.cssRules.length === [...rules].filter((r) => r.type !== 3).length;
+      return probe.cssRules.length === count;
     } catch {
       return false;
     }
   }
-  async function sheetCss(sheet, links, docBase) {
+  // A stylesheet as it is at the moment of the snap: everything read from the live
+  // page, so the slow part (fetching source text, see sheetCss) can run afterwards
+  // while the page carries on changing.
+  function freezeSheet(sheet, docBase) {
     let rules;
     try {
       rules = sheet.cssRules;
     } catch {
-      // Cross-origin: linked instead, unless the extension can fetch its text.
-      if (!EXT || !sheet.href) return null;
-      const text = await viaExtension(sheet.href, "text");
-      if (text == null) return null;
-      const IMPORT_RE = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?([^;]*);/gi;
-      for (const [, href, media] of text.matchAll(IMPORT_RE)) links.push({ href: abs(href, sheet.href), media: media.trim() || undefined });
-      return text.replace(IMPORT_RE, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, sheet.href)}")`));
+      return { cross: true, href: sheet.href }; // cross-origin: its text is fetched later, or it's linked
     }
     const base = sheet.href || docBase;
-    const text = await sourceOf(sheet);
-    if (text == null || !matchesRules(text, rules)) return sheetText(sheet, links, docBase);
+    const node = sheet.ownerNode;
+    const cssomLinks = [];
+    return {
+      href: sheet.href,
+      base,
+      styleText: node && node.localName === "style" ? node.textContent : null,
+      count: [...rules].filter((r) => r.type !== 3).length,
+      // The CSSOM's view, for when the source text no longer matches (CSS-in-JS).
+      cssom: sheetText(sheet, cssomLinks, docBase),
+      cssomLinks,
+      imports: [...rules]
+        .filter((r) => r.type === 3) // @import
+        .map((r) => ({ href: abs(r.href, base), media: r.media && r.media.mediaText, sheet: r.styleSheet ? freezeSheet(r.styleSheet, base) : null })),
+    };
+  }
+  async function sheetCss(f, links) {
+    if (f.cross) {
+      // Cross-origin: linked instead, unless the extension can fetch its text.
+      if (!EXT || !f.href) return null;
+      const text = await viaExtension(f.href, "text");
+      if (text == null) return null;
+      const IMPORT_RE = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?([^;]*);/gi;
+      for (const [, href, media] of text.matchAll(IMPORT_RE)) links.push({ href: abs(href, f.href), media: media.trim() || undefined });
+      return text.replace(IMPORT_RE, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, f.href)}")`));
+    }
+    const text = f.styleText != null ? f.styleText : f.href ? await fetchText(f.href) : null; // constructed sheets have no text
+    if (text == null || !matchesCount(text, f.count)) {
+      links.push(...f.cssomLinks);
+      return f.cssom;
+    }
     // Imports first (each from its own source too), then this sheet's text with its
     // relative url()s made absolute against the sheet.
     let out = "";
-    for (const rule of rules) {
-      if (rule.type !== 3) continue;
-      const inner = rule.styleSheet && (await sheetCss(rule.styleSheet, links, base));
-      const media = rule.media && rule.media.mediaText;
-      if (inner == null) links.push({ href: abs(rule.href, base), media });
-      else out += media ? `@media ${media} {\n${inner}\n}\n` : inner + "\n";
+    for (const im of f.imports) {
+      const inner = im.sheet && (await sheetCss(im.sheet, links));
+      if (inner == null) links.push({ href: im.href, media: im.media });
+      else out += im.media ? `@media ${im.media} {\n${inner}\n}\n` : inner + "\n";
     }
-    const own = text.replace(/@import\s[^;]*;/gi, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, base)}")`));
+    const own = text.replace(/@import\s[^;]*;/gi, "").replace(URL_RE, (m, q, u) => (u.startsWith("data:") || u.startsWith("#") ? m : `url("${abs(u, f.base)}")`));
     return out + own;
   }
 
@@ -314,15 +331,21 @@
       .replace(/:focus-within(?![\w-])/g, ":is(:focus-within,.__relay-focus-within)")
       .replace(/:focus(?![\w-])/g, ":is(:focus,.__relay-focus)");
 
-  // Captures `d` (the page, or recursively a same-origin iframe's document).
+  // Captures `d` (the page, or recursively a same-origin iframe's document) in two
+  // parts. freeze() reads everything from the live page, at once, so the snapshot is
+  // the page at the moment you snapped; finish() does the slow part afterwards
+  // (fetching stylesheets, inlining images and fonts) from what freeze() kept, so you
+  // can carry on, and snap again, while it runs.
   // Text typed into forms (names, emails, messages) is kept, unless it's turned off for
   // the site (the extension's welcome page). Passwords and hidden fields never are.
   let keepTyped = true;
   const BUTTON_INPUT = /^(submit|button|reset|image)$/i;
-  async function capture(d = document) {
+  const capture = (d = document) => finish(freeze(d));
+  function freeze(d = document) {
     const pageBase = d.baseURI;
     const live = d.documentElement;
     const clone = live.cloneNode(true);
+    const frames = []; // [the frame in the copy, its own frozen page]
 
     // 1. Copy live state into the clone. Both lists line up because the clone
     //    hasn't been touched yet.
@@ -380,7 +403,7 @@
         } catch {} // tainted canvas: leave it blank
       } else if ((tag === "iframe" || tag === "frame") && frameDoc(el)) {
         // Same-origin frame: freeze it too and embed it inline. The canvas restores its scroll.
-        c.setAttribute("srcdoc", await capture(frameDoc(el)));
+        frames.push([c, freeze(frameDoc(el))]);
         c.removeAttribute("src");
         c.setAttribute("sandbox", "allow-same-origin");
         c.setAttribute("data-relay-scroll", `${el.contentWindow.scrollX},${el.contentWindow.scrollY}`);
@@ -438,26 +461,43 @@
     };
     strip(clone);
 
-    // 3. Styles: replace every <style>/<link> with the CSSOM's view of it, in order.
+    // 3. Styles: every <style>/<link> is replaced, in order, by its CSS (in finish()).
     clone.querySelectorAll('style, link[rel~="stylesheet"]').forEach((n) => {
       if (!n.closest("template")) n.remove();
     });
-    const head = clone.querySelector("head") || clone.insertBefore(document.createElement("head"), clone.firstChild);
-    const sheets = [...d.styleSheets, ...(d.adoptedStyleSheets || [])];
-    const fonts = usedFonts(d);
-    const styleNodes = [];
-    for (const sheet of sheets) {
+    const sheets = [];
+    for (const sheet of [...d.styleSheets, ...(d.adoptedStyleSheets || [])]) {
       if (sheet.disabled) continue;
       const node = sheet.ownerNode;
       if (node && node.closest && node.closest(`#${HOST_ID}`)) continue;
+      sheets.push({ f: freezeSheet(sheet, pageBase), media: sheet.media && sheet.media.mediaText });
+    }
+    const win = d.defaultView || window;
+    const dt = d.doctype;
+    return {
+      clone,
+      pageBase,
+      frames,
+      sheets,
+      fonts: usedFonts(d),
+      viewport: { innerWidth: win.innerWidth, innerHeight: win.innerHeight }, // what vh units meant
+      doctype: dt ? `<!DOCTYPE ${dt.name}${dt.publicId ? ` PUBLIC "${dt.publicId}"` : ""}${dt.systemId ? ` "${dt.systemId}"` : ""}>` : "",
+    };
+  }
+
+  async function finish({ clone, pageBase, frames, sheets, fonts, viewport, doctype }) {
+    const head = clone.querySelector("head") || clone.insertBefore(document.createElement("head"), clone.firstChild);
+    await Promise.all(frames.map(async ([c, inner]) => c.setAttribute("srcdoc", await finish(inner))));
+
+    const styleNodes = [];
+    for (const { f, media } of sheets) {
       const links = [];
-      const text = await sheetCss(sheet, links, pageBase);
-      const media = sheet.media && sheet.media.mediaText;
+      const text = await sheetCss(f, links);
       for (const l of links) styleNodes.push({ link: l.href, media: l.media });
       if (text == null) {
-        if (sheet.href) styleNodes.push({ link: sheet.href, media });
+        if (f.href) styleNodes.push({ link: f.href, media });
       } else {
-        styleNodes.push({ css: markStates(freezeViewportUnits(await inlineCssUrls(pruneFonts(text, fonts), pageBase), d.defaultView || window)), media });
+        styleNodes.push({ css: markStates(freezeViewportUnits(await inlineCssUrls(pruneFonts(text, fonts), pageBase), viewport)), media });
       }
     }
     for (const s of styleNodes) {
@@ -489,7 +529,7 @@
 
     for (const n of clone.querySelectorAll("[style]")) {
       const v = n.getAttribute("style");
-      if (/v(h|min|max)\b/i.test(v)) n.setAttribute("style", freezeViewportUnits(v, d.defaultView || window));
+      if (/v(h|min|max)\b/i.test(v)) n.setAttribute("style", freezeViewportUnits(v, viewport));
     }
 
     // 5. Anything left relative resolves against the original page.
@@ -501,11 +541,6 @@
       meta.setAttribute("charset", "utf-8");
       head.prepend(meta);
     }
-
-    const dt = d.doctype;
-    const doctype = dt
-      ? `<!DOCTYPE ${dt.name}${dt.publicId ? ` PUBLIC "${dt.publicId}"` : ""}${dt.systemId ? ` "${dt.systemId}"` : ""}>`
-      : "";
     return doctype + "\n" + clone.outerHTML;
   }
 
@@ -550,18 +585,20 @@
       input, .sizer { line-height: 16px; }
       .snap { background: var(--blue); }
       .snap:hover { background: #0b88e2; }
-      /* While snapping, the camera turns into a spinner. */
-      .snap .spinner { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #ffffff59; border-top-color: #fff;
-        animation: relay-spin 700ms linear infinite; }
+      /* Snaps still uploading: a count on the button's corner, ringed by a spinner. */
+      .snap { position: relative; }
+      .snap .pending { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+        background: #fff; color: var(--blue); font-size: 10px; font-weight: 600; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+      .snap .pending::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid transparent; border-top-color: var(--blue);
+        animation: relay-spin 800ms linear infinite; }
+      .snap .pending[hidden] { display: none; }
       .snap .done-mark { display: none; stroke-width: 2; }
-      .snap.busy svg, .snap.done svg { display: none; }
-      .snap.busy .spinner { display: block; }
+      .snap.done svg { display: none; }
       /* Snapped: a checkmark for a moment, then the camera again. */
       .snap.done .done-mark { display: block; animation: relay-pop 220ms cubic-bezier(0.2, 0, 0, 1); }
       @keyframes relay-pop { from { transform: scale(0.6); opacity: 0; } }
-      .snap.busy:disabled { opacity: 1; }
       @keyframes relay-spin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .snap .spinner { animation-duration: 1600ms; } }
+      @media (prefers-reduced-motion: reduce) { .snap .pending::after { animation-duration: 1600ms; } }
       /* Screen sizes: a recessed segmented group, like Figma's. */
       .devices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #383838; }
       .device { width: 34px; height: 34px; border-radius: 6px; color: var(--muted); }
@@ -740,7 +777,7 @@
           <path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" />
           <circle cx="12" cy="13" r="3" />
         </svg>
-        <span class="spinner" aria-hidden="true"></span>
+        <span class="pending" aria-hidden="true" hidden></span>
         <!-- Lucide: check -->
         <svg class="done-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 6 9 17l-5-5" />
@@ -1061,87 +1098,127 @@
     (EXT ? chrome.runtime.sendMessage({ type: "api", path: "/failures", method: "POST", body }) : cloudApi("/failures", { method: "POST", body })).catch(() => {});
   }
 
-  let busy = false;
+  // Snapping only takes the moment it needs to freeze the page (freeze()). The rest,
+  // finishing the copy and uploading it, waits here and runs one snap at a time, oldest
+  // first, while you carry on and snap again. The snap button counts what's still going.
+  const queue = [];
+  let working = false;
+  let starting = false; // between the click and the freeze (connecting, asking about the site)
   async function snap() {
-    if (busy || !host.isConnected || !askBox.hidden) return; // not a toolbar that stepped aside (below), nor while asking
+    if (starting || !host.isConnected || !askBox.hidden) return; // not a toolbar that stepped aside (below), nor while asking
     // The extension was reloaded or updated since this toolbar was shown: it can't
     // reach the extension any more, and every click would quietly do nothing.
     if (EXT && !extAlive()) return say("relay was updated. Reload this page to keep snapping.", true);
-    // Not connected yet: the popup has to open now, while this is still the click.
-    if (CLOUD && !connected()) {
-      try {
-        await connect();
-      } catch (e) {
-        if (e.message !== "Not connected") say(e.message, true);
-        return;
-      }
-    }
-    if (EXT) {
-      try {
-        const site = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
-        if (site.allowed) keepTyped = !!site.keepTyped;
-        else {
-          const answer = await askSite(conn.project.name);
-          if (!answer) return say("Not snapped", true);
-          keepTyped = answer.keepTyped;
-          await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true, keepTyped });
-        }
-      } catch (e) {
-        return say(extAlive() ? `Snapshot failed: ${e.message || e}` : "relay was updated. Reload this page to keep snapping.", true);
-      }
-    }
-    busy = true;
-    snapBtn.disabled = true;
-    snapBtn.classList.add("busy");
-    snapBtn.setAttribute("aria-busy", "true");
-    clearTimeout(doneTimer);
-    snapBtn.classList.remove("done");
-    let stage = "capture";
-    let bytes = null;
+    starting = true;
     try {
+      // Not connected yet: the popup has to open now, while this is still the click.
+      if (CLOUD && !connected()) {
+        try {
+          await connect();
+        } catch (e) {
+          if (e.message !== "Not connected") say(e.message, true);
+          return;
+        }
+      }
+      if (EXT) {
+        try {
+          const site = await chrome.runtime.sendMessage({ type: "site", origin: location.origin });
+          if (site.allowed) keepTyped = !!site.keepTyped;
+          else {
+            const answer = await askSite(conn.project.name);
+            if (!answer) return say("Not snapped", true);
+            keepTyped = answer.keepTyped;
+            await chrome.runtime.sendMessage({ type: "site", origin: location.origin, allow: true, keepTyped });
+          }
+        } catch (e) {
+          return say(extAlive() ? `Snapshot failed: ${e.message || e}` : "relay was updated. Reload this page to keep snapping.", true);
+        }
+      }
       // In tablet/mobile mode, capture the page inside the device frame at that size.
       const doc = deviceDoc() || document;
       const win = doc.defaultView;
-      const html = await capture(doc);
-      stage = "upload";
-      bytes = html.length;
-      const meta = {
-        url: win.location.href,
-        title: doc.title,
-        viewport: { w: win.innerWidth, h: win.innerHeight },
-        scroll: { x: win.scrollX, y: win.scrollY },
-        docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
-        page: pageId(),
-      };
-      if (CLOUD) {
-        await cloudSnap(html, meta);
-        return showDone();
+      let frozen;
+      try {
+        frozen = freeze(doc);
+      } catch (e) {
+        return failed(e, "capture", null);
       }
-      const res = await fetch(`${SERVER}/api/snapshots`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ html, meta }),
+      queue.push({
+        frozen,
+        meta: {
+          url: win.location.href,
+          title: doc.title,
+          viewport: { w: win.innerWidth, h: win.innerHeight },
+          scroll: { x: win.scrollX, y: win.scrollY },
+          docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
+          page: pageId(),
+        },
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-      const saved = await res.json().catch(() => ({}));
-      // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
-      if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
-      else showDone();
-    } catch (e) {
-      say(`Snapshot failed: ${e.message || e}`, true);
-      console.error("[relay]", e);
-      if (CLOUD) reportFailure(stage, String(e.message || e), bytes);
+      showDone();
+      showPending();
+      work();
     } finally {
-      busy = false;
-      snapBtn.disabled = false;
-      snapBtn.classList.remove("busy");
-      snapBtn.removeAttribute("aria-busy");
+      starting = false;
     }
   }
+
+  async function work() {
+    if (working) return;
+    working = true;
+    while (queue.length) {
+      const { frozen, meta } = queue[0];
+      let stage = "capture";
+      let bytes = null;
+      try {
+        const html = await finish(frozen);
+        stage = "upload";
+        bytes = html.length;
+        if (CLOUD) await cloudSnap(html, meta);
+        else {
+          const res = await fetch(`${SERVER}/api/snapshots`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ html, meta }),
+          });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+          const saved = await res.json().catch(() => ({}));
+          // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
+          if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
+        }
+      } catch (e) {
+        failed(e, stage, bytes);
+      }
+      queue.shift();
+      showPending();
+    }
+    working = false;
+  }
+  function failed(e, stage, bytes) {
+    say(`Snapshot failed: ${e.message || e}`, true);
+    console.error("[relay]", e);
+    if (CLOUD) reportFailure(stage, String(e.message || e), bytes);
+  }
+  // How many snaps are still being finished or uploaded, on the snap button.
+  function showPending() {
+    const n = queue.length;
+    const badge = $(".pending");
+    badge.hidden = !n;
+    badge.textContent = n > 9 ? "9+" : String(n);
+    snapBtn.setAttribute("aria-busy", String(!!n));
+    snapBtn.dataset.tip = n ? `Snap · ${n} uploading` : "Snap";
+  }
+  // Leaving the page would lose snaps that haven't gone up yet: the browser asks first.
+  addEventListener("beforeunload", (e) => {
+    if (!queue.length) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
 
   // Done: the snap button shows a checkmark for a moment (no message).
   let doneTimer;
   function showDone() {
+    snapBtn.classList.remove("done");
+    void snapBtn.offsetWidth; // a snap right after another shows its checkmark again
     snapBtn.classList.add("done");
     snapBtn.setAttribute("aria-label", "Snapped");
     clearTimeout(doneTimer);
