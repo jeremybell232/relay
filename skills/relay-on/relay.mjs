@@ -768,7 +768,7 @@ async function simStatus() {
   // `project`: this folder already uses relay (it has a .relay folder), so a band may
   // offer to snap into it; a folder that never has shouldn't get one by a stray click.
   const target = await snapTarget();
-  const out = { project: !!(await relayDir(ROOT)) || target.kind === "cloud", target, booted: [], relay: null, canvas: null, pages: [] };
+  const out = { project: !!(await relayDir(ROOT)) || target.kind === "cloud", target, booted: [], relay: null, canvas: null, pages: [], activePage: null };
   if (process.platform !== "darwin") return out;
   try {
     const list = JSON.parse(await simctl("list", "devices", "booted", "-j")).devices;
@@ -782,6 +782,7 @@ async function simStatus() {
     out.canvas = `http://localhost:${port}/`;
     const doc = await fetch(`http://localhost:${port}/api/canvas`, { signal: AbortSignal.timeout(800) }).then((r) => r.json()).catch(() => null);
     out.pages = (doc?.pages || []).map((p) => ({ id: p.id, name: p.name || "Untitled" }));
+    out.activePage = doc?.activePage || null;
   }
   if (target.kind === "cloud") {
     out.canvas = target.url; // the canvas lives in the cloud
@@ -789,6 +790,7 @@ async function simStatus() {
       const { linkFor, cloudPages } = await serverModule("cloud-link.js");
       const doc = await cloudPages(await linkFor(ROOT)).catch(() => null);
       out.pages = (doc?.pages || []).map((p) => ({ id: p.id, name: p.name || "Untitled" }));
+      out.activePage = doc?.activePage || null;
     }
   }
   return out;
