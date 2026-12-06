@@ -634,7 +634,7 @@
         box-shadow: 0 4px 12px #00000040;
         opacity: 0; transform: translate(-50%, 2px); transition: opacity 120ms, transform 120ms; pointer-events: none; }
       .tip.show { opacity: 1; transform: translate(-50%, 0); }
-      .tip::after { content: ""; position: absolute; left: 50%; top: calc(100% - 1px); width: 10px; height: 6px; transform: translateX(-50%);
+      .tip::after { content: ""; position: absolute; left: var(--tail, 50%); top: calc(100% - 1px); width: 10px; height: 6px; transform: translateX(-50%);
         background: #1e1e1e; clip-path: polygon(0 0, 100% 0, 50% 100%); }
       .tip kbd { margin-left: 8px; font: inherit; color: #ffffff73; }
       /* Docked in a top corner: tooltip below the bar, tail pointing up. */
@@ -1441,7 +1441,15 @@
       clearTimeout(tipTimer);
       tipTimer = setTimeout(() => {
         tip.replaceChildren(el.dataset.tip, ...(el.dataset.key ? [Object.assign(document.createElement("kbd"), { textContent: el.dataset.key })] : []));
-        tip.style.left = `${Math.round(el.offsetLeft + el.offsetWidth / 2)}px`;
+        // Centred on the control, but at least 8px inside the window; the tail still
+        // points at the control.
+        const r = el.getBoundingClientRect();
+        const box = tip.offsetParent.getBoundingClientRect();
+        const w = tip.offsetWidth;
+        const want = r.left + r.width / 2;
+        const at = Math.max(8 + w / 2, Math.min(innerWidth - 8 - w / 2, want));
+        tip.style.left = `${Math.round(at - box.left)}px`;
+        tip.style.setProperty("--tail", `${Math.round(Math.max(10, Math.min(w - 10, w / 2 + want - at)))}px`);
         tip.classList.add("show");
       }, 400);
     });

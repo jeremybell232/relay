@@ -1968,13 +1968,21 @@ function selectionBox() {
 document.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
 // Figma-style tooltips: name plus shortcut, above the hovered control.
 const tip = $("#tip");
+// Centres the tooltip on the control, but at least 8px inside the window; the tail
+// still points at the control.
+function placeTip(r) {
+  const w = tip.offsetWidth;
+  const want = r.left + r.width / 2;
+  const at = Math.max(8 + w / 2, Math.min(innerWidth - 8 - w / 2, want));
+  tip.style.left = `${Math.round(at - w / 2)}px`;
+  tip.style.setProperty("--tail", `${Math.round(Math.max(10, Math.min(w - 10, w / 2 + want - at)))}px`);
+}
 for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   el.addEventListener("pointerenter", () => {
     tip.replaceChildren(el.dataset.tip, ...(el.dataset.key ? [Object.assign(document.createElement("kbd"), { textContent: el.dataset.key })] : []));
     tip.classList.remove("below"); // toolbar tips sit above, tail down
     tip.hidden = false;
-    const r = el.getBoundingClientRect();
-    tip.style.left = `${Math.round(Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2))}px`;
+    placeTip(el.getBoundingClientRect());
     // Measured from the toolbar's edge (not the button's), so the tail clears the bar.
     const bar = el.closest(".toolbar").getBoundingClientRect();
     tip.style.top = `${Math.round(bar.top - tip.offsetHeight - 8)}px`; // whole pixels keep edges crisp
@@ -2316,7 +2324,7 @@ for (const el of document.querySelectorAll(".side-head [data-tip]")) {
     tip.classList.add("below");
     tip.hidden = false;
     const r = el.getBoundingClientRect();
-    tip.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2)))}px`;
+    placeTip(r);
     tip.style.top = `${Math.round(r.bottom + 8)}px`;
   });
   el.addEventListener("pointerleave", () => {

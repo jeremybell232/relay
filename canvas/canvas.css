@@ -230,7 +230,7 @@ body.is-view-only .toolbar .tidy { display: none; }
 }
 .tip::after {
   /* Overlaps the box by 1px so no hairline seam shows where they meet. */
-  content: ""; position: absolute; left: 50%; top: calc(100% - 1px); width: 10px; height: 6px; transform: translateX(-50%);
+  content: ""; position: absolute; left: var(--tail, 50%); top: calc(100% - 1px); width: 10px; height: 6px; transform: translateX(-50%);
   background: #1e1e1e; clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .tip[hidden] { display: none; }
