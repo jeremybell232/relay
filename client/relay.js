@@ -315,10 +315,9 @@
       .replace(/:focus(?![\w-])/g, ":is(:focus,.__relay-focus)");
 
   // Captures `d` (the page, or recursively a same-origin iframe's document).
-  // Text typed into forms (names, emails, messages): kept on your own site (the CLI or
-  // the snippet); with the extension, on other people's sites, only if you allow it for
-  // that site. Passwords and hidden fields are never kept.
-  let keepTyped = !EXT;
+  // Text typed into forms (names, emails, messages) is kept, unless it's turned off for
+  // the site (the extension's welcome page). Passwords and hidden fields never are.
+  let keepTyped = true;
   const BUTTON_INPUT = /^(submit|button|reset|image)$/i;
   async function capture(d = document) {
     const pageBase = d.baseURI;
@@ -651,9 +650,7 @@
       :host([data-corner^="top"]) .ask { bottom: auto; top: calc(100% + 8px); }
       :host([data-corner$="left"]) .ask { right: auto; left: 0; }
       .ask h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; line-height: 1.35; }
-      .ask p { margin: 0 0 10px; color: var(--muted); }
-      .ask label { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; cursor: pointer; }
-      .ask label input { width: auto; height: auto; margin: 2px 0 0; padding: 0; accent-color: var(--blue); }
+      .ask p { margin: 0 0 12px; color: var(--muted); }
       .ask .actions { display: flex; justify-content: flex-end; gap: 6px; }
       .ask .actions button { height: 30px; padding: 0 12px; font-size: 12px; font-weight: 500; }
       .ask .cancel { background: #383838; }
@@ -671,8 +668,7 @@
     <div class="toast" part="toast"></div>
     <div class="ask" role="dialog" aria-modal="false" aria-labelledby="relay-ask-title" hidden>
       <h2 id="relay-ask-title"></h2>
-      <p>Everyone on the project's team will see these snapshots. Passwords are never copied.</p>
-      <label><input type="checkbox" class="ask-typed" /><span>Include text typed into forms on this site</span></label>
+      <p>Everyone on the project's team will see these snapshots.</p>
       <div class="actions"><button type="button" class="cancel">Cancel</button><button type="button" class="ok">Snap</button></div>
     </div>
     <div class="tip" role="tooltip"></div>
@@ -991,8 +987,6 @@
   function askSite(projectName) {
     return new Promise((resolve) => {
       $("#relay-ask-title").textContent = `Snap ${location.host ? `pages from ${location.host}` : "local files"} into “${projectName}”?`;
-      const typed = $(".ask-typed");
-      typed.checked = false;
       askBox.hidden = false;
       const ok = $(".ask .ok");
       ok.focus();
@@ -1003,7 +997,7 @@
         resolve(v);
       };
       const onClick = (e) => {
-        if (e.target.closest(".ok")) done({ keepTyped: typed.checked });
+        if (e.target.closest(".ok")) done({ keepTyped: true });
         else if (e.target.closest(".cancel")) done(null);
       };
       const onKey = (e) => {
