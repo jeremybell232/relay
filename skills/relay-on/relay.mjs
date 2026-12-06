@@ -15,7 +15,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import net from "node:net";
 import os from "node:os";
 import { execFile, spawn } from "node:child_process";
@@ -229,7 +229,8 @@ async function startRelay(port) {
   if (running?.root === ROOT) {
     // Running for this project — but on the current code? If relay was updated since it
     // started, restart it so the canvas and server agree (e.g. undoing a deleted frame).
-    const current = String((await fs.stat(RELAY_BIN)).mtimeMs);
+    const { codeVersion } = await import(pathToFileURL(path.resolve(path.dirname(RELAY_BIN), "../packages/server/src/code-version.js")).href).catch(() => ({}));
+    const current = codeVersion ? codeVersion(path.resolve(path.dirname(RELAY_BIN), "..")) : String((await fs.stat(RELAY_BIN)).mtimeMs);
     if (running.code === current) return "already running";
     await fetch(`http://localhost:${port}/api/shutdown`, { method: "POST", signal: AbortSignal.timeout(800) }).catch(() => {});
     for (let i = 0; i < 40 && (await listening(port)); i++) await new Promise((r) => setTimeout(r, 50));

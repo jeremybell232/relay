@@ -11,6 +11,7 @@ import { execFile, spawn } from "node:child_process";
 import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
 import { LocalProject } from "../packages/server/src/local-project.js";
+import { codeVersion, serverFiles } from "../packages/server/src/code-version.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -31,9 +32,9 @@ Add to the page you're developing:
   process.exit(0);
 }
 
-// Which version of relay's code this server is running (its file's modification
-// time), so /relay:relay-on can spot a stale server and restart it.
-const CODE_VERSION = String((await fs.stat(fileURLToPath(import.meta.url))).mtimeMs);
+// Which version of relay's code this server is running (the newest modification time
+// of its files), so /relay:relay-on can spot a stale server and restart it.
+const CODE_VERSION = codeVersion(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
 
 const ROOT_DIR = path.resolve(flag("dir", process.cwd()));
 const OPEN = args.includes("--open");
@@ -686,7 +687,7 @@ server.listen(PORT, "127.0.0.1", () => {
 // would keep serving the old server code next to the new page and canvas code, so it
 // restarts itself: stop listening, then start a fresh copy with the same arguments.
 let restarting = false;
-watchFile(fileURLToPath(import.meta.url), { interval: 2000 }, (now, before) => {
+const onCodeChange = (now, before) => {
   if (restarting || now.mtimeMs === before.mtimeMs || !now.mtimeMs) return;
   restarting = true;
   console.log("relay: code updated, restarting…");
@@ -700,4 +701,5 @@ watchFile(fileURLToPath(import.meta.url), { interval: 2000 }, (now, before) => {
     process.exit(0);
   });
   server.closeAllConnections(); // open canvases and toolbars hold event streams; they reconnect
-});
+};
+for (const file of serverFiles(ROOT)) watchFile(file, { interval: 2000 }, onCodeChange);

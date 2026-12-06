@@ -148,7 +148,7 @@ light/dark switch and the zoom level.
 | ⌘C / ⌘X / ⌘V (or right-click → Cut, Copy) | copy or cut the selected snapshots with their annotations; paste into the middle of the view, arrangement kept (again without moving the view nudges each one down and right; the first paste after a cut moves the originals) |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
 | double-click a snapshot's name | rename it in place |
-| ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo (Ctrl on Windows): annotations, moves, deletes, pastes and duplicates, renames, tidying, reordering, and pages. Undo only takes away what you did in this tab: snapshots that arrived meanwhile from the toolbar or another tab stay. |
+| ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo (Ctrl on Windows): annotations, moves, deletes, pastes and duplicates, renames, tidying, reordering, and pages. Undo only takes away what you did in this tab: changes made meanwhile in another tab (a move, a rename, a new snapshot from the toolbar) stay. |
 
 Annotations work like Figma's. Each one is a card in a column just outside the snapshot, on the side
 of the frame its element is closer to, joined to it by a thin dashed grey line. The line ends in a small dot on the
@@ -175,6 +175,10 @@ card to scroll them.
 
 New snapshots appear immediately. Snapshots of the same URL go in the same row; a new URL starts a
 new row.
+
+Several canvas tabs on one project stay in step: a change in one (moving a frame, renaming a
+page, adding a note) shows in the others within a moment, and two tabs editing at once keep
+both changes. If relay restarts or the laptop sleeps, open canvases catch up when they reconnect.
 
 ### Pages
 
@@ -246,7 +250,7 @@ over automatically.
 ```
 <project>.relay/canvas.html       open this: live canvas if relay is running, otherwise view only
 <project>.relay/.gitignore        "*": the folder ignores itself, and no tracked file is touched
-<project>.relay/canvas.json       theme and pages; each page has its camera, card positions and annotations
+<project>.relay/canvas.json       theme and pages; each page has its camera, card positions, list order and annotations
 <project>.relay/snaps/<id>.html   frozen page
 <project>.relay/snaps/<id>.json   url, title, label, viewport, scroll position, time, page height
 <project>.relay/snaps/<id>.webp   picture of the page, shown when zoomed out (see Performance)
@@ -259,3 +263,27 @@ Options: `relay --port 4401 --dir ../other-project --open`.
 A running relay restarts itself when its own code changes (a plugin update, a `git pull`), on the same
 port and folder, so it never serves old server code next to new page and canvas code. Open canvases
 and toolbars reconnect by themselves.
+
+## Development
+
+```
+npm test        server API, canvas (in headless Chrome) and core tests; no dependencies to install
+npm run demo    the checklist demo app on :5180 with relay on :4400
+```
+
+How the pieces fit:
+- **`packages/core`** is the data model shared by everything: pages, placements (where a snapshot
+  sits), snapshots and annotations, changed only by **edit ops** (create, patch, delete, restore).
+  It also has undo (each op's inverse), ordering keys, the replica a client keeps (confirmed state
+  plus its own unconfirmed ops), and the conversion to and from `canvas.json`'s page-shaped format.
+  Plain ES modules: Node and the browser load them unbuilt.
+- **The server** (`bin/relay.js`, with `packages/server`) keeps the project in memory, applies ops
+  in one order, writes `canvas.json`, and sends ops to open canvases as events
+  (`GET /api/state`, `GET`/`POST /api/ops`, `/api/events`).
+- **The canvas** (`canvas/`) edits its page-shaped view as before; saving turns the change into ops.
+  It reaches its project only through a **store** (`canvas/store-local.js` documents the
+  interface), so the same canvas can run against the local server, or against another backend that
+  a host page provides as `window.RELAY_STORE`.
+
+This is groundwork for team projects in the cloud, a web app and a desktop app for Mac and Windows.
+
