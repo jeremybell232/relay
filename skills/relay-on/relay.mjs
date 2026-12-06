@@ -715,7 +715,28 @@ async function simSnap() {
   return out;
 }
 
-const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots, sim: simSnap }[cmd];
+// What a Snap button needs to know, quickly and without starting anything: the running
+// simulators, this project's relay (if it's running) and its canvas pages.
+async function simStatus() {
+  const out = { booted: [], relay: null, canvas: null, pages: [] };
+  if (process.platform !== "darwin") return out;
+  try {
+    const list = JSON.parse(await simctl("list", "devices", "booted", "-j")).devices;
+    out.booted = Object.values(list).flat().filter((d) => d.state === "Booted").map((d) => ({ name: d.name, udid: d.udid }));
+  } catch {} // no Xcode: nothing running
+  let port = null;
+  for (const s of await runningServers()) if (s.root === ROOT) port = s.port;
+  for (let p = 4400; !port && p < 4420; p++) if ((await listening(p)) && (await relayAt(p))?.root === ROOT) port = p;
+  if (port) {
+    out.relay = port;
+    out.canvas = `http://localhost:${port}/`;
+    const doc = await fetch(`${out.canvas}api/canvas`, { signal: AbortSignal.timeout(800) }).then((r) => r.json()).catch(() => null);
+    out.pages = (doc?.pages || []).map((p) => ({ id: p.id, name: p.name || "Untitled" }));
+  }
+  return out;
+}
+
+const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots, sim: simSnap, "sim-status": simStatus }[cmd];
 if (!run) {
   console.error(`Unknown command "${cmd}". Use add, off, sim, snapshots or rename.`);
   process.exit(1);
