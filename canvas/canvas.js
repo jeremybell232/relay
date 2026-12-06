@@ -2186,6 +2186,25 @@ document.getElementById("frames").addEventListener("mouseover", (e) => {
 document.getElementById("frames").addEventListener("mouseout", (e) => {
   if (e.target.closest(".el-row") && !e.relatedTarget?.closest?.(".el-row")) setHover(null, true);
 });
+// Scrolling (trackpad, wheel, keys) moves new lines under a pointer that stays put, and
+// the browser doesn't hover them until the pointer moves: hover whatever line is under it.
+{
+  const section = document.querySelector(".frames-section");
+  let pointer = null;
+  let still = 0;
+  section.addEventListener("pointermove", (e) => (pointer = { x: e.clientX, y: e.clientY }), { passive: true });
+  section.addEventListener("pointerleave", () => (pointer = null));
+  section.addEventListener("scroll", () => {
+    section.classList.add("scrolling");
+    clearTimeout(still);
+    still = setTimeout(() => section.classList.remove("scrolling"), 150);
+    if (!pointer) return;
+    const row = document.elementFromPoint(pointer.x, pointer.y)?.closest?.(".el-row");
+    if (row?._el) setHover({ snap: row._snap, path: pathOfElement(row._el), label: describe(row._el) }, true);
+    else if (hover) setHover(null, true);
+    markTreeHover();
+  }, { passive: true });
+}
 
 // ------------------------------------------------------------------ sidebar
 //

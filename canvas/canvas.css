@@ -396,12 +396,15 @@ body.is-view-only #add-page { display: none; }
 .frame-caret svg { width: 12px; height: 12px; stroke-width: 2; transition: transform 160ms ease; }
 .row.frame[aria-expanded="true"] .frame-caret svg { transform: rotate(90deg); }
 .frames-section { overflow: auto; } /* long lines scroll sideways */
-.el-tree { list-style: none; padding: 2px 0 6px; font: 400 12px/24px var(--font-sans); letter-spacing: -0.003em; color: var(--side-fg); }
+/* As wide as its longest line, so every line's highlight runs the full width, scrolled sideways or not. */
+.el-tree { width: max-content; min-width: 100%; list-style: none; padding: 2px 0 6px; font: 400 12px/24px var(--font-sans); letter-spacing: -0.003em; color: var(--side-fg); }
 .el-row {
   position: relative; padding-left: calc(24px + var(--d, 0) * 14px); padding-right: 12px; white-space: nowrap;
   width: max-content; min-width: 100%; border-radius: 6px; cursor: default; transition: background var(--dur-fast);
 }
 .el-row:hover { background: var(--side-hover); }
+/* While the list scrolls the browser's :hover lags behind; the canvas script marks the line under the pointer instead. */
+.frames-section.scrolling .el-row:hover:not(.hovered) { background: none; }
 .el-row.hovered { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 12%, transparent); }
 /* The element being (or last) annotated: selected, a stronger blue. */
 .el-row.selected, .el-row.selected:hover { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 24%, transparent); }
