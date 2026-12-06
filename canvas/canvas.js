@@ -2937,20 +2937,24 @@ function themeFromColour(hex) {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) < 0.4 ? "dark" : "light";
 }
 
-// Remembered per canvas in this browser, so the next visit starts in the right one
-// (index.html's inline script; relay cloud's page sets it from the project).
-const THEME_KEY = `relay:theme:${location.host}${location.pathname}`;
+// Light or dark is each person's own choice, like where they are on the canvas: saved
+// with their prefs for this canvas, never shared (one person's dark mode isn't
+// everyone's). A canvas you haven't picked one on starts in the one you last chose in
+// this browser, else your system's.
+const THEME_KEY = "relay:theme";
+const isTheme = (t) => t === "dark" || t === "light";
+let myTheme = null; // picked on this canvas
+function lastTheme() {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return isTheme(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
 function applyTheme() {
   const before = document.documentElement.dataset.theme; // set before the page was drawn
-  const theme =
-    doc.theme === "dark" || doc.theme === "light" ? doc.theme
-    : !loaded && (before === "dark" || before === "light") ? before // not loaded yet: keep it
-    : systemDark.matches ? "dark" : "light";
-  if (loaded) {
-    try {
-      localStorage.setItem(THEME_KEY, doc.theme === "dark" || doc.theme === "light" ? doc.theme : "");
-    } catch {}
-  }
+  const theme = myTheme || (!loaded && isTheme(before) ? before : lastTheme() || (systemDark.matches ? "dark" : "light"));
   document.documentElement.dataset.theme = theme;
   viewport.dataset.tone = theme; // annotation cards and connectors follow
   const next = theme === "dark" ? "light" : "dark";
@@ -2959,9 +2963,12 @@ function applyTheme() {
 }
 
 themeButton.addEventListener("click", () => {
-  doc.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  myTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem(THEME_KEY, myTheme);
+  } catch {}
   applyTheme();
-  save();
+  if (!VIEW_ONLY && !STATIC) store.savePrefs({ theme: myTheme });
 });
 systemDark.addEventListener("change", applyTheme);
 
@@ -3033,7 +3040,10 @@ function normalise(saved) {
 }
 
 async function load() {
-  if (STATIC) doc = normalise(STATIC.canvas);
+  if (STATIC) {
+    doc = normalise(STATIC.canvas);
+    if (isTheme(STATIC.canvas?.theme)) myTheme = STATIC.canvas.theme;
+  }
   const [loadedState, list] = STATIC
     ? [null, STATIC.snapshots]
     : await Promise.all([store.state(), store.snapshots()]);
@@ -3041,6 +3051,7 @@ async function load() {
     rep = new core.Replica(loadedState.state, loadedState.seq);
     docBase = structuredClone(loadedState.state);
     doc = normalise(core.toV2(loadedState.state, loadedState.prefs));
+    if (isTheme(loadedState.prefs?.theme)) myTheme = loadedState.prefs.theme;
   }
   loaded = true;
   for (const meta of list) {

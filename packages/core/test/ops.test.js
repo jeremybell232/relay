@@ -190,3 +190,13 @@ test("reordering re-keys only what moved", () => {
   assert.equal(moved.filter((k, i) => k !== ["c", "b", "d"][i]).length, 1);
   assert.ok(moved[0] < moved[1] && moved[1] < moved[2]);
 });
+
+test("theme is each person's own: in their prefs, never a change to the project", () => {
+  const { state, prefs } = fromV2({ version: 2, theme: "dark", pages: [{ id: "p1", name: "Page 1", layout: {}, annotations: [] }] });
+  assert.equal(prefs.theme, "dark"); // a local canvas's saved theme is its one user's
+  // Someone else's view of the same project, with their own theme.
+  const theirs = toV2(state, { theme: "light" });
+  assert.equal(theirs.theme, "light");
+  // Their document going back as ops never touches the project.
+  assert.deepEqual(diff(state, fromV2Over(state, theirs)), []);
+});

@@ -19,7 +19,8 @@ export function fromV2(doc) {
     : [{ id: "p1", name: "Page 1", camera: doc.camera || null, layout: doc.layout || {}, annotations: doc.annotations || [] }];
   const state = emptyState();
   if (doc.theme) state.project.theme = doc.theme;
-  const prefs = { activePage: doc.activePage || null, cameras: {} };
+  // Locally there's one person, so a saved theme is theirs (see toV2).
+  const prefs = { activePage: doc.activePage || null, cameras: {}, ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}) };
   const keys = keysBetween(null, null, pages.length);
   pages.forEach((p, i) => {
     if (!p || !p.id) return;
@@ -106,7 +107,7 @@ export function toV2(state, prefs = {}) {
   const ids = new Set(pages.map((p) => p.id));
   return {
     version: 2,
-    theme: state.project.theme ?? null,
+    theme: prefs.theme ?? state.project.theme ?? null, // yours if you've picked one
     activePage: prefs.activePage && ids.has(prefs.activePage) ? prefs.activePage : pages[0]?.id,
     deletedPages,
     pages,
@@ -157,6 +158,8 @@ export function diff(a, b, clientId = "local") {
 // tombstones `base` already had so the diff against it is minimal.
 export function fromV2Over(base, doc) {
   const { state } = fromV2(doc);
+  // A document's theme is the viewer's own (prefs), not a change to the project.
+  state.project = structuredClone(base.project);
   for (const [id, p] of Object.entries(state.pages)) if (base.pages[id] && !p.deleted) p.sortKey = base.pages[id].sortKey;
   // Pages in the document's order: keep keys that still fit, re-key the rest.
   const pageIds = (doc.pages || []).map((p) => p.id).filter((id) => state.pages[id] && !state.pages[id].deleted);

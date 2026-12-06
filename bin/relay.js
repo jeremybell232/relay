@@ -483,7 +483,7 @@ async function handle(req, res) {
     const [file, type] = STATIC[p];
     let body = await fs.readFile(path.join(ROOT, file), "utf8");
     // The canvas page starts in the canvas's theme, before anything is drawn.
-    const theme = project.state?.project?.theme;
+    const theme = project.prefs?.theme;
     if (p === "/" && (theme === "dark" || theme === "light")) body = body.replace("<html lang=\"en\">", () => `<html lang="en" data-theme="${theme}" data-relay-theme="${theme}">`);
     return send(res, 200, body, `${type}; charset=utf-8`);
   }

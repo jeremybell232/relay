@@ -96,9 +96,10 @@ export class LocalProject {
   }
 
   // Where this person last was (single user locally, so it lives with the project).
-  setPrefs({ activePage, cameras } = {}) {
+  setPrefs({ activePage, cameras, theme } = {}) {
     return this.lock(async () => {
       if (typeof activePage === "string") this.prefs.activePage = activePage;
+      if (theme === "dark" || theme === "light") this.prefs.theme = theme;
       if (cameras && typeof cameras === "object") for (const [id, c] of Object.entries(cameras)) if (c && typeof c.z === "number") this.prefs.cameras[id] = c;
       await this.write();
     });
