@@ -16,6 +16,13 @@ import { codeVersion, serverFiles } from "../packages/server/src/code-version.js
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const args = process.argv.slice(2);
+
+// Account commands (relay login, logout, whoami, projects) don't start a server.
+if (["login", "logout", "whoami", "projects"].includes(args[0])) {
+  const { runCloudCommand } = await import("./cloud.js");
+  await runCloudCommand(args[0], args.slice(1));
+  process.exit();
+}
 const flag = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
@@ -28,7 +35,13 @@ Saves to <dir>/<dir name>.relay/, e.g. checklists/checklists.relay/
 The port defaults to the one in the project's toolbar snippet, else 4400.
 
 Add to the page you're developing:
-  <script src="http://localhost:4400/relay.js" defer></script>`);
+  <script src="http://localhost:4400/relay.js" defer></script>
+
+Relay cloud:
+  relay login      sign this computer in (opens your browser)
+  relay logout     sign out
+  relay whoami     who you're signed in as
+  relay projects   your teams and their projects`);
   process.exit(0);
 }
 

@@ -264,6 +264,21 @@ A running relay restarts itself when its own code changes (a plugin update, a `g
 port and folder, so it never serves old server code next to new page and canvas code. Open canvases
 and toolbars reconnect by themselves.
 
+## Relay cloud (in progress)
+
+Team projects live in relay cloud (`apps/web`): a shared canvas that updates live for everyone on it. To use it from this computer:
+
+```bash
+relay login      # opens your browser; approve, and the CLI is signed in
+relay whoami     # who you're signed in as
+relay projects   # your teams and their projects
+relay logout     # sign out; the token stops working
+```
+
+The token is kept in `~/.config/relay/auth.json` (Windows: `%APPDATA%\relay\auth.json`), readable only by you. `relay login --cloud <url>` signs in to another relay cloud, such as a local `npm run dev` in `apps/web`.
+
+Snapping straight into a team project from your local relay is next.
+
 ## Development
 
 ```
