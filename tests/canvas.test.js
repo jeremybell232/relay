@@ -245,3 +245,51 @@ test("the exported canvas.html opens view-only from disk", { skip }, async () =>
   assert.deepEqual(file.errors, []);
   await file.close();
 });
+
+test("the canvas runs on any store (window.RELAY_STORE), not just the local server", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  // A store that keeps everything in the page: what the web app and desktop app do
+  // with their own stores.
+  await tab.beforeLoad(`
+    (() => {
+      const listeners = [];
+      let seq = 0;
+      const log = [];
+      const html = "<!doctype html><html><body><h1>From memory</h1></body></html>";
+      const meta = { id: "mem1", url: "http://example.test/", title: "Memory", label: "In memory", viewport: { w: 800, h: 600 }, docHeight: 600, createdAt: new Date(0).toISOString() };
+      const state = { version: 3, project: {}, pages: { pm: { id: "pm", name: "Memory page", sortKey: "V" } }, placements: { mem1: { id: "mem1", pageId: "pm", x: 0, y: 0 } }, snapshots: {}, annotations: {} };
+      window.__memLog = log;
+      window.RELAY_STORE = {
+        kind: "memory",
+        state: async () => ({ state: structuredClone(state), prefs: { activePage: "pm", cameras: {} }, seq }),
+        snapshots: async () => [meta],
+        async submit(clientId, ops) {
+          const accepted = ops.map((op) => ({ seq: ++seq, op }));
+          log.push(...accepted);
+          for (const l of listeners) setTimeout(() => l.ops?.({ entries: accepted }), 0);
+          return { accepted, rejected: [] };
+        },
+        since: async (s) => log.filter((e) => e.seq > s),
+        savePrefs: async () => {},
+        subscribe: (h) => (listeners.push(h), () => {}),
+        trash: async () => {}, restore: async () => null, duplicate: async () => null, rename: async (id, label) => ({ ...meta, label }),
+        info: async () => ({}),
+        snapshotUrl: () => "data:text/html," + encodeURIComponent(html),
+        pictureUrl: () => "",
+        toolbarSnippet: () => "(memory store)",
+      };
+    })();
+  `);
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
+  const names = await tab.eval(() => [...document.querySelectorAll("#pages .row.page .name")].map((n) => n.textContent));
+  assert.deepEqual(names, ["Memory page"]);
+  // An edit goes to the store as ops.
+  await tab.eval(() => document.querySelector("#add-page").click());
+  await tab.eval(() => document.activeElement?.blur?.());
+  await tab.waitFor(() => window.__memLog.some((e) => e.op.entity === "pages" && e.op.kind === "create"));
+  assert.deepEqual(tab.errors, []);
+  assert.equal((await serverIds()).length, 0, "nothing reached the local server");
+  await tab.close();
+});

@@ -164,6 +164,8 @@ export async function launchChrome() {
           await sleep(50);
         }
       },
+      // Runs in the page before any of its own scripts, on every load.
+      beforeLoad: (source) => s("Page.addScriptToEvaluateOnNewDocument", { source }),
       // Headless Chrome only delivers input to the tab in front.
       front: () => s("Page.bringToFront"),
       async key(key, { meta = false, shift = false } = {}) {

@@ -88,6 +88,8 @@ const pathOf = (meta) => {
 
 const TAB_ID = Math.random().toString(36).slice(2);
 const core = STATIC ? null : await import("/core/index.js");
+// Where the project lives (see store-local.js): a host page can supply its own.
+const store = STATIC ? null : window.RELAY_STORE || (await import("/store-local.js")).localStore();
 let rep = null; // the project as the server has it, plus this tab's unconfirmed ops
 let docBase = null; // the state `doc` was last built from or saved to; saves diff against it
 let saveTimer;
@@ -133,17 +135,9 @@ async function send() {
   if (sending || !outbox.length) return;
   sending = true;
   const ops = outbox.splice(0);
-  const body = JSON.stringify({ clientId: TAB_ID, ops });
   try {
-    const res = await fetch("/api/ops", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-      // Lets the request finish after the page is gone (browsers cap these at 64 KB).
-      keepalive: new Blob([body]).size < 60000,
-    });
-    const result = await res.json().catch(() => null);
-    if (!result) throw new Error(`HTTP ${res.status}`);
+    // keepalive: the save can finish after the page is gone.
+    const result = await store.submit(TAB_ID, ops, { keepalive: true });
     // Confirmed: the same entries also come as an "ops" event; whichever is first wins.
     receive(result.accepted || []);
     if (result.rejected?.length) {
@@ -166,12 +160,7 @@ function savePrefs() {
   clearTimeout(prefsTimer);
   prefsTimer = setTimeout(() => {
     doc.page.camera = camera;
-    fetch("/api/prefs", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activePage: doc.activePage, cameras: { [doc.page.id]: camera } }),
-      keepalive: true,
-    }).catch(() => {});
+    store.savePrefs({ activePage: doc.activePage, cameras: { [doc.page.id]: camera } });
   }, 400);
 }
 
@@ -185,17 +174,16 @@ function receive(entries) {
 }
 
 async function catchUp() {
-  const res = await fetch(`/api/ops?since=${rep.seq}`).catch(() => null);
-  if (res?.status === 410) {
+  const entries = await store.since(rep.seq).catch(() => []);
+  if (entries === null) {
     // Too far behind: start again from the full state, keeping unsent changes.
-    const { state, seq } = await fetch("/api/state").then((r) => r.json());
+    const { state, seq } = await store.state();
     const pending = rep.pending;
     rep = new core.Replica(state, seq);
     rep.local(pending);
     return refresh(true);
   }
-  const data = await res?.json().catch(() => null);
-  if (data?.entries?.length) receive(data.entries);
+  if (entries.length) receive(entries);
 }
 
 // Rebuilds `doc` from the replica: others' changes appear, this tab's stay. Waits while
@@ -277,7 +265,7 @@ async function runFx(fx, forward) {
   if (type === "label") return setLabel(id, forward ? fx.to : fx.from, false);
   const trash = (type === "trash") === forward;
   if (trash) {
-    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": forward ? "redo" : "undo" } });
+    await store.trash(id, forward ? "redo" : "undo");
     if (snaps.has(id)) {
       snaps.delete(id);
       selectedSnaps.delete(id);
@@ -285,7 +273,7 @@ async function runFx(fx, forward) {
       if (liveCard === id) liveCard = null;
     }
   } else {
-    const meta = await fetch(`/api/snapshots/${id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
+    const meta = await store.restore(id);
     if (meta) snaps.set(meta.id, meta);
   }
 }
@@ -471,7 +459,7 @@ function cardFor(meta) {
   el.innerHTML = `
     <header>
       <span class="label"></span><span class="path"></span><span class="time"></span>
-      ${VIEW_ONLY ? "" : `<a href="/snaps/${meta.id}.html" target="_blank" title="Open this snapshot in a new tab">Preview ↗</a>`}
+      ${VIEW_ONLY ? "" : `<a href="${store.snapshotUrl(meta.id)}" target="_blank" title="Open this snapshot in a new tab">Preview ↗</a>`}
     </header>
     <div class="frame" style="height:${ph}px"><div class="shield"></div></div>
     <div class="dims" aria-hidden="true"></div>`;
@@ -501,7 +489,7 @@ const MAX_LIVE = 6;
 const forcedLive = new Set(); // ids kept live for the Annotate tool
 const measured = new Set(); // ids whose live page has loaded this session (annotation boxes taken)
 const hasPreview = (meta) => !STATIC && !!meta.preview;
-const previewUrl = (meta) => `/snaps/${meta.id}.webp?v=${meta.preview.v}`;
+const previewUrl = (meta) => store.pictureUrl(meta);
 
 function showPicture(el, meta) {
   const frameBox = el.querySelector(".frame");
@@ -560,7 +548,7 @@ function showLive(el, meta) {
     }, 100);
   });
   if (STATIC) frame.srcdoc = STATIC.pages[meta.id] || "";
-  else frame.src = `/snaps/${meta.id}.html`;
+  else frame.src = store.snapshotUrl(meta.id);
   frameBox.querySelector(".shield").before(frame); // source set first: no empty document to show
 }
 
@@ -1524,8 +1512,8 @@ async function pasteSnapshots(from = null) {
   const reuse = c.mode === "cut" && c.pastes === 0; // the first paste after a cut moves
   for (const it of c.items) {
     let meta = null;
-    if (reuse && !snaps.has(it.id)) meta = await fetch(`/api/snapshots/${it.id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
-    if (!meta) meta = await fetch(`/api/snapshots/${it.id}/duplicate`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
+    if (reuse && !snaps.has(it.id)) meta = await store.restore(it.id);
+    if (!meta) meta = await store.duplicate(it.id);
     if (!meta) continue;
     recordFx({ type: "create", id: meta.id });
     snaps.set(meta.id, meta);
@@ -1556,7 +1544,7 @@ async function deleteSnapshots(ids, why = "delete") {
   pushHistory();
   for (const id of ids) {
     recordFx({ type: "trash", id });
-    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": why } });
+    await store.trash(id, why);
     removeSnap(id);
   }
 }
@@ -1565,7 +1553,7 @@ async function deleteSnapshots(ids, why = "delete") {
 async function deleteSnapshot(id) {
   pushHistory(); // ⌘Z brings it back, annotations and all
   recordFx({ type: "trash", id });
-  await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
+  await store.trash(id);
   removeSnap(id);
 }
 
@@ -2281,7 +2269,7 @@ for (const el of document.querySelectorAll(".side-head [data-tip]")) {
 
 // Project name in the panel header and the tab title.
 (async () => {
-  const root = STATIC ? STATIC.root : (await fetch("/api/info").then((r) => r.json()).catch(() => null))?.root;
+  const root = STATIC ? STATIC.root : (await store.info())?.root;
   if (!root) return;
   const name = root.split(/[\\/]/).filter(Boolean).pop();
   document.title = `${name} · relay`;
@@ -2377,7 +2365,7 @@ async function deletePage(id) {
   flush();
   // Then its snapshots go to the trash, together; keepalive lets them finish even if
   // the page is reloaded meanwhile.
-  await Promise.all(gone.map((sid) => fetch(`/api/snapshots/${sid}`, { method: "DELETE", keepalive: true, headers: { "X-Relay-Why": "page deleted" } }).catch(() => {})));
+  await Promise.all(gone.map((sid) => store.trash(sid, "page deleted", { keepalive: true })));
 }
 
 // A snapshot's label: the name on its card and in the frame list.
@@ -2388,13 +2376,7 @@ async function setLabel(id, label, record = true) {
   if (!old) return;
   if (record && (old.label || "") !== label) recordFx({ type: "label", id, from: old.label || "", to: label });
   updateSnap({ ...old, label });
-  const meta = await fetch(`/api/snapshots/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ label }),
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null);
+  const meta = await store.rename(id, label);
   updateSnap(meta || old);
 }
 function updateSnap(meta) {
@@ -2982,7 +2964,7 @@ async function load() {
   if (STATIC) doc = normalise(STATIC.canvas);
   const [loadedState, list] = STATIC
     ? [null, STATIC.snapshots]
-    : await Promise.all([fetch("/api/state").then((r) => r.json()), fetch("/api/snapshots").then((r) => r.json())]);
+    : await Promise.all([store.state(), store.snapshots()]);
   if (loadedState) {
     rep = new core.Replica(loadedState.state, loadedState.seq);
     docBase = structuredClone(loadedState.state);
@@ -3004,7 +2986,7 @@ async function load() {
   save();
 }
 
-$("#snippet").textContent = `<script src="${STATIC ? `http://localhost:${STATIC.port}` : location.origin}/relay.js" defer></script>`;
+$("#snippet").textContent = STATIC ? `<script src="http://localhost:${STATIC.port}/relay.js" defer></script>` : store.toolbarSnippet();
 if (VIEW_ONLY) {
   document.body.classList.add("is-view-only");
   const bar = $("#view-only");
@@ -3017,25 +2999,12 @@ applyCamera();
 load().catch((err) => console.error("[relay] failed to load canvas", err));
 
 if (!STATIC) {
-  const events = new EventSource("/api/events");
-  events.addEventListener("snapshot", (e) => {
-    const meta = JSON.parse(e.data);
-    addSnap(meta, true);
-  });
-  events.addEventListener("ops", (e) => receive(JSON.parse(e.data).entries));
-  // Reconnected (relay restarted, or the laptop slept): catch up on what was missed.
-  let connectedOnce = false;
-  events.addEventListener("open", () => {
-    if (connectedOnce && rep) catchUp().catch(() => {});
-    connectedOnce = true;
-  });
-  events.addEventListener("restored", (e) => {
-    const meta = JSON.parse(e.data);
-    if (!snaps.has(meta.id)) addSnap(meta, false);
-  });
-  events.addEventListener("updated", (e) => updateSnap(JSON.parse(e.data))); // renamed in another tab
-  events.addEventListener("deleted", (e) => {
-    const { id } = JSON.parse(e.data);
-    if (snaps.has(id)) removeSnap(id);
+  store.subscribe({
+    snapshot: (meta) => addSnap(meta, true), // from the toolbar
+    ops: ({ entries }) => receive(entries),
+    reconnect: () => rep && catchUp().catch(() => {}),
+    restored: (meta) => !snaps.has(meta.id) && addSnap(meta, false),
+    updated: (meta) => updateSnap(meta), // renamed in another tab, or a new picture
+    deleted: ({ id }) => snaps.has(id) && removeSnap(id),
   });
 }

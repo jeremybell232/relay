@@ -83,6 +83,7 @@ const STATIC = {
   "/canvas.css": ["canvas/canvas.css", "text/css"],
   "/canvas.js": ["canvas/canvas.js", "text/javascript"],
   "/camera.js": ["canvas/camera.js", "text/javascript"],
+  "/store-local.js": ["canvas/store-local.js", "text/javascript"],
 };
 
 const exists = (p) => fs.stat(p).then(() => true, () => false);
