@@ -22,6 +22,9 @@ export const env = {
 // Optional. The Google OAuth client's ID (not a secret): with it, /login uses Google's own
 // sign-in button, so Google's prompt names relayhandoff.design rather than Supabase.
 export const googleClientId = pick("GOOGLE_CLIENT_ID", "NEXT_PUBLIC_GOOGLE_CLIENT_ID");
+// Optional, server only. With it, relay's own Google button opens Google's sign-in
+// window directly (app/api/auth/google), instead of showing Google's drawn button.
+export const googleClientSecret = pick("GOOGLE_CLIENT_SECRET");
 
 export function requireEnv() {
   const missing = Object.entries(env).filter(([, v]) => !v).map(([k]) => k);

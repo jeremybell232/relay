@@ -17,6 +17,7 @@ export function LoginForm(props: {
   initialMode: Mode;
   initialError?: string;
   googleClientId?: string;
+  googleCodeFlow?: boolean;
 }) {
   const { url, anonKey, next, providers } = props;
   const [mode, setMode] = useState<Mode>(props.initialMode);
@@ -28,7 +29,48 @@ export function LoginForm(props: {
   const supabase = () => supabaseBrowser(url, anonKey);
   const callback = (after = next) => `${location.origin}/auth/callback?next=${encodeURIComponent(after)}`;
 
+  // relay's own Google button opens Google's sign-in window (see app/api/auth/google).
+  // Google's script is loaded ahead, so the window opens on the click itself (browsers
+  // block pop-ups that open later); until it's there, the button signs in the older way.
+  const codeClient = useRef<{ requestCode(): void } | null>(null);
+  useEffect(() => {
+    if (!props.googleCodeFlow || !props.googleClientId || !providers.includes("google")) return;
+    let gone = false;
+    loadGoogleOAuth()
+      .then((oauth2) => {
+        if (gone) return;
+        const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+        codeClient.current = oauth2.initCodeClient({
+          client_id: props.googleClientId,
+          scope: "openid email profile",
+          ux_mode: "popup",
+          state,
+          callback: async (r: { code?: string; state?: string; error?: string }) => {
+            if (r.error || !r.code || r.state !== state) {
+              setBusy(null);
+              if (r.error && r.error !== "access_denied") setError("Couldn't sign in with Google. Try again.");
+              return;
+            }
+            setBusy("google");
+            const res = await fetch("/api/auth/google", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: r.code }) });
+            if (res.ok) return location.assign(next);
+            setBusy(null);
+            setError((await res.json().catch(() => ({}))).error || "Couldn't sign in with Google. Try again.");
+          },
+          error_callback: () => setBusy(null), // the window was closed
+        });
+      })
+      .catch(() => {}); // blocked: the button signs in the older way
+    return () => {
+      gone = true;
+    };
+  }, [props.googleCodeFlow, props.googleClientId, providers, next]);
+
   async function oauth(provider: Provider) {
+    if (provider === "google" && codeClient.current) {
+      setError("");
+      return codeClient.current.requestCode();
+    }
     setBusy(provider);
     setError("");
     const { error } = await supabase().auth.signInWithOAuth({
@@ -97,7 +139,7 @@ export function LoginForm(props: {
         <>
           <div className="auth-providers">
             {providers.map((p) =>
-              p === "google" && props.googleClientId ? (
+              p === "google" && props.googleClientId && !props.googleCodeFlow ? (
                 <GoogleButton
                   key={p}
                   clientId={props.googleClientId}
@@ -179,20 +221,27 @@ type GoogleId = {
   initialize(o: object): void;
   renderButton(el: HTMLElement, o: object): void;
 };
+type GoogleOAuth = { initCodeClient(o: Record<string, unknown>): { requestCode(): void } };
 declare global {
   interface Window {
-    google?: { accounts: { id: GoogleId } };
+    google?: { accounts: { id: GoogleId; oauth2: GoogleOAuth } };
   }
 }
-function loadGoogle(): Promise<GoogleId> {
-  if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
-  return new Promise((resolve, reject) => {
+let gsi: Promise<void> | null = null;
+function loadGsi(): Promise<void> {
+  if (window.google?.accounts) return Promise.resolve();
+  return (gsi ??= new Promise((resolve, reject) => {
     const s = Object.assign(document.createElement("script"), { src: "https://accounts.google.com/gsi/client", async: true });
-    s.onload = () => (window.google?.accounts?.id ? resolve(window.google.accounts.id) : reject(new Error("no google")));
-    s.onerror = () => reject(new Error("blocked"));
+    s.onload = () => (window.google?.accounts ? resolve() : reject(new Error("no google")));
+    s.onerror = () => {
+      gsi = null;
+      reject(new Error("blocked"));
+    };
     document.head.append(s);
-  });
+  }));
 }
+const loadGoogleOAuth = () => loadGsi().then(() => window.google!.accounts.oauth2);
+const loadGoogle = () => loadGsi().then(() => window.google!.accounts.id);
 async function makeNonce() {
   const raw = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
   const hashed = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))), (b) => b.toString(16).padStart(2, "0")).join("");

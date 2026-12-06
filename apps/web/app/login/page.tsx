@@ -1,5 +1,5 @@
 import { LoginForm, type Provider } from "./login-form";
-import { env, googleClientId } from "@/lib/env";
+import { env, googleClientId, googleClientSecret } from "@/lib/env";
 
 // Supabase says which sign-in methods are switched on (Authentication › Sign In /
 // Providers). A provider shows a button only once it is, so nobody lands on an error.
@@ -26,6 +26,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         initialMode={mode === "signup" ? "signup" : "signin"}
         initialError={error}
         googleClientId={googleClientId || undefined}
+        googleCodeFlow={!!(googleClientId && googleClientSecret)}
       />
     </main>
   );
