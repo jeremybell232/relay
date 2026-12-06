@@ -2,29 +2,173 @@
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
-// Email sign-in: Supabase sends a link that comes back to /auth/callback.
-export function LoginForm({ url, anonKey, next }: { url: string; anonKey: string; next: string }) {
+export type Provider = "google" | "azure" | "slack_oidc";
+type Mode = "signin" | "signup" | "reset";
+
+const NAMES: Record<Provider, string> = { google: "Google", azure: "Microsoft", slack_oidc: "Slack" };
+
+// Sign in with Google, Microsoft (Outlook and work accounts) or Slack, or an email
+// and password. Every way in comes back through /auth/callback.
+export function LoginForm(props: { url: string; anonKey: string; next: string; providers: Provider[]; initialMode: Mode; initialError?: string }) {
+  const { url, anonKey, next, providers } = props;
+  const [mode, setMode] = useState<Mode>(props.initialMode);
   const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const [message, setMessage] = useState("");
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setState("sending");
-    const { error } = await supabaseBrowser(url, anonKey).auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState(props.initialError || "");
+  const [sent, setSent] = useState<string | null>(null); // a confirmation or reset email went out
+  const supabase = () => supabaseBrowser(url, anonKey);
+  const callback = (after = next) => `${location.origin}/auth/callback?next=${encodeURIComponent(after)}`;
+
+  async function oauth(provider: Provider) {
+    setBusy(provider);
+    setError("");
+    const { error } = await supabase().auth.signInWithOAuth({
+      provider,
+      // Microsoft only shares the address when asked for it.
+      options: { redirectTo: callback(), ...(provider === "azure" ? { scopes: "email" } : {}) },
     });
     if (error) {
-      setState("error");
-      setMessage(error.message);
-    } else setState("sent");
+      setBusy(null);
+      setError(error.message);
+    } // otherwise the browser is on its way to the provider
   }
-  if (state === "sent") return <p className="muted">Check {email} for a sign-in link.</p>;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy("form");
+    setError("");
+    const auth = supabase().auth;
+    if (mode === "signin") {
+      const { error } = await auth.signInWithPassword({ email, password });
+      if (error) {
+        setBusy(null);
+        return setError(
+          error.message === "Invalid login credentials"
+            ? "That email and password don't match. If you used to sign in with an emailed link, choose “Forgot password?” to set a password."
+            : error.message,
+        );
+      }
+      return location.assign(next);
+    }
+    if (mode === "signup") {
+      const { data, error } = await auth.signUp({ email, password, options: { emailRedirectTo: callback() } });
+      setBusy(null);
+      if (error) return setError(error.message);
+      if (data.session) return location.assign(next); // no confirmation needed
+      return setSent(`We sent a link to ${email}. Open it to finish creating your account.`);
+    }
+    const { error } = await auth.resetPasswordForEmail(email, { redirectTo: callback(`/account/password?next=${encodeURIComponent(next)}`) });
+    setBusy(null);
+    if (error) return setError(error.message);
+    setSent(`If ${email} has a relay account, we sent it a link to set a new password.`);
+  }
+
+  const switchTo = (m: Mode) => {
+    setMode(m);
+    setError("");
+    setSent(null);
+  };
+
+  if (sent)
+    return (
+      <div className="auth-card">
+        <h1>Check your email</h1>
+        <p className="muted auth-sub">{sent}</p>
+        <p className="muted auth-switch">
+          <button type="button" className="link" onClick={() => switchTo("signin")}>Back to sign in</button>
+        </p>
+      </div>
+    );
+
+  const title = mode === "signup" ? "Create your relay account" : mode === "reset" ? "Reset your password" : "Sign in to relay";
   return (
-    <form onSubmit={submit} className="row">
-      <input type="email" required placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ flex: 1 }} aria-label="Email" />
-      <button disabled={state === "sending"}>{state === "sending" ? "Sending…" : "Email me a link"}</button>
-      {state === "error" && <p className="error">{message}</p>}
-    </form>
+    <div className="auth-card">
+      <h1>{title}</h1>
+      {mode !== "reset" && providers.length > 0 && (
+        <>
+          <div className="auth-providers">
+            {providers.map((p) => (
+              <button key={p} type="button" className="secondary provider" disabled={!!busy} onClick={() => oauth(p)}>
+                <ProviderIcon provider={p} />
+                {busy === p ? "Opening…" : `Continue with ${NAMES[p]}`}
+              </button>
+            ))}
+          </div>
+          <div className="auth-or" role="separator">or</div>
+        </>
+      )}
+      {mode === "reset" && <p className="muted auth-sub">We'll email you a link to set a new password.</p>}
+      <form onSubmit={submit} className="auth-form">
+        <label>
+          <span>Email</span>
+          <input type="email" required autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        {mode !== "reset" && (
+          <label>
+            <span className="label-row">
+              Password
+              {mode === "signin" && (
+                <button type="button" className="link" onClick={() => switchTo("reset")}>Forgot password?</button>
+              )}
+            </span>
+            <input
+              type="password"
+              required
+              minLength={mode === "signup" ? 8 : undefined}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              placeholder={mode === "signup" ? "At least 8 characters" : ""}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+        {error && <p className="error">{error}</p>}
+        <button disabled={!!busy}>
+          {busy === "form" ? "One moment…" : mode === "signup" ? "Create account" : mode === "reset" ? "Email me a reset link" : "Sign in"}
+        </button>
+      </form>
+      <p className="muted auth-switch">
+        {mode === "signin" ? (
+          <>
+            No account yet? <button type="button" className="link" onClick={() => switchTo("signup")}>Create one</button>
+          </>
+        ) : (
+          <>
+            {mode === "signup" ? "Already have an account?" : "Remembered it?"}{" "}
+            <button type="button" className="link" onClick={() => switchTo("signin")}>Sign in</button>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function ProviderIcon({ provider }: { provider: Provider }) {
+  if (provider === "google")
+    return (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
+        <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+        <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
+        <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
+      </svg>
+    );
+  if (provider === "azure")
+    return (
+      <svg viewBox="0 0 21 21" aria-hidden="true">
+        <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+        <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+        <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+        <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 122.8 122.8" aria-hidden="true">
+      <path fill="#e01e5a" d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V77.6z" />
+      <path fill="#36c5f0" d="M45.2 25.8c-7.1 0-12.9-5.8-12.9-12.9S38.1 0 45.2 0s12.9 5.8 12.9 12.9v12.9H45.2zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.1 0 52.3 0 45.2s5.8-12.9 12.9-12.9h32.3z" />
+      <path fill="#2eb67d" d="M97 45.2c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97V45.2zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C64.7 5.8 70.5 0 77.6 0s12.9 5.8 12.9 12.9v32.3z" />
+      <path fill="#ecb22e" d="M77.6 97c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97h12.9zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H77.6z" />
+    </svg>
   );
 }

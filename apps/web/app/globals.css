@@ -39,3 +39,24 @@ a { color: inherit; }
 .shell .choice .name { font-weight: 500; }
 .shell button:disabled { opacity: 0.6; cursor: default; }
 .shell .snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }
+
+/* Sign in, create account, reset password. */
+.shell.auth { max-width: 400px; padding-top: 72px; }
+.shell .auth-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; }
+.shell .auth-card h1 { margin-bottom: 20px; }
+.shell .auth-card .auth-sub { margin: -12px 0 16px; }
+.shell .auth-providers { display: grid; gap: 8px; }
+.shell button.provider { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; transition: background 140ms; }
+.shell button.provider:hover:not(:disabled) { background: var(--bg); }
+.shell button.provider svg { width: 16px; height: 16px; flex: none; }
+.shell .auth-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 12px; }
+.shell .auth-or::before, .shell .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.shell .auth-form { display: grid; gap: 14px; }
+.shell .auth-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+.shell .auth-form .label-row { display: flex; justify-content: space-between; align-items: baseline; }
+.shell .auth-form input { width: 100%; box-sizing: border-box; }
+.shell .auth-form .error { margin: 0; }
+.shell .auth-form > button { width: 100%; }
+.shell button.link { height: auto; padding: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 500; }
+.shell button.link:hover { text-decoration: underline; }
+.shell .auth-switch { margin: 20px 0 0; text-align: center; }

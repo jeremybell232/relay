@@ -1,13 +1,31 @@
-import { LoginForm } from "./login-form";
+import { LoginForm, type Provider } from "./login-form";
 import { env } from "@/lib/env";
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
-  const { next, error } = await searchParams;
+// Supabase says which sign-in methods are switched on (Authentication › Sign In /
+// Providers). A provider shows a button only once it is, so nobody lands on an error.
+const PROVIDERS: Provider[] = ["google", "azure", "slack_oidc"];
+async function enabledProviders(): Promise<Provider[]> {
+  try {
+    const res = await fetch(`${env.supabaseUrl}/auth/v1/settings`, { headers: { apikey: env.supabaseAnonKey }, next: { revalidate: 60 } });
+    const s = await res.json();
+    return PROVIDERS.filter((p) => s.external?.[p]);
+  } catch {
+    return [];
+  }
+}
+
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; mode?: string }> }) {
+  const { next, error, mode } = await searchParams;
   return (
-    <main className="shell" style={{ maxWidth: 400 }}>
-      <h1>Sign in to relay</h1>
-      <LoginForm url={env.supabaseUrl} anonKey={env.supabaseAnonKey} next={next?.startsWith("/") ? next : "/projects"} />
-      {error && <p className="error">{error}</p>}
+    <main className="shell auth">
+      <LoginForm
+        url={env.supabaseUrl}
+        anonKey={env.supabaseAnonKey}
+        next={next?.startsWith("/") && !next.startsWith("//") ? next : "/projects"}
+        providers={await enabledProviders()}
+        initialMode={mode === "signup" ? "signup" : "signin"}
+        initialError={error}
+      />
     </main>
   );
 }
