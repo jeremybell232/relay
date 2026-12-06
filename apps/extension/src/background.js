@@ -10,21 +10,29 @@
 const CLOUD = "__CLOUD__";
 const VERSION = chrome.runtime.getManifest().version; // relay cloud checks it (apps/web/lib/capture.ts)
 
-const get = async (key) => (await chrome.storage.local.get(key))[key];
-const set = (key, value) => chrome.storage.local.set({ [key]: value });
+// Incognito windows get their own connection and list of sites, kept in memory only
+// (storage.session) and dropped when the last incognito window closes. Otherwise
+// Chrome would share the normal window's connection with them, and you could snap
+// in incognito without having signed in there.
+const area = (inc) => (inc ? chrome.storage.session : chrome.storage.local);
+const get = async (key, inc = false) => (await area(inc).get(key))[key];
+const set = (key, value, inc = false) => area(inc).set({ [key]: value });
+const del = (key, inc = false) => area(inc).remove(key);
+const isIncognito = (sender) => !!sender?.tab?.incognito;
 // { origin: { keepTyped } }. Version 0.1 kept a plain list of origins.
-async function getSites() {
-  const s = await get("sites");
+async function getSites(inc = false) {
+  const s = await get("sites", inc);
   if (Array.isArray(s)) return Object.fromEntries(s.map((o) => [o, { keepTyped: false }]));
   return s && typeof s === "object" ? s : {};
 }
 const live = (c) => !!(c && c.token && c.project && Date.parse(c.expiresAt) > Date.now());
 
-async function connection() {
-  const c = await get("connection");
-  if (c && !live(c)) await chrome.storage.local.remove("connection");
+async function connection(inc = false) {
+  const c = await get("connection", inc);
+  if (c && !live(c)) await del("connection", inc);
   return live(c) ? c : null;
 }
+const revoke = (c) => fetch(`${CLOUD}/api/capture`, { method: "DELETE", headers: { authorization: `Bearer ${c.token}` } }).catch(() => {});
 
 // ---------------------------------------------------------------- the toolbar
 
@@ -97,19 +105,21 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 // The Connect window on relay cloud sends the token straight here
 // (externally_connectable); nothing else can.
 
-let waiting = null; // { windowId, resolve }
+let waiting = null; // { windowId, resolve, inc }
 
-async function connect(project) {
+async function connect(project, inc = false) {
+  if (waiting && waiting.inc !== inc) finish({ error: "Not connected" }); // the other kind of window asked
   if (waiting) {
     chrome.windows.update(waiting.windowId, { focused: true }).catch(() => {});
     return waiting.promise;
   }
   const q = new URLSearchParams({ origin: `chrome-extension://${chrome.runtime.id}` });
   if (project) q.set("project", project);
-  const win = await chrome.windows.create({ url: `${CLOUD}/capture/connect?${q}`, type: "popup", width: 460, height: 640, focused: true });
+  // In incognito, the Connect window is incognito too: you sign in there.
+  const win = await chrome.windows.create({ url: `${CLOUD}/capture/connect?${q}`, type: "popup", width: 460, height: 640, focused: true, incognito: inc });
   let resolve;
   const promise = new Promise((r) => (resolve = r));
-  waiting = { windowId: win.id, resolve, promise };
+  waiting = { windowId: win.id, resolve, promise, inc };
   return promise;
 }
 const finish = (answer) => {
@@ -117,15 +127,23 @@ const finish = (answer) => {
   waiting = null;
   w?.resolve(answer);
 };
-chrome.windows.onRemoved.addListener((id) => {
+chrome.windows.onRemoved.addListener(async (id) => {
   if (waiting?.windowId === id) finish({ error: "Not connected" });
+  // The last incognito window closed: forget its connection, and revoke the token.
+  const wins = await chrome.windows.getAll();
+  if (wins.some((w) => w.incognito)) return;
+  const c = await get("connection", true);
+  if (c) revoke(c);
+  await chrome.storage.session.remove(["connection", "sites"]);
 });
 
 chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   if (sender.origin !== CLOUD) return;
   if (msg?.type === "relay:connected" && live(msg.connection)) {
     const c = { token: msg.connection.token, expiresAt: msg.connection.expiresAt, project: { id: msg.connection.project.id, name: msg.connection.project.name } };
-    set("connection", c).then(() => {
+    // Kept for the kind of window it was made in (only an incognito Connect window can
+    // connect incognito tabs).
+    set("connection", c, isIncognito(sender)).then(() => {
       reply({ ok: true });
       finish({ connection: c });
     });
@@ -139,8 +157,8 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
 
 // ---------------------------------------------------------------- relay cloud
 
-async function api(path, { method = "GET", body } = {}) {
-  const c = await connection();
+async function api(path, { method = "GET", body } = {}, inc = false) {
+  const c = await connection(inc);
   if (!c) return { ok: false, status: 401, body: { error: "Not connected" } };
   const res = await fetch(`${CLOUD}/api/capture${path}`, {
     method,
@@ -148,7 +166,7 @@ async function api(path, { method = "GET", body } = {}) {
     body,
   });
   const out = await res.json().catch(() => ({}));
-  if (res.status === 401) await chrome.storage.local.remove("connection"); // expired or revoked
+  if (res.status === 401) await del("connection", inc); // expired or revoked
   return { ok: res.ok, status: res.status, body: out };
 }
 
@@ -159,11 +177,11 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
 const MAX_HTML = 25 * 1024 * 1024; // relay cloud's limit per snapshot
 const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-async function snap({ html, meta, label, page }) {
+async function snap({ html, meta, label, page }, inc = false) {
   const bytes = new TextEncoder().encode(html);
   if (bytes.length > MAX_HTML) return { ok: false, error: `this page is too big to snap (${mb(bytes.length)}; the limit is ${mb(MAX_HTML)})` };
   const sha = hex(await crypto.subtle.digest("SHA-256", bytes));
-  const prep = await api("/prepare", { method: "POST", body: JSON.stringify({ html_sha: sha }) });
+  const prep = await api("/prepare", { method: "POST", body: JSON.stringify({ html_sha: sha }) }, inc);
   if (!prep.ok) return { ok: false, status: prep.status, error: prep.body.error };
   const up = prep.body.uploads?.html;
   if (up) {
@@ -173,7 +191,7 @@ async function snap({ html, meta, label, page }) {
       return { ok: false, status: res.status, error: `upload failed: ${why.message || res.status}` };
     }
   }
-  const made = await api("/snapshots", { method: "POST", body: JSON.stringify({ meta, label, page, html_sha: sha }) });
+  const made = await api("/snapshots", { method: "POST", body: JSON.stringify({ meta, label, page, html_sha: sha }) }, inc);
   return made.ok ? { ok: true, body: made.body } : { ok: false, status: made.status, error: made.body.error };
 }
 
@@ -223,23 +241,25 @@ async function fetchFile(url, as) {
 // ---------------------------------------------------------------- messages from the toolbar
 
 const handlers = {
-  connection: () => connection(),
-  disconnect: async () => {
-    const c = await connection();
-    await chrome.storage.local.remove("connection");
-    if (c) await fetch(`${CLOUD}/api/capture`, { method: "DELETE", headers: { authorization: `Bearer ${c.token}` } }).catch(() => {});
+  connection: (m, sender) => connection(isIncognito(sender)),
+  disconnect: async (m, sender) => {
+    const inc = isIncognito(sender);
+    const c = await connection(inc);
+    await del("connection", inc);
+    if (c) await revoke(c);
     return { ok: true };
   },
-  connect: (m) => connect(m.project),
-  api: (m) => api(m.path, m),
-  snap: (m) => snap(m),
+  connect: (m, sender) => connect(m.project, isIncognito(sender)),
+  api: (m, sender) => api(m.path, m, isIncognito(sender)),
+  snap: (m, sender) => snap(m, isIncognito(sender)),
   // The toolbar's canvas button: switch to that canvas's tab if one is open (on any
   // page of the project), else open it next to the page you're on.
   "open-canvas": async (m, sender) => {
     const url = new URL(m.url);
     if (url.origin !== CLOUD) return { ok: false };
     const path = url.pathname.replace(/\/$/, "");
-    const [tab] = await chrome.tabs.query({ url: path ? `${CLOUD}${path}*` : `${CLOUD}/*` });
+    // Only among tabs of the same kind (incognito or not) as the page you're on.
+    const tab = (await chrome.tabs.query({ url: path ? `${CLOUD}${path}*` : `${CLOUD}/*` })).find((t) => t.incognito === isIncognito(sender));
     if (tab) {
       await chrome.tabs.update(tab.id, { active: true });
       await chrome.windows.update(tab.windowId, { focused: true });
@@ -251,15 +271,16 @@ const handlers = {
   fetch: async (m) => ({ data: await fetchFile(m.url, m.as).catch(() => null) }),
   // Sites you've agreed to snap into relay (asked once per site), and whether text
   // typed into their forms comes along (off unless you said so).
-  site: async (m) => {
-    const sites = await getSites();
+  site: async (m, sender) => {
+    const inc = isIncognito(sender);
+    const sites = await getSites(inc);
     if (m.allow) {
       sites[m.origin] = { keepTyped: !!m.keepTyped };
-      await set("sites", sites);
+      await set("sites", sites, inc);
     }
     if (m.forget) {
       delete sites[m.origin];
-      await set("sites", sites);
+      await set("sites", sites, inc);
     }
     const s = sites[m.origin];
     return { allowed: !!s, keepTyped: !!s?.keepTyped };
