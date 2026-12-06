@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { freshDb, addUser } from "./pg.mjs";
-import { checkCaptureToken, cleanOrigin, createCaptureToken, olderThan, revokeCaptureToken } from "../../../packages/server/src/capture-tokens.js";
+import { checkCaptureToken, cleanOrigin, createCaptureToken, olderThan, revokeCaptureToken, revokeUserCaptureTokens } from "../../../packages/server/src/capture-tokens.js";
 
 async function setup() {
   const db = await freshDb();
@@ -98,4 +98,17 @@ test("capture failures: a table only the server can read", async () => {
   await db.q("insert into capture_failures (user_id, project_id, source, stage, message, host) values ($1, $2, 'extension', 'upload', 'boom', 'example.com')", [alice, project]);
   assert.equal((await db.q("select * from capture_failures")).length, 1);
   assert.equal((await db.as(alice, (q) => q("select * from capture_failures"))).length, 0);
+});
+
+test("capture tokens: signing out revokes all of that user's, and nobody else's", async () => {
+  const { db, alice, bob, org, project } = await setup();
+  await db.q("insert into memberships (org_id, user_id, role) values ($1, $2, 'editor')", [org.id, bob]);
+  const EXT = "chrome-extension://kggbbhoakbhbfjhmbekclligndiemaeo";
+  const ext = await createCaptureToken(db.q, { userId: alice, projectId: project, origin: EXT });
+  const site = await createCaptureToken(db.q, { userId: alice, projectId: project, origin: SITE });
+  const bobs = await createCaptureToken(db.q, { userId: bob, projectId: project, origin: SITE });
+  await revokeUserCaptureTokens(db.q, alice);
+  await assert.rejects(checkCaptureToken(db.q, { token: ext.token, origin: EXT }), { status: 401 });
+  await assert.rejects(checkCaptureToken(db.q, { token: site.token, origin: SITE }), { status: 401 });
+  assert.equal((await checkCaptureToken(db.q, { token: bobs.token, origin: SITE })).userId, bob);
 });

@@ -90,6 +90,11 @@ export async function checkCaptureToken(q, { token, origin }) {
   return { userId: row.user_id, projectId: row.project_id, orgId: row.org_id, origin: row.origin };
 }
 
+/** Signing out: every connection the user made (extension and websites) stops working. */
+export async function revokeUserCaptureTokens(q, userId) {
+  await q("update capture_tokens set revoked_at = now() where user_id = $1 and revoked_at is null", [userId]);
+}
+
 /** Disconnect: the token stops working. */
 export async function revokeCaptureToken(q, token) {
   if (typeof token !== "string") return;

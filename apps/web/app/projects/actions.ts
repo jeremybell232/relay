@@ -2,6 +2,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { supabaseForUser } from "@/lib/supabase/server";
+import { db } from "@/lib/db";
+import { revokeUserCaptureTokens } from "@relay/server/capture-tokens.js";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
 
@@ -27,7 +29,12 @@ export async function createProject(form: FormData) {
   redirect(`/p/${data.id}`);
 }
 
+// Signs out everywhere, and disconnects the toolbars and extension too: their capture
+// tokens are separate from the session, so they would otherwise keep snapping.
 export async function signOut() {
-  await (await supabaseForUser()).auth.signOut();
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  if (data.user) await revokeUserCaptureTokens(db.q, data.user.id).catch((e) => console.warn("[relay] couldn't revoke capture tokens", e));
+  await supabase.auth.signOut();
   redirect("/login");
 }
