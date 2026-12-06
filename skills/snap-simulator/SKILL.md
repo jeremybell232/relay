@@ -25,15 +25,20 @@ The argument is an optional name for the snapshot, like a screen and its state
 ("Checkout · Card declined"). **One tool call, then a one-line reply.**
 
 ```bash
-node "<base directory>/relay.mjs" sim [name] [--device "<name or udid>"] [--page "<canvas page>"]
+node "<base directory>/relay.mjs" sim [name] [--full] [--device "<name or udid>"] [--page "<canvas page>"]
 ```
+- `--full` captures the whole scrolled screen, not just what fits: the probe scrolls the
+  screen's main list down, stitches each step into one tall picture (fixed bars stay once,
+  at the top and bottom), and scrolls back. Use it when the user asks for the full page,
+  the whole screen or everything below the fold. It needs the probe, and takes a few
+  seconds more; the output's `full.steps` says how many scrolls it took.
 - Add `--dir <project>` if this session isn't opened in the project.
 - `--device` only when several simulators are running (the output's `notes` will say so).
 - `--page` takes a canvas page's name or id; without it the snap lands on the current page.
 - `--scale <n>` overrides the screen scale read from the device type; rarely needed.
 
 It prints JSON: `ok`, `id`, `label`, `device`, `runtime`, `app` (bundle id), `elements` (how
-many), `image` (pixels), `screen` (points), `relay`, `canvas`, `cloud`, `notes`.
+many), `image` (pixels), `screen` (points), `full` (with `--full`), `relay`, `canvas`, `cloud`, `notes`.
 
 - If `ok`: reply in one line, for example "Snapped iPhone 18 Pro (402×874) as *Checkout · Card
   declined*. Canvas: localhost:4400". If `cloud` is set, give that link instead.

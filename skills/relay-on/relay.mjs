@@ -652,7 +652,9 @@ async function probeAlive(dir) {
 }
 
 // The element tree of the app in front on simulator `udid`: { bundle, screen, tree }.
-async function probeElements(udid) {
+// With `full`, the runner scrolls the app's main list to the end and also answers
+// `image`, the stitched full-height PNG (and scrolls back).
+async function probeElements(udid, { full = false } = {}) {
   const { xctestrun, rebuilt } = await probeBuild();
   const dir = path.join(PROBE_CACHE, "run", udid);
   await fs.mkdir(dir, { recursive: true });
@@ -677,9 +679,10 @@ async function probeElements(udid) {
   const list = await simctl("spawn", udid, "launchctl", "list");
   const bundles = [...list.matchAll(/^\s*\d+\s+\S+\s+UIKitApplication:([^\[\s]+)\[/gm)].map((m) => m[1]);
   const id = `${Date.now()}-${process.pid}`;
-  await fs.writeFile(path.join(dir, `req-${id}.json`), JSON.stringify({ bundles }));
+  const image = path.join(dir, `full-${id}.png`);
+  await fs.writeFile(path.join(dir, `req-${id}.json`), JSON.stringify({ bundles, ...(full ? { full: true, image } : {}) }));
   const res = path.join(dir, `res-${id}.json`);
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < (full ? 1200 : 150); i++) {
     const text = await read(res);
     if (text) {
       await fs.rm(res, { force: true });
@@ -746,23 +749,38 @@ async function simSnap() {
   out.runtime = device.runtime.split(".").pop().replace(/^([a-zA-Z]+)-(\d+)-(\d+)$/, "$1 $2.$3").replace(/-/g, " ");
   out.device = device.name;
 
-  const shot = path.join(os.tmpdir(), `relay-sim-${process.pid}-${Date.now()}.png`);
-  let bytes;
-  try {
-    await simctl("io", device.udid, "screenshot", "--type=png", shot);
-    bytes = await fs.readFile(shot);
-  } catch (e) {
-    out.notes.push(`Couldn't take the screenshot (${e.message.split("\n")[0]}).`);
-    return out;
-  } finally {
-    await fs.rm(shot, { force: true });
+  // --full: the whole scrolled screen, stitched by relay's probe, which also reads the
+  // elements. Without it (or if that fails), the screen as it is.
+  let bytes = null;
+  let elements = null;
+  if (args.includes("--full")) {
+    try {
+      elements = await probeElements(device.udid, { full: true });
+      bytes = await fs.readFile(elements.image);
+      await fs.rm(elements.image, { force: true });
+      out.full = { steps: elements.steps };
+    } catch (e) {
+      elements = null;
+      out.notes.push(`Couldn't capture the full page, so snapped the screen as it is: ${String(e.message).split("\n")[0]}`);
+    }
+  }
+  if (!bytes) {
+    const shot = path.join(os.tmpdir(), `relay-sim-${process.pid}-${Date.now()}.png`);
+    try {
+      await simctl("io", device.udid, "screenshot", "--type=png", shot);
+      bytes = await fs.readFile(shot);
+    } catch (e) {
+      out.notes.push(`Couldn't take the screenshot (${e.message.split("\n")[0]}).`);
+      return out;
+    } finally {
+      await fs.rm(shot, { force: true });
+    }
   }
   const width = bytes.readUInt32BE(16);
   const scale = Number(flagValue("--scale")) || (await screenScale(device, width));
 
   // The app's elements, so comments can pin to them; the snap still goes without them.
-  let elements = null;
-  if (!args.includes("--no-elements")) {
+  if (!elements && !args.includes("--no-elements")) {
     try {
       elements = await probeElements(device.udid);
     } catch (e) {
