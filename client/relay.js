@@ -533,11 +533,12 @@
         display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap;
         transition: background 140ms; }
       button:hover, a:hover { background: var(--hover); }
-      svg { width: 20px; height: 20px; flex: none; }
+      /* Lucide icons, drawn finer than their default 2px stroke. */
+      svg { width: 18px; height: 18px; flex: none; stroke-width: 1.5; }
       .grip { width: 28px; height: 38px; margin-left: 3px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
         border-radius: 6px; cursor: grab; touch-action: none; transition: color 140ms, background 140ms; }
       .grip:hover { color: var(--fg); background: #ffffff0d; }
-      .grip svg { width: 18px; height: 18px; }
+      .grip svg { width: 16px; height: 16px; }
       :host(.dragging) .grip { cursor: grabbing; }
       input { height: 38px; width: 148px; padding: 0 10px; margin: 0 2px; border: 0; border-radius: 8px; outline: none;
         background: #383838; color: var(--fg); font-size: 12px; transition: background 140ms, box-shadow 140ms; }
@@ -552,7 +553,7 @@
       /* Screen sizes: a recessed segmented group, like Figma's. */
       .devices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #383838; margin: 0 2px; }
       .device { width: 34px; height: 34px; border-radius: 6px; color: var(--muted); }
-      .device svg { width: 18px; height: 18px; }
+      .device svg { width: 16px; height: 16px; }
       .device:hover { color: var(--fg); background: #ffffff0f; }
       .device[aria-pressed="true"] { color: var(--fg); background: #ffffff24; }
       /* The bar and its popups sit above the device stage. */

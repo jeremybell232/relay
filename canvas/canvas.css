@@ -208,7 +208,9 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
   position: relative; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 8px;
   background: transparent; color: var(--tb-fg); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast);
 }
-.toolbar button svg { width: 22px; height: 22px; }
+.toolbar button svg { width: 20px; height: 20px; }
+/* Lucide icons, drawn finer than their default 2px stroke (the annotate icon sets it per path). */
+.toolbar button svg, .toolbar button svg [stroke-width] { stroke-width: 1.5; }
 .toolbar button:hover { background: var(--tb-hover); }
 .toolbar button[aria-pressed="true"], .toolbar button[aria-pressed="true"]:hover { background: var(--figma-blue); color: #fff; }
 .toolbar button:disabled, .toolbar button:disabled:hover { opacity: 0.35; background: transparent; cursor: default; } /* Tidy, until 2+ are selected */
