@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export const DEFAULT_CLOUD = "https://relay-web-rho.vercel.app";
+export const DEFAULT_CLOUD = "https://relayhandoff.design";
 
 export function configDir() {
   if (process.env.RELAY_CONFIG_DIR) return process.env.RELAY_CONFIG_DIR;
