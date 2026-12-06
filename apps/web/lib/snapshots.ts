@@ -15,9 +15,11 @@ const storage = () => supabaseAdmin().storage.from(BUCKET);
 
 // Signed upload URLs for whichever of a snapshot's files the team doesn't have yet.
 // Files are keyed by content, so a snapshot captured twice is stored once.
-export async function prepareUploads(orgId: string, files: { html_sha: string; picture_sha?: string | null }) {
-  const want: [string, "html" | "webp"][] = [[files.html_sha, "html"]];
+export async function prepareUploads(orgId: string, files: { html_sha?: string | null; picture_sha?: string | null }) {
+  const want: [string, "html" | "webp"][] = [];
+  if (files.html_sha) want.push([files.html_sha, "html"]);
   if (files.picture_sha) want.push([files.picture_sha, "webp"]);
+  if (!want.length) throw new HttpError(400, "Nothing to upload");
   const uploads: Record<string, { path: string; token: string; signedUrl: string }> = {};
   for (const [sha, ext] of want) {
     if (!SHA_RE.test(sha)) throw new HttpError(400, `Bad ${ext} hash`);
@@ -45,6 +47,12 @@ export async function readHtml(orgId: string, sha: string) {
   const { data, error } = await storage().download(objectPath(orgId, sha, "html"));
   if (error || !data) throw new HttpError(404, "Not found");
   return Buffer.from(await data.arrayBuffer());
+}
+
+export async function pictureExists(orgId: string, sha: string) {
+  if (!SHA_RE.test(String(sha))) return false;
+  const { data } = await storage().exists(objectPath(orgId, sha, "webp"));
+  return !!data;
 }
 
 export async function pictureUrl(orgId: string, sha: string) {

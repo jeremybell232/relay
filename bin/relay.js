@@ -12,13 +12,14 @@ import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
 import { LocalProject } from "../packages/server/src/local-project.js";
 import { codeVersion, serverFiles } from "../packages/server/src/code-version.js";
+import { addCloudPage, cloudPages, linkFor, Outbox, projectUrl } from "../packages/server/src/cloud-link.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const args = process.argv.slice(2);
 
 // Account commands (relay login, logout, whoami, projects) don't start a server.
-if (["login", "logout", "whoami", "projects"].includes(args[0])) {
+if (["login", "logout", "whoami", "projects", "link", "unlink"].includes(args[0])) {
   const { runCloudCommand } = await import("./cloud.js");
   await runCloudCommand(args[0], args.slice(1));
   process.exit();
@@ -41,7 +42,8 @@ Relay cloud:
   relay login      sign this computer in (opens your browser)
   relay logout     sign out
   relay whoami     who you're signed in as
-  relay projects   your teams and their projects`);
+  relay projects   your teams and their projects
+  relay link       snap this folder into a cloud project (relay unlink to stop)`);
   process.exit(0);
 }
 
@@ -88,6 +90,14 @@ const CANVAS = path.join(DIR, "canvas.json");
 // Deleted snapshots wait here so the canvas can undo the delete; cleared after a week.
 const TRASH = path.join(DIR, "trash");
 const TRASH_DAYS = 7;
+
+// `relay link`: this folder snaps into a relay cloud project instead (cloud-link.js).
+// Looked up per request, so linking or unlinking takes effect without a restart.
+const outbox = new Outbox(DIR, {
+  render: (id, _file, meta) => oneAtATime(() => renderPicture(`/outbox/${id}.html`, meta)),
+  log: (m) => console.log(m),
+});
+let pagesCache = { at: 0, value: null };
 const MAX_BODY = 50 * 1024 * 1024;
 const ID_RE = /^[a-z0-9-]+$/;
 
@@ -379,11 +389,10 @@ const SETTLE = `(async () => {
   return Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
 })()`;
 
-async function renderPreview(id) {
-  const file = path.join(SNAPS, `${id}.json`);
-  const meta = JSON.parse(await fs.readFile(file, "utf8"));
+// A picture of a snapshot page served by this server at `pagePath`: { data (webp), w, h }, or null without Chrome.
+async function renderPicture(pagePath, meta) {
   const b = await getBrowser();
-  if (!b) return false;
+  if (!b) return null;
   const w = Math.max(320, Math.min(4000, meta.viewport?.w || 1280));
   const h0 = Math.max(200, meta.viewport?.h || meta.docHeight || 800);
   await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h0, deviceScaleFactor: 1, mobile: false });
@@ -393,14 +402,31 @@ async function renderPreview(id) {
     function on(msg) { if (msg.method === "Page.loadEventFired" && msg.sessionId === b.session) done(); }
     b.on(on);
   });
-  await b.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/snaps/${id}.html` });
+  await b.send("Page.navigate", { url: `http://127.0.0.1:${PORT}${pagePath}` });
   await loaded;
   const { result } = await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true, returnByValue: true });
   const h = Math.max(100, Math.min(16000, Math.round(result?.value || meta.docHeight || h0)));
   await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await b.send("Runtime.evaluate", { expression: SETTLE, awaitPromise: true }); // re-settle at the full height
   const { data } = await b.send("Page.captureScreenshot", { format: "webp", quality: 82, clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
-  await fs.writeFile(path.join(SNAPS, `${id}.webp`), Buffer.from(data, "base64"));
+  return { data: Buffer.from(data, "base64"), w, h, r: PREVIEW_VERSION };
+}
+
+// Pictures are taken one at a time (one Chrome tab); this keeps cloud uploads in that line too.
+let pictureLine = Promise.resolve();
+const oneAtATime = (fn) => {
+  const run = pictureLine.then(fn, fn);
+  pictureLine = run.catch(() => {});
+  return run;
+};
+
+async function renderPreview(id) {
+  const file = path.join(SNAPS, `${id}.json`);
+  const meta = JSON.parse(await fs.readFile(file, "utf8"));
+  const pic = await oneAtATime(() => renderPicture(`/snaps/${id}.html`, meta));
+  if (!pic) return false;
+  const { w, h } = pic;
+  await fs.writeFile(path.join(SNAPS, `${id}.webp`), pic.data);
   // The page's real height becomes the card's height, so picture and live page match.
   const latest = JSON.parse(await fs.readFile(file, "utf8").catch(() => "null"));
   if (!latest) return false; // deleted meanwhile
@@ -452,6 +478,31 @@ async function handle(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Relay-Why, X-Relay-Tab");
   if (req.method === "OPTIONS") return send(res, 204, "");
+
+  const link = await linkFor(ROOT_DIR);
+  if (link) {
+    // The canvas lives in the cloud now.
+    if (req.method === "GET" && (p === "/" || p === "/index.html")) {
+      res.writeHead(302, { Location: projectUrl(link) });
+      return res.end();
+    }
+    // The toolbar's page picker shows the cloud project's pages.
+    if (p === "/api/canvas" && req.method === "GET") {
+      if (Date.now() - pagesCache.at > 3000) pagesCache = { at: Date.now(), value: await cloudPages(link) };
+      return send(res, 200, pagesCache.value);
+    }
+    if (p === "/api/pages" && req.method === "POST") {
+      const { name } = JSON.parse((await readBody(req)) || "{}");
+      pagesCache.at = 0;
+      return send(res, 201, await addCloudPage(link, name, `p${randomBytes(4).toString("hex")}`));
+    }
+    const out = p.match(/^\/outbox\/([^/]+)\.html$/);
+    if (out && req.method === "GET" && ID_RE.test(out[1])) {
+      const html = await fs.readFile(path.join(DIR, "outbox", `${out[1]}.html`)).catch(() => null);
+      if (!html) return send(res, 404, "Not found", "text/plain");
+      return send(res, 200, html, "text/html; charset=utf-8", { "Content-Security-Policy": "script-src 'none'; object-src 'none'" });
+    }
+  }
 
   if (req.method === "GET" && STATIC[p]) {
     const [file, type] = STATIC[p];
@@ -507,6 +558,18 @@ async function handle(req, res) {
       ...(typeof meta.page === "string" && /^[\w-]{1,40}$/.test(meta.page) ? { page: meta.page } : {}),
       createdAt: new Date().toISOString(),
     };
+    if (link) {
+      // Kept in the outbox until it's uploaded; offline or signed out, it waits there.
+      await outbox.add(record, html);
+      console.log(`  ◉ ${id}  ${record.label || record.title || record.url}  → ${link.name}`);
+      try {
+        await outbox.flush(link);
+        return send(res, 201, { ...record, cloud: projectUrl(link) });
+      } catch (e) {
+        console.error(`relay: couldn't upload yet (${e.message}); will retry`);
+        return send(res, 202, { ...record, queued: true, error: e.message });
+      }
+    }
     await fs.writeFile(path.join(SNAPS, `${id}.html`), html);
     await fs.writeFile(path.join(SNAPS, `${id}.json`), JSON.stringify(record, null, 2));
     broadcast("snapshot", record);
@@ -687,12 +750,17 @@ server.on("error", async (err) => {
   process.exit(1);
 });
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, "127.0.0.1", async () => {
+  const link = await linkFor(ROOT_DIR);
+  if (link) {
+    console.log(`relay: this folder snaps into "${link.name}" on relay cloud (relay unlink to stop)`);
+    outbox.flush(link).then((n) => n && console.log(`  uploaded ${n} waiting snapshot${n === 1 ? "" : "s"}`)).catch((e) => console.error(`relay: snapshots waiting to upload: ${e.message}`));
+  }
   backfillPreviews().catch(() => {});
   if (OPEN) openBrowser(URL_);
   refreshStaticCanvas(); // bring canvas.html up to date with whatever is on disk
   console.log(`relay → http://localhost:${PORT}
-  saving to ${path.relative(process.cwd(), DIR) || "."}/
+  ${link ? `snapshots go to ${projectUrl(link)}` : `saving to ${path.relative(process.cwd(), DIR) || "."}/`}
   add to your page: <script src="http://localhost:${PORT}/relay.js" defer></script>`);
 });
 

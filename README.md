@@ -277,7 +277,17 @@ relay logout     # sign out; the token stops working
 
 The token is kept in `~/.config/relay/auth.json` (Windows: `%APPDATA%\relay\auth.json`), readable only by you. `relay login --cloud <url>` signs in to another relay cloud, such as a local `npm run dev` in `apps/web`.
 
-Snapping straight into a team project from your local relay is next.
+### Snapping into a team project
+
+```bash
+cd checklists
+relay link            # pick a project (or: relay link <project-id>)
+relay unlink          # back to checklists.relay/
+```
+
+Once a folder is linked, its toolbar works as before, but snapshots go to the cloud project: the page uploads straight to storage, appears on everyone's canvas, and its picture follows a moment later (taken by your Chrome, as locally). The toolbar's page picker shows the cloud project's pages, and its canvas button opens the cloud project. Offline or signed out, snapshots wait in `<project>.relay/outbox/` and upload, oldest first, as soon as relay can reach the cloud again. Snapshots already in `<project>.relay/` stay where they are.
+
+Links are per computer, kept in `~/.config/relay/projects.json`.
 
 ## Development
 

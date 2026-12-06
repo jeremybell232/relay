@@ -10,11 +10,17 @@ import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { cloudFetch, cloudUrl, clearAuth, readAuth, writeAuth } from "../packages/server/src/cloud-config.js";
 import { sha256url } from "../packages/server/src/cli-auth.js";
+import { linkFor, projectUrl, setLink } from "../packages/server/src/cloud-link.js";
+import path from "node:path";
+import fs from "node:fs/promises";
+import readline from "node:readline/promises";
 
 const HELP = `relay login [--cloud <url>] [--no-browser]   sign this computer in to relay cloud
 relay logout                                 sign out (the token stops working)
 relay whoami                                 who you're signed in as
-relay projects                               your teams and their projects`;
+relay projects                               your teams and their projects
+relay link [project-id] [--dir <folder>]     snap this folder into a cloud project
+relay unlink [--dir <folder>]                back to snapping into <folder>.relay/`;
 
 function openBrowser(url) {
   const [cmd, a] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url.replace(/&/g, "^&")]] : ["xdg-open", [url]];
@@ -77,9 +83,49 @@ async function signedIn() {
   return auth;
 }
 
+const folderOf = (args) => path.resolve(args.includes("--dir") ? args[args.indexOf("--dir") + 1] : process.cwd());
+
+async function link(args) {
+  const auth = await signedIn();
+  const root = folderOf(args);
+  const me = await cloudFetch(auth, "/api/me");
+  const editable = me.teams.filter((t) => t.role !== "commenter").flatMap((t) => t.projects.map((p) => ({ ...p, team: t.name })));
+  const wanted = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--dir");
+  let project = wanted && editable.find((p) => p.id === wanted || p.name.toLowerCase() === wanted.toLowerCase());
+  if (wanted && !project) throw new Error(`No project "${wanted}" that you can add snapshots to. See \`relay projects\`.`);
+  if (!project) {
+    if (!editable.length) throw new Error(`You don't have any projects you can add snapshots to yet. Create one at ${auth.url}/projects`);
+    if (!process.stdin.isTTY) throw new Error("Say which project: relay link <project-id>  (see `relay projects`)");
+    editable.forEach((p, i) => console.log(`  ${i + 1}. ${p.team} / ${p.name}`));
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const n = Number(await rl.question(`Snap ${path.basename(root)} into which project? `));
+    rl.close();
+    project = editable[n - 1];
+    if (!project) throw new Error("Nothing linked.");
+  }
+  const target = { url: auth.url, projectId: project.id, name: project.name };
+  await setLink(root, target);
+  console.log(`Linked ${root}\n  snapshots now go to "${project.name}" (${project.team}): ${projectUrl(target)}`);
+  const local = await fs.readdir(path.join(root, `${path.basename(root)}.relay`, "snaps")).catch(() => []);
+  const count = local.filter((f) => f.endsWith(".json")).length;
+  if (count) console.log(`  The ${count} snapshot${count === 1 ? "" : "s"} already in ${path.basename(root)}.relay/ stay there.`);
+}
+
+async function unlink(args) {
+  const root = folderOf(args);
+  const was = await linkFor(root);
+  if (!was) return console.log(`${root} isn't linked.`);
+  await setLink(root, null);
+  console.log(`Unlinked. Snapshots from ${path.basename(root)} go to ${path.basename(root)}.relay/ again.`);
+  const waiting = (await fs.readdir(path.join(root, `${path.basename(root)}.relay`, "outbox")).catch(() => [])).filter((f) => f.endsWith(".json")).length;
+  if (waiting) console.log(`  ${waiting} snapshot${waiting === 1 ? " hasn't" : "s haven't"} uploaded yet; they're in ${path.basename(root)}.relay/outbox/ and will go when you link again.`);
+}
+
 export async function runCloudCommand(cmd, args) {
   try {
     if (cmd === "login") return await login(args);
+    if (cmd === "link") return await link(args);
+    if (cmd === "unlink") return await unlink(args);
     if (cmd === "logout") {
       const auth = await readAuth();
       if (!auth) return console.log("Not signed in.");

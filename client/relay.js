@@ -711,8 +711,11 @@
         body: JSON.stringify({ html, meta }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+      const saved = await res.json().catch(() => ({}));
       label.value = "";
-      say(`Snapped to ${currentPage().name} ✓  ${(html.length / 1024).toFixed(0)} KB`);
+      // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
+      if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
+      else say(`Snapped to ${currentPage().name} ✓  ${(html.length / 1024).toFixed(0)} KB`);
     } catch (e) {
       say(`Snapshot failed: ${e.message || e}`, true);
       console.error("[relay]", e);
