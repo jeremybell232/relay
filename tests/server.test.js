@@ -103,3 +103,26 @@ test("events stream announces snapshots", async () => {
   ctrl.abort();
   assert.equal(ev.id, s.id);
 });
+
+test("ops: applied in order, announced, resends ignored, bad ones refused", async () => {
+  const { json: s0 } = await r.api("GET", "/api/state");
+  const op = { opId: "t:1", clientId: "t", kind: "create", entity: "pages", id: "pz", fields: { name: "Zed", sortKey: "z" } };
+  const first = await r.api("POST", "/api/ops", { clientId: "t", ops: [op] });
+  assert.equal(first.json.accepted.length, 1);
+  assert.equal(first.json.accepted[0].seq, s0.seq + 1);
+  const again = await r.api("POST", "/api/ops", { clientId: "t", ops: [op] });
+  assert.equal(again.json.accepted.length, 0, "a resend is a no-op");
+  const bad = await r.api("POST", "/api/ops", { clientId: "t", ops: [{ ...op, opId: "t:2", fields: { evil: 1 } }] });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.rejected[0].error, /unknown field/);
+  const since = await r.api("GET", `/api/ops?since=${s0.seq}`);
+  assert.deepEqual(since.json.entries.map((e) => e.op.opId), ["t:1"]);
+  const doc = (await r.api("GET", "/api/canvas")).json;
+  assert.ok(doc.pages.some((p) => p.id === "pz" && p.name === "Zed"), "canvas.json keeps the page-shaped format");
+});
+
+test("prefs are kept with the document", async () => {
+  await r.api("PUT", "/api/prefs", { activePage: "p1", cameras: { p1: { x: 3, y: 4, z: 0.7 } } });
+  const doc = (await r.api("GET", "/api/canvas")).json;
+  assert.deepEqual(doc.pages.find((p) => p.id === "p1").camera, { x: 3, y: 4, z: 0.7 });
+});

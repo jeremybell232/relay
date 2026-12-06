@@ -1,0 +1,10 @@
+{
+  "name": "@relay/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay's server pieces, shared by the CLI and (later) the desktop app.",
+  "exports": {
+    "./local-project": "./src/local-project.js"
+  }
+}

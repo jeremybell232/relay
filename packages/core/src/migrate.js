@@ -143,8 +143,9 @@ export function diff(a, b, clientId = "local") {
       if (ea.deleted) op("restore", entity, id, pick(eb));
       else if (Object.keys(changed).length) op("patch", entity, id, changed);
     }
-    // Gone from b entirely: deleted. (Pages aren't: b always lists deleted pages.)
-    for (const [id, ea] of Object.entries(A)) if (!B[id] && !ea.deleted) op("delete", entity, id);
+    // Gone from b entirely: deleted. Except pages and snapshots: a document lists the
+    // pages it deleted (deletedPages), and one it doesn't mention may just be new to it.
+    if (entity !== "pages" && entity !== "snapshots") for (const [id, ea] of Object.entries(A)) if (!B[id] && !ea.deleted) op("delete", entity, id);
   }
   // A page's delete also takes what's on it; drop the separate deletes for those so the
   // ops read as one change.
@@ -166,9 +167,10 @@ export function fromV2Over(base, doc) {
     const old = ids.map((id) => (base.placements[id]?.pageId === p.id ? base.placements[id].sortKey ?? null : null));
     orderKeys(old).forEach((k, i) => (state.placements[ids[i]].sortKey = k));
   }
-  // Tombstones the document doesn't mention any more stay tombstones.
+  // Tombstones stay tombstones: a document (maybe a stale copy) can't bring back what
+  // was deleted. Only an explicit restore op (undo) does that.
   for (const t of ["pages", "placements", "annotations", "snapshots"])
-    for (const [id, e] of Object.entries(base[t])) if (e.deleted && !state[t][id]) state[t][id] = structuredClone(e);
+    for (const [id, e] of Object.entries(base[t])) if (e.deleted) state[t][id] = structuredClone(e);
   // Snapshot labels live outside the page document.
   state.snapshots = structuredClone(base.snapshots);
   return state;

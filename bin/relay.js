@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
+import { LocalProject } from "../packages/server/src/local-project.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -116,6 +117,10 @@ for (const f of await fs.readdir(TRASH).catch(() => [])) {
 // Ignore the whole folder from inside itself, so no tracked file is touched.
 await fs.writeFile(path.join(DIR, ".gitignore"), "*\n", { flag: "wx" }).catch(() => {});
 
+// Pages, positions and annotations: kept in memory, changed by edit ops, written to
+// canvas.json (see packages/server/src/local-project.js).
+const project = await new LocalProject(CANVAS).load();
+
 // The old macOS opener is replaced by canvas.html.
 {
   const opener = path.join(DIR, "Open canvas.command");
@@ -127,6 +132,13 @@ const clients = new Set();
 const broadcast = (event, data) => {
   for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
+
+project.onOps((entries) => {
+  broadcast("ops", { entries });
+  // Canvas tabs still running older code reload the whole document on this.
+  broadcast("canvas", { tab: entries.length && entries.every((e) => e.op.clientId === entries[0].op.clientId) ? entries[0].op.clientId : null });
+  refreshStaticCanvas();
+});
 
 const send = (res, status, body, type = "application/json", headers = {}) => {
   res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...headers });
@@ -219,23 +231,6 @@ const refreshStaticCanvas = () => {
   staticTimer = setTimeout(() => writeStaticCanvas().catch((e) => console.error("relay: couldn't write canvas.html:", e.message)), 400);
 };
 
-// canvas.json is written by canvas tabs and by the toolbar (adding pages); one at a time.
-let canvasQueue = Promise.resolve();
-const canvasLock = (fn) => (canvasQueue = canvasQueue.then(fn, fn));
-const readCanvas = async () => {
-  try {
-    return JSON.parse(await fs.readFile(CANVAS, "utf8"));
-  } catch {
-    return { version: 1, camera: null, layout: {}, annotations: [] };
-  }
-};
-// Canvases from before pages keep everything on one page; lift it into Page 1 (the
-// same migration the canvas does on load).
-const asPages = (doc) => {
-  if (Array.isArray(doc.pages) && doc.pages.length) return doc;
-  const { camera = null, layout = {}, annotations = [], ...rest } = doc;
-  return { ...rest, version: 2, activePage: "p1", pages: [{ id: "p1", name: "Page 1", camera, layout, annotations }] };
-};
 const newId = () => `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 
 // ---------------------------------------------------------------- previews
@@ -448,6 +443,13 @@ async function handle(req, res) {
     return send(res, 200, await fs.readFile(path.join(ROOT, file)), `${type}; charset=utf-8`);
   }
 
+  // The shared data model, loaded by the canvas as ES modules.
+  const core = p.match(/^\/core\/([a-z-]+\.js)$/);
+  if (core && req.method === "GET") {
+    const src = await fs.readFile(path.join(ROOT, "packages/core/src", core[1])).catch(() => null);
+    return src ? send(res, 200, src, "text/javascript; charset=utf-8") : send(res, 404, "Not found", "text/plain");
+  }
+
   if (p === "/api/events") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
     res.write(": connected\n\n");
@@ -595,40 +597,38 @@ async function handle(req, res) {
     });
   }
 
-  if (p === "/api/canvas" && req.method === "GET") {
-    const doc = await fs.readFile(CANVAS, "utf8").catch(() => null);
-    return send(res, 200, doc || { version: 1, camera: null, layout: {}, annotations: [] });
+  // The whole project state and where the log is up to; a canvas loads this, then
+  // follows the "ops" events.
+  if (p === "/api/state" && req.method === "GET") return send(res, 200, { state: project.state, prefs: project.prefs, seq: project.seq });
+
+  // Ops since a sequence number (catching up after a dropped connection). 410: too far
+  // back, load /api/state again.
+  if (p === "/api/ops" && req.method === "GET") {
+    const entries = project.since(Number(url.searchParams.get("since") || 0));
+    return entries ? send(res, 200, { entries, seq: project.seq }) : send(res, 410, { error: "Reload the state" });
   }
 
+  if (p === "/api/ops" && req.method === "POST") {
+    const { clientId, ops } = JSON.parse((await readBody(req)) || "{}");
+    const result = await project.submit(String(clientId || "").slice(0, 64), ops);
+    return send(res, result.rejected.length && !result.accepted.length ? 400 : 200, result);
+  }
+
+  // This person's current page and cameras.
+  if (p === "/api/prefs" && req.method === "PUT") {
+    await project.setPrefs(JSON.parse((await readBody(req)) || "{}"));
+    refreshStaticCanvas();
+    return send(res, 200, { ok: true });
+  }
+
+  // The page-shaped document (canvas.json's format), for tools and older canvas tabs.
+  if (p === "/api/canvas" && req.method === "GET") return send(res, 200, project.document());
+
+  // Older canvas tabs save the whole document; it becomes ops (so a stale copy can't
+  // undo other changes, or bring back a deleted page).
   if (p === "/api/canvas" && req.method === "PUT") {
-    const body = await readBody(req);
-    const incoming = JSON.parse(body); // refuse to persist anything that isn't JSON
-    let kept = false;
-    await canvasLock(async () => {
-      // Pages added from the toolbar while a canvas tab had unsaved changes aren't in
-      // that tab's copy yet; keep them instead of letting its save drop them.
-      // (Pages can't be deleted from the canvas, so a page missing here was never seen.)
-      // Deleted pages leave their id in deletedPages, so a save from a tab that hadn't
-      // heard about the delete yet can't bring the page back.
-      const current = await readCanvas();
-      if (Array.isArray(incoming.pages) && Array.isArray(current.pages)) {
-        const gone = new Set([...(current.deletedPages || []), ...(incoming.deletedPages || [])]);
-        const before = incoming.pages.length;
-        incoming.pages = incoming.pages.filter((pg) => pg && !gone.has(pg.id));
-        const have = new Set(incoming.pages.map((pg) => pg.id));
-        const missing = current.pages.filter((pg) => pg && pg.id && !have.has(pg.id) && !gone.has(pg.id));
-        incoming.pages.push(...missing);
-        if (!incoming.pages.length) incoming.pages = current.pages.filter((pg) => pg && !gone.has(pg.id)).slice(0, 1); // never empty
-        if (missing.length || incoming.pages.length !== before || gone.size !== (incoming.deletedPages || []).length) {
-          incoming.deletedPages = [...gone];
-          kept = true;
-        }
-      }
-      await writeAtomic(CANVAS, kept ? JSON.stringify(incoming, null, 1) : body);
-    });
-    // Other open canvas tabs pick the change up; the tab that saved ignores its own,
-    // unless pages were kept that it doesn't know about yet.
-    broadcast("canvas", { tab: kept ? null : req.headers["x-relay-tab"] || null });
+    const incoming = JSON.parse(await readBody(req)); // refuse anything that isn't JSON
+    await project.putDocument(incoming, String(req.headers["x-relay-tab"] || "legacy").slice(0, 64));
     refreshStaticCanvas();
     return send(res, 200, { ok: true });
   }
@@ -636,23 +636,8 @@ async function handle(req, res) {
   // Add a page (from the toolbar's page picker). Open canvases pick it up.
   if (p === "/api/pages" && req.method === "POST") {
     const { name } = JSON.parse((await readBody(req)) || "{}");
-    let page;
-    await canvasLock(async () => {
-      const doc = asPages(await readCanvas());
-      const taken = new Set(doc.pages.map((pg) => pg.name));
-      let title = String(name || "").replace(/\s+/g, " ").trim().slice(0, 80);
-      if (!title) {
-        let n = doc.pages.length + 1;
-        while (taken.has(`Page ${n}`)) n++;
-        title = `Page ${n}`;
-      }
-      page = { id: `p${randomBytes(4).toString("hex")}`, name: title, camera: null, layout: {}, annotations: [] };
-      doc.pages.push(page);
-      await writeAtomic(CANVAS, JSON.stringify(doc, null, 1));
-    });
-    broadcast("canvas", { tab: null });
-    refreshStaticCanvas();
-    return send(res, 201, { id: page.id, name: page.name });
+    const page = await project.addPage(name, `p${randomBytes(4).toString("hex")}`);
+    return send(res, 201, page);
   }
 
   send(res, 404, { error: "Not found" });

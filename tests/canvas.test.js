@@ -116,3 +116,132 @@ test("two tabs stay in sync", { skip }, async () => {
   await other.waitFor(() => document.querySelectorAll("#pages .row.page").length === 2, { timeout: 4000 });
   await other.close();
 });
+
+const cardBox = (id) => page.eval((id) => {
+  const r = document.querySelector(`#cards .card[data-id="${id}"] .frame`).getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 200) };
+}, id);
+
+test("moving a frame, then undo, keeps another tab's change made meanwhile", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Mover", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  await settle();
+  const before = (await savedDoc()).pages[0].layout[a.id];
+  const from = await cardBox(a.id);
+  await page.drag(from, { x: from.x + 120, y: from.y + 60 });
+  await settle();
+  const moved = (await savedDoc()).pages[0].layout[a.id];
+  assert.notDeepEqual(moved, before, "the move is saved");
+
+  // Meanwhile, in another tab, the page is renamed.
+  const other = await chrome.newPage(r.base + "/");
+  await other.waitFor(() => document.querySelector("#pages .row.page"));
+  await other.eval(() => document.querySelector("#pages .row.page .name").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  await other.waitFor(() => document.querySelector("#pages input"));
+  await other.eval(() => {
+    const i = document.querySelector("#pages input");
+    i.value = "Renamed elsewhere";
+    i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await page.waitFor(() => [...document.querySelectorAll("#pages .row.page .name")].some((n) => n.textContent === "Renamed elsewhere"));
+
+  await page.key("z", { meta: true });
+  await settle();
+  const doc = await savedDoc();
+  assert.deepEqual(doc.pages[0].layout[a.id], before, "the move is undone");
+  assert.equal(doc.pages[0].name, "Renamed elsewhere", "the other tab's rename stays");
+  await other.close();
+  assert.deepEqual(page.errors, []);
+});
+
+test("a move in one tab shows in the other", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Shared", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  const other = await chrome.newPage(r.base + "/");
+  await other.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  const pos = () => (id) => document.querySelector(`#cards .card[data-id="${id}"]`).style.transform || document.querySelector(`#cards .card[data-id="${id}"]`).style.left;
+  const was = await other.eval(pos(), a.id);
+  const from = await cardBox(a.id);
+  await page.drag(from, { x: from.x + 200, y: from.y });
+  await other.waitFor((id, was) => {
+    const c = document.querySelector(`#cards .card[data-id="${id}"]`);
+    return (c.style.transform || c.style.left) !== was;
+  }, { args: [a.id, was], timeout: 3000 });
+  await other.close();
+});
+
+test("deleting a page, then undo, brings back the page and its frames", { skip }, async () => {
+  await fresh();
+  const added = (await r.api("POST", "/api/pages", { name: "Doomed" })).json;
+  const a = await r.snap({ label: "On doomed", page: added.id });
+  await page.waitFor((name) => [...document.querySelectorAll("#pages .row.page .name")].some((n) => n.textContent === name), { args: ["Doomed"] });
+  await settle();
+  assert.ok((await savedDoc()).pages.find((p) => p.id === added.id).layout[a.id]);
+  await page.eval((id) => {
+    const row = document.querySelector(`#pages [data-page="${id}"]`);
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 50, clientY: 100 }));
+  }, added.id);
+  await page.waitFor(() => !document.querySelector("#menu").hidden);
+  await page.eval(() => document.querySelector('#menu [data-action="delete"]').click());
+  await page.waitFor(() => document.querySelectorAll("#pages .row.page").length === 1);
+  await settle();
+  assert.ok(!(await savedDoc()).pages.some((p) => p.id === added.id));
+  assert.deepEqual(await serverIds(), []);
+  await page.key("z", { meta: true });
+  await page.waitFor(() => document.querySelectorAll("#pages .row.page").length === 2);
+  await settle(1000);
+  const doc = await savedDoc();
+  assert.ok(doc.pages.find((p) => p.id === added.id)?.layout[a.id], "page and its frame are back");
+  assert.deepEqual(await serverIds(), [a.id]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("notes: add one, undo removes it, redo brings it back", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Annotated", page: "p1" }, "<!doctype html><html><body><h1 style='margin:40px'>Title</h1><p>Body</p></body></html>");
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  await page.key("y"); // Annotate tool
+  const at = await page.eval((id) => {
+    const r = document.querySelector(`#cards .card[data-id="${id}"] .frame`).getBoundingClientRect();
+    return { x: r.x + 100, y: r.y + 60 }; // on the heading
+  }, a.id);
+  await page.mouse("mouseMoved", at.x, at.y, { buttons: 0 });
+  await settle(300); // the pointer finds the element under it
+  await page.mouse("mousePressed", at.x, at.y);
+  await page.mouse("mouseReleased", at.x, at.y);
+  await page.waitFor(() => document.querySelector("#notes [contenteditable=true]"));
+  await page.eval(() => {
+    const el = document.querySelector("#notes [contenteditable=true]");
+    el.textContent = "Fix this";
+    el.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    el.blur();
+  });
+  await settle();
+  const notes = () => savedDoc().then((d) => d.pages[0].annotations.filter((x) => x.type === "note").map((x) => x.text));
+  assert.deepEqual(await notes(), ["Fix this"]);
+  await page.key("z", { meta: true });
+  await settle();
+  assert.deepEqual(await notes(), []);
+  await page.key("z", { meta: true, shift: true });
+  await settle();
+  assert.deepEqual(await notes(), ["Fix this"]);
+});
+
+test("the exported canvas.html opens view-only from disk", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Exported", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  await settle(1500); // canvas.html is rewritten shortly after changes
+  const file = await chrome.newPage();
+  // Don't let it hop to the live canvas: that's the point of opening it from disk here.
+  await r.api("GET", "/api/info");
+  await file.goto(`file://${r.dir}/canvas.html`);
+  await file.waitFor(() => document.body.classList.contains("is-view-only") || location.protocol === "http:", { timeout: 5000 });
+  if ((await file.eval(() => location.protocol)) === "file:") {
+    await file.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  }
+  assert.deepEqual(file.errors, []);
+  await file.close();
+});

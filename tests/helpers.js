@@ -164,13 +164,17 @@ export async function launchChrome() {
           await sleep(50);
         }
       },
+      // Headless Chrome only delivers input to the tab in front.
+      front: () => s("Page.bringToFront"),
       async key(key, { meta = false, shift = false } = {}) {
+        await page.front();
         const modifiers = (meta ? (process.platform === "darwin" ? 4 : 2) : 0) | (shift ? 8 : 0);
         const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
         await s("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0 });
         await s("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
       },
       async mouse(type, x, y, opts = {}) {
+        if (type === "mousePressed" || type === "mouseMoved") await page.front();
         await s("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...opts });
       },
       async drag(from, to, steps = 8) {
@@ -178,6 +182,11 @@ export async function launchChrome() {
         await page.mouse("mousePressed", from.x, from.y);
         for (let i = 1; i <= steps; i++) await page.mouse("mouseMoved", from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
         await page.mouse("mouseReleased", to.x, to.y);
+      },
+      async screenshot(file) {
+        const { data } = await s("Page.captureScreenshot", { format: "png" });
+        if (file) await fs.writeFile(file, Buffer.from(data, "base64"));
+        return data;
       },
       close: () => send("Target.closeTarget", { targetId }),
     };

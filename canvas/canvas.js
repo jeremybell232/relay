@@ -79,129 +79,267 @@ const pathOf = (meta) => {
 };
 
 // ------------------------------------------------------------------ persistence
+//
+// The canvas edits `doc` (its pages, layouts and annotations) directly, as it always
+// has. Saving works out what changed since the last save as edit ops (packages/core)
+// and sends just those, so two tabs (or, later, two people) editing at once each keep
+// their changes. The server puts everyone's ops in one order and sends them back out
+// ("ops" events); this tab's copy (the replica) applies them under its own unsent ones.
 
-// Several canvas tabs can be open on one project; each tells the server who saved
-// so the others can pick the change up (see "canvas" events below).
 const TAB_ID = Math.random().toString(36).slice(2);
+const core = STATIC ? null : await import("/core/index.js");
+let rep = null; // the project as the server has it, plus this tab's unconfirmed ops
+let docBase = null; // the state `doc` was last built from or saved to; saves diff against it
 let saveTimer;
 let dirty = false;
+let outbox = []; // ops made here, not sent yet
+let sending = false;
+let refreshWanted = false; // others' changes arrived mid-gesture; show them after
+
 function save() {
   if (!loaded || VIEW_ONLY) return; // never let an empty doc overwrite a real one before load succeeds
   clearTimeout(saveTimer);
   dirty = true;
-  saveTimer = setTimeout(flush, 500);
+  saveTimer = setTimeout(flush, 300);
 }
-// Writes now. Also runs as the tab is hidden or closed, so a change made just before
-// (adding a page, then switching tabs) isn't lost with the pending timer.
+
+// Turns what changed in `doc` into ops, now. Returns them.
+function commit() {
+  if (!loaded || VIEW_ONLY || !core) return [];
+  const ops = core.diff(docBase, core.fromV2Over(docBase, doc), TAB_ID);
+  if (!ops.length) return ops;
+  const inv = core.invert(ops, docBase, TAB_ID);
+  core.applyOps(docBase, ops);
+  rep.local(ops);
+  outbox.push(...ops);
+  openStep.entries.push({ ops, inv });
+  return ops;
+}
+
+// Sends what's waiting. Also runs as the tab is hidden or closed.
 function flush() {
   clearTimeout(saveTimer);
-  if (!dirty) return;
   dirty = false;
-  doc.page.camera = camera;
-  const body = JSON.stringify(doc, null, 1);
-  fetch("/api/canvas", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", "X-Relay-Tab": TAB_ID },
-    body,
-    // Lets the request finish after the page is gone. Browsers cap keepalive bodies at
-    // 64 KB; bigger canvases save normally (and still usually make it).
-    keepalive: new Blob([body]).size < 60000,
-  });
+  if (!loaded || VIEW_ONLY) return;
+  commit();
+  send();
+  savePrefs();
+  if (refreshWanted) refresh();
 }
 addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
 
+async function send() {
+  if (sending || !outbox.length) return;
+  sending = true;
+  const ops = outbox.splice(0);
+  const body = JSON.stringify({ clientId: TAB_ID, ops });
+  try {
+    const res = await fetch("/api/ops", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      // Lets the request finish after the page is gone (browsers cap these at 64 KB).
+      keepalive: new Blob([body]).size < 60000,
+    });
+    const result = await res.json().catch(() => null);
+    if (!result) throw new Error(`HTTP ${res.status}`);
+    // Confirmed: the same entries also come as an "ops" event; whichever is first wins.
+    receive(result.accepted || []);
+    if (result.rejected?.length) {
+      console.warn("[relay] the server refused some changes", result.rejected);
+      rep.reject(result.rejected.map((r) => r.opId));
+      refresh(true);
+    }
+  } catch {
+    outbox.unshift(...ops); // offline or the server restarted: try again shortly
+    setTimeout(send, 1500);
+  } finally {
+    sending = false;
+  }
+  if (outbox.length) send();
+}
+
+// Where you are on each page, kept for next time (not shared: it's your view).
+let prefsTimer;
+function savePrefs() {
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(() => {
+    doc.page.camera = camera;
+    fetch("/api/prefs", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activePage: doc.activePage, cameras: { [doc.page.id]: camera } }),
+      keepalive: true,
+    }).catch(() => {});
+  }, 400);
+}
+
+// Ops from the server, in its order (this tab's own included).
+function receive(entries) {
+  if (!rep || !entries.length) return;
+  if (entries[0].seq > rep.seq + 1) return catchUp(); // missed some
+  const theirs = entries.some((e) => e.seq > rep.seq && e.op.clientId !== TAB_ID);
+  rep.remote(entries);
+  if (theirs) refresh();
+}
+
+async function catchUp() {
+  const res = await fetch(`/api/ops?since=${rep.seq}`).catch(() => null);
+  if (res?.status === 410) {
+    // Too far behind: start again from the full state, keeping unsent changes.
+    const { state, seq } = await fetch("/api/state").then((r) => r.json());
+    const pending = rep.pending;
+    rep = new core.Replica(state, seq);
+    rep.local(pending);
+    return refresh(true);
+  }
+  const data = await res?.json().catch(() => null);
+  if (data?.entries?.length) receive(data.entries);
+}
+
+// Rebuilds `doc` from the replica: others' changes appear, this tab's stay. Waits while
+// something is being dragged or typed, so nothing jumps under the pointer.
+// `keep: false` throws away unsaved edits to doc (used after undo has already applied
+// ops to the state underneath it).
+function refresh(force = false, { keep = true } = {}) {
+  if (!force && (gesture || editingNote || document.activeElement?.closest?.("#sidebar input"))) {
+    refreshWanted = true;
+    return;
+  }
+  refreshWanted = false;
+  if (keep) commit(); // anything unsaved goes in first, so it's part of the rebuilt doc
+  doc.page.camera = camera;
+  const cameras = Object.fromEntries(doc.pages.map((p) => [p.id, p.camera]));
+  const here = doc.page.id;
+  doc = normalise(core.toV2(rep.state, { activePage: here, cameras }));
+  docBase = structuredClone(rep.state);
+  if (doc.page.id !== here) showPage(doc.pages[0].id, { keep: true });
+  if (selection?.kind === "ann" && !ann(selection.id)) setSel(null);
+  for (const meta of snaps.values()) place(meta);
+  applyTheme();
+  render();
+  if (commit().length) send(); // placement of anything that had none
+}
+
+// ------------------------------------------------------------------ undo
+//
+// Each step of history is what this tab changed: its ops (with the ops that undo them)
+// and its requests about snapshot files (trash, restore, duplicate, rename). Undo
+// reverses only those, so it never undoes someone else's change made meanwhile.
+
 const past = [];
 const future = [];
-// History states hold every page (so deleting or renaming a page is undoable), which
-// snapshots exist and their labels (the server keeps deleted snapshots in a trash
-// folder for a week, so deleting a frame is undoable too).
-const snapshotState = () =>
-  JSON.stringify({
-    active: doc.page.id,
-    pages: doc.pages,
-    snaps: Object.fromEntries([...snaps.values()].map((m) => [m.id, m.label || ""])),
-  });
+let openStep = { entries: [] }; // where this tab's changes are being recorded
 
-// Call before a change, with the state from before it.
-function pushHistory(before = snapshotState()) {
-  past.push(before);
+// A marker for "before the change", taken at the start of a drag, say, and handed to
+// pushHistory once it's done.
+function snapshotState() {
+  commit();
+  return { step: openStep, n: openStep.entries.length };
+}
+
+// Call before a change (or after it, with the marker from before it).
+function pushHistory(mark = snapshotState()) {
+  commit();
+  const moved = mark.step === openStep ? openStep.entries.splice(mark.n) : [];
+  openStep = { entries: moved, page: doc.page.id };
+  past.push(openStep);
   if (past.length > 50) past.shift();
   future.length = 0;
 }
-// Snapshots that arrived from outside this tab's own actions (the toolbar, another
-// tab's paste or duplicate). Undo here isn't about them, so it never deletes them,
-// and keeps them where they are.
-const external = new Set();
-const ownCreated = new Set(); // ids this tab's own requests created or brought back
-function noteArrival(id) {
-  // The server's event can come before or after our own request's reply; decide once
-  // our replies have had a moment to land.
-  setTimeout(() => {
-    if (!ownCreated.has(id)) external.add(id);
-  }, 1500);
+
+// Drops the current step from history if everything in it matches (after a change
+// that turned out to be nothing, like a note placed and left empty).
+function forgetStep(matches) {
+  commit();
+  if (past.at(-1) !== openStep || openStep.entries.some((e) => e.fx || !matches(e.ops))) return;
+  past.pop();
+  openStep = { entries: [] };
 }
 
-async function restore(state) {
-  const s = JSON.parse(state);
-  // Bring back snapshots this state had and delete ones it didn't (undo/redo of deletes).
-  const want = s.snaps || {};
-  // ...except ones that came from elsewhere: those stay, where they are.
-  const kept = [...snaps.keys()].filter((id) => !(id in want) && external.has(id));
-  const keptAt = new Map(kept.map((id) => [id, { page: pageOfSnap(id)?.id, at: { ...(pageOfSnap(id)?.layout[id] || {}) } }]));
-  for (const id of kept) want[id] = snaps.get(id).label || "";
-  for (const id of Object.keys(want)) {
-    if (snaps.has(id)) continue;
+// A request about a snapshot's files, recorded in the current step.
+// fx: { type: "trash" | "create" | "label", id, from?, to? }
+const recordFx = (fx) => openStep.entries.push({ fx });
+
+// Applies ops as this tab's own and returns the ops that would reverse them.
+function applyOwn(ops) {
+  if (!ops.length) return [];
+  const inv = core.invert(ops, docBase, TAB_ID);
+  core.applyOps(docBase, ops);
+  rep.local(ops);
+  outbox.push(...ops);
+  return inv;
+}
+
+async function runFx(fx, forward) {
+  const { type, id } = fx;
+  if (type === "label") return setLabel(id, forward ? fx.to : fx.from, false);
+  const trash = (type === "trash") === forward;
+  if (trash) {
+    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": forward ? "redo" : "undo" } });
+    if (snaps.has(id)) {
+      snaps.delete(id);
+      selectedSnaps.delete(id);
+      if (selection?.id === id) setSel(null);
+      if (liveCard === id) liveCard = null;
+    }
+  } else {
     const meta = await fetch(`/api/snapshots/${id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
-    if (meta) {
-      ownCreated.add(meta.id);
-      snaps.set(meta.id, meta);
+    if (meta) snaps.set(meta.id, meta);
+  }
+}
+
+// Undo plays a step backwards; what it did becomes a step redo plays forwards.
+async function replayStep(step, forward) {
+  commit();
+  const opened = openStep;
+  openStep = { entries: [] }; // what replaying does isn't a new step
+  const entries = forward ? step.entries : [...step.entries].reverse();
+  const done = [];
+  for (const e of entries) {
+    if (e.fx) {
+      await runFx(e.fx, forward);
+      done.push(e);
+    } else {
+      const reversed = applyOwn(forward ? e.ops : e.inv);
+      done.push(forward ? { ops: e.ops, inv: reversed } : { ops: reversed, inv: e.inv });
     }
   }
-  for (const id of [...snaps.keys()]) {
-    if (id in want) continue;
-    await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": "undo" } });
-    snaps.delete(id);
-  }
-  for (const [id, label] of Object.entries(want)) if (snaps.has(id) && (snaps.get(id).label || "") !== label) await setLabel(id, label);
-
-  // Pages. A deleted page's id is retired for good (so a stale save can't revive it);
-  // one that comes back gets a fresh id. Each tab keeps its own view of each page.
-  doc.page.camera = camera;
-  const cameras = new Map(doc.pages.map((p) => [p.id, p.camera]));
-  const retired = new Set(doc.deletedPages || []);
-  const renamed = {};
-  const pages = s.pages.map((p) => {
-    let id = p.id;
-    if (retired.has(id)) id = renamed[p.id] = `p${uid()}`;
-    return { ...p, id, camera: cameras.has(p.id) ? cameras.get(p.id) : p.camera };
-  });
-  for (const p of doc.pages) if (!pages.some((q) => q.id === p.id)) retired.add(p.id);
-  doc.deletedPages = [...retired];
-  const here = doc.activePage;
-  doc.pages = pages;
-  for (const [id, { page, at }] of keptAt) {
-    if (pageOfSnap(id)) continue;
-    const pg = pages.find((p) => p.id === page) || pages.find((p) => p.id === here) || pages[0];
-    if (at.x !== undefined) pg.layout[id] = at;
-  }
-  const active = renamed[s.active] || s.active;
-  setSel(null);
-  // Undo takes you back to the page the change was made on.
-  if (pages.some((p) => p.id === active) && active !== here) showPage(active, { keep: true });
-  else if (!pages.some((p) => p.id === here)) showPage(pages[0].id, { keep: true });
-  render();
-  save();
+  openStep = opened === step ? { entries: [] } : opened;
+  const out = { entries: forward ? done : done.reverse(), page: step.page };
+  refresh(true, { keep: false });
+  // Back to the page the change was made on.
+  if (step.page && step.page !== doc.page.id && doc.pages.some((p) => p.id === step.page)) showPage(step.page, { keep: true });
+  send();
+  return out;
 }
+
+// For tests and debugging: a read-only look at history and sync.
+window.__relay = {
+  get past() { return past.map((st) => st.entries.map((e) => (e.fx ? `fx:${e.fx.type}` : e.ops.map((o) => `${o.kind}:${o.entity}`).join(",")))); },
+  get pending() { return rep?.pending.length; },
+  get seq() { return rep?.seq; },
+};
+
+let replaying = Promise.resolve();
 function undo() {
-  if (!past.length) return;
-  future.push(snapshotState());
-  restore(past.pop());
+  replaying = replaying.then(async () => {
+    commit();
+    let step = past.pop();
+    while (step && !step.entries.length) step = past.pop(); // nothing happened in it
+    if (!step) return;
+    setSel(null);
+    future.push(await replayStep(step, false));
+  });
 }
 function redo() {
-  if (!future.length) return;
-  past.push(snapshotState());
-  restore(future.pop());
+  replaying = replaying.then(async () => {
+    const step = future.pop();
+    if (!step) return;
+    setSel(null);
+    past.push(await replayStep(step, true));
+  });
 }
 
 // ------------------------------------------------------------------ layout
@@ -989,6 +1127,7 @@ function editNote(id) {
   const el = notesEl.querySelector(`[data-id="${id}"] .note-text`);
   if (!el) return;
   const before = snapshotState();
+  const isNew = !ann(id)?.text; // a note just placed: placing and writing it are one step
   editingNote = id;
   el.contentEditable = "true";
   el.oninput = () => renderInk(); // the card grows as you type; keep the column tidy
@@ -1013,7 +1152,7 @@ function editNote(id) {
       if (!a) return;
       const text = el.innerText.replace(/\n$/, "");
       if (text !== a.text) {
-        pushHistory(before);
+        if (!isNew) pushHistory(before);
         a.text = text;
         save();
       }
@@ -1021,6 +1160,7 @@ function editNote(id) {
         // An empty annotation is a misclick; drop it without leaving an undo step behind.
         doc.annotations = doc.annotations.filter((x) => x !== a);
         if (selection?.id === id) setSel(null);
+        if (isNew) forgetStep((ops) => ops.every((o) => o.entity === "annotations" && o.id === id));
       }
       render();
     },
@@ -1387,7 +1527,7 @@ async function pasteSnapshots(from = null) {
     if (reuse && !snaps.has(it.id)) meta = await fetch(`/api/snapshots/${it.id}/restore`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
     if (!meta) meta = await fetch(`/api/snapshots/${it.id}/duplicate`, { method: "POST" }).then((r) => (r.ok ? r.json() : null));
     if (!meta) continue;
-    ownCreated.add(meta.id);
+    recordFx({ type: "create", id: meta.id });
     snaps.set(meta.id, meta);
     for (const p of doc.pages) delete p.layout[meta.id]; // in case another event placed it already
     doc.layout[meta.id] = { x: it.x + dx, y: it.y + dy }; // the group keeps its arrangement
@@ -1415,6 +1555,7 @@ async function deleteSnapshots(ids, why = "delete") {
   if (!ids.length) return;
   pushHistory();
   for (const id of ids) {
+    recordFx({ type: "trash", id });
     await fetch(`/api/snapshots/${id}`, { method: "DELETE", headers: { "X-Relay-Why": why } });
     removeSnap(id);
   }
@@ -1423,6 +1564,7 @@ async function deleteSnapshots(ids, why = "delete") {
 // Deleting a snapshot moves it to the trash; undo restores it.
 async function deleteSnapshot(id) {
   pushHistory(); // ⌘Z brings it back, annotations and all
+  recordFx({ type: "trash", id });
   await fetch(`/api/snapshots/${id}`, { method: "DELETE" });
   removeSnap(id);
 }
@@ -2227,6 +2369,7 @@ async function deletePage(id) {
   // one at a time, which takes a moment on a full page).
   const gone = Object.keys(page.layout).filter((sid) => snaps.has(sid));
   for (const sid of gone) snaps.delete(sid); // before the server's "deleted" events, so they aren't handled twice
+  for (const sid of gone) recordFx({ type: "trash", id: sid });
   doc.pages = doc.pages.filter((p) => p !== page);
   doc.deletedPages = [...(doc.deletedPages || []), id];
   render();
@@ -2240,9 +2383,10 @@ async function deletePage(id) {
 // A snapshot's label: the name on its card and in the frame list.
 // Shown straight away (so the old name never flashes back while the server saves);
 // put back if the save fails.
-async function setLabel(id, label) {
+async function setLabel(id, label, record = true) {
   const old = snaps.get(id);
   if (!old) return;
+  if (record && (old.label || "") !== label) recordFx({ type: "label", id, from: old.label || "", to: label });
   updateSnap({ ...old, label });
   const meta = await fetch(`/api/snapshots/${id}`, {
     method: "PATCH",
@@ -2834,33 +2978,16 @@ function normalise(saved) {
   return withPages(d);
 }
 
-// Another canvas tab saved: take its layout, annotations and background (this tab
-// keeps its own camera). Skipped mid-edit; this tab's next save carries its change.
-async function syncFromServer() {
-  if (dirty || gesture || editingNote) return;
-  const next = normalise(await fetch("/api/canvas").then((r) => r.json()));
-  if (dirty || gesture || editingNote) return;
-  // Pages, their names and contents come from the other tab; where you are and how
-  // you're looking at each page stay this tab's own.
-  const cameras = new Map(doc.pages.map((p) => [p.id, p.camera]));
-  for (const p of next.pages) if (cameras.has(p.id)) p.camera = cameras.get(p.id);
-  const here = doc.page.id;
-  doc.pages = next.pages;
-  doc.deletedPages = next.deletedPages;
-  doc.theme = next.theme;
-  if (doc.pages.some((p) => p.id === here)) doc.activePage = here;
-  else showPage(doc.pages[0].id, { keep: true });
-  if (selection?.kind === "ann" && !ann(selection.id)) setSel(null);
-  for (const meta of snaps.values()) place(meta);
-  applyTheme();
-  render();
-}
-
 async function load() {
-  const [saved, list] = STATIC
-    ? [STATIC.canvas, STATIC.snapshots]
-    : await Promise.all([fetch("/api/canvas").then((r) => r.json()), fetch("/api/snapshots").then((r) => r.json())]);
-  doc = normalise(saved);
+  if (STATIC) doc = normalise(STATIC.canvas);
+  const [loadedState, list] = STATIC
+    ? [null, STATIC.snapshots]
+    : await Promise.all([fetch("/api/state").then((r) => r.json()), fetch("/api/snapshots").then((r) => r.json())]);
+  if (loadedState) {
+    rep = new core.Replica(loadedState.state, loadedState.seq);
+    docBase = structuredClone(loadedState.state);
+    doc = normalise(core.toV2(loadedState.state, loadedState.prefs));
+  }
   loaded = true;
   for (const meta of list) {
     snaps.set(meta.id, meta);
@@ -2893,15 +3020,17 @@ if (!STATIC) {
   const events = new EventSource("/api/events");
   events.addEventListener("snapshot", (e) => {
     const meta = JSON.parse(e.data);
-    external.add(meta.id); // from the toolbar: never this tab's to undo
     addSnap(meta, true);
   });
-  events.addEventListener("canvas", (e) => {
-    if (JSON.parse(e.data).tab !== TAB_ID) syncFromServer().catch(() => {});
+  events.addEventListener("ops", (e) => receive(JSON.parse(e.data).entries));
+  // Reconnected (relay restarted, or the laptop slept): catch up on what was missed.
+  let connectedOnce = false;
+  events.addEventListener("open", () => {
+    if (connectedOnce && rep) catchUp().catch(() => {});
+    connectedOnce = true;
   });
   events.addEventListener("restored", (e) => {
     const meta = JSON.parse(e.data);
-    noteArrival(meta.id);
     if (!snaps.has(meta.id)) addSnap(meta, false);
   });
   events.addEventListener("updated", (e) => updateSnap(JSON.parse(e.data))); // renamed in another tab
