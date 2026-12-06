@@ -72,6 +72,8 @@ const pageHeights = new Map(); // snapshot id -> measured page height
 const pageHeight = (meta) => pageHeights.get(meta.id) || meta.pageHeight || meta.docHeight || meta.viewport?.h || 800;
 const sizeOf = (meta) => ({ w: meta.viewport?.w || 1280, h: pageHeight(meta) + HEADER });
 const pathOf = (meta) => {
+  // An image snapshot shows where it came from ("iPhone 16 Pro · iOS Simulator").
+  if (meta.kind === "image") return meta.source || "Image";
   try {
     const u = new URL(meta.url);
     return u.host + u.pathname;
@@ -483,8 +485,9 @@ function cardFor(meta) {
   // The window size it was captured at, shown under the frame when selected (like Figma's size label).
   if (meta.viewport) {
     const dims = el.querySelector(".dims");
-    dims.append(Object.assign(document.createElement("span"), { textContent: "Viewport" }), ` ${meta.viewport.w} × ${meta.viewport.h}`);
-    dims.title = "Browser window size when this was captured";
+    const image = meta.kind === "image";
+    dims.append(Object.assign(document.createElement("span"), { textContent: image ? "Screen" : "Viewport" }), ` ${meta.viewport.w} × ${meta.viewport.h}`);
+    dims.title = image ? `Screen size in points (the image is ${meta.image?.w} × ${meta.image?.h} pixels)` : "Browser window size when this was captured";
   }
   el.querySelector(".time").textContent = timeFmt.format(new Date(meta.createdAt));
   return el;

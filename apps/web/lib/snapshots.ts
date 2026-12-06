@@ -70,6 +70,15 @@ const cleanMeta = (meta: any) => ({
   pageHeight: Number(meta?.pageHeight) || undefined,
   preview: meta?.preview && { w: Number(meta.preview.w) || 0, h: Number(meta.preview.h) || 0, r: meta.preview.r },
   createdAt: typeof meta?.createdAt === "string" ? meta.createdAt : new Date().toISOString(),
+  // An image snapshot (a simulator screenshot, a Flutter app): where it came from, and
+  // the image's own size.
+  ...(meta?.kind === "image"
+    ? {
+        kind: "image",
+        source: String(meta?.source || "").slice(0, 200),
+        image: meta?.image && { w: Number(meta.image.w) || 0, h: Number(meta.image.h) || 0, scale: Number(meta.image.scale) || 1, mime: String(meta.image.mime || "").slice(0, 40) },
+      }
+    : {}),
 });
 
 export async function insertSnapshot(projectId: string, userId: string, s: { id?: string; meta: any; label?: string; html_sha: string; picture_sha?: string | null; page?: string | null }) {

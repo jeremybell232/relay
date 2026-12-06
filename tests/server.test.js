@@ -126,3 +126,38 @@ test("prefs are kept with the document", async () => {
   const doc = (await r.api("GET", "/api/canvas")).json;
   assert.deepEqual(doc.pages.find((p) => p.id === "p1").camera, { x: 3, y: 4, z: 0.7 });
 });
+
+test("an image becomes a snapshot at its on-screen size", async () => {
+  const { deflateSync, crc32 } = await import("node:zlib");
+  // A 6×9 PNG, as a phone screenshot at 3× would be (2×3 points).
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, "ascii");
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, "ascii"), data])), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(6, 0);
+  ihdr.writeUInt32BE(9, 4);
+  ihdr[8] = 8; ihdr[9] = 2;
+  const rows = Buffer.alloc(9 * (1 + 6 * 3), 0x80);
+  for (let y = 0; y < 9; y++) rows[y * 19] = 0;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+
+  const { status, json } = await r.api("POST", "/api/snapshots", { image: png.toString("base64"), scale: 3, meta: { title: "Home", source: "iPhone 16 Pro · iOS Simulator", label: "Home screen" } });
+  assert.equal(status, 201);
+  assert.equal(json.kind, "image");
+  assert.equal(json.source, "iPhone 16 Pro · iOS Simulator");
+  assert.equal(json.label, "Home screen");
+  assert.deepEqual(json.viewport, { w: 2, h: 3 });
+  assert.equal(json.docHeight, 3);
+  assert.deepEqual(json.image, { w: 6, h: 9, scale: 3, mime: "image/png" });
+  const html = await (await fetch(`${r.base}/snaps/${json.id}.html`)).text();
+  assert.match(html, /<img [^>]*src="data:image\/png;base64,/);
+  assert.ok(html.includes(png.toString("base64")));
+
+  const bad = await r.api("POST", "/api/snapshots", { image: Buffer.from("not an image at all, sorry").toString("base64"), meta: {} });
+  assert.equal(bad.status, 400);
+});

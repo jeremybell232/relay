@@ -14,6 +14,7 @@ import { LocalProject } from "../packages/server/src/local-project.js";
 import { codeVersion, serverFiles } from "../packages/server/src/code-version.js";
 import { PICTURE_VERSION, takePicture } from "../packages/server/src/picture.js";
 import { addCloudPage, cloudPages, linkFor, Outbox, projectUrl } from "../packages/server/src/cloud-link.js";
+import { imageSnapshot } from "../packages/core/src/image.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -523,8 +524,20 @@ async function handle(req, res) {
   if (p === "/api/snapshots" && req.method === "GET") return send(res, 200, await listSnapshots());
 
   if (p === "/api/snapshots" && req.method === "POST") {
-    const { html, meta } = JSON.parse(await readBody(req));
-    if (typeof html !== "string" || !meta) return send(res, 400, { error: "Expected { html, meta }" });
+    const body = JSON.parse(await readBody(req));
+    let { html, meta } = body;
+    // An image (a simulator screenshot, a Flutter app, a design export), as base64:
+    // kept as a tiny page showing it at its on-screen size.
+    if (typeof body.image === "string") {
+      try {
+        const made = imageSnapshot({ bytes: Buffer.from(body.image, "base64"), scale: body.scale, title: meta?.title, source: meta?.source });
+        html = made.html;
+        meta = { ...made.meta, label: meta?.label, page: meta?.page };
+      } catch (e) {
+        return send(res, 400, { error: e.message });
+      }
+    }
+    if (typeof html !== "string" || !meta) return send(res, 400, { error: "Expected { html, meta } or { image, meta }" });
     const id = newId();
     const record = {
       id,
@@ -534,6 +547,7 @@ async function handle(req, res) {
       viewport: meta.viewport,
       scroll: meta.scroll,
       docHeight: meta.docHeight,
+      ...(meta.kind === "image" ? { kind: "image", source: String(meta.source || "").slice(0, 200), image: meta.image } : {}),
       // The canvas page the toolbar sent it to; the canvas places it there.
       ...(typeof meta.page === "string" && /^[\w-]{1,40}$/.test(meta.page) ? { page: meta.page } : {}),
       createdAt: new Date().toISOString(),
