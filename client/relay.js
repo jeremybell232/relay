@@ -715,7 +715,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </button>
       </label>
-      <input class="state-name" placeholder="Name this state" aria-label="Snapshot name (optional)" />
       <button class="icon snap" aria-label="Snap this page state" data-tip="Snap" data-key="⌥⇧S">
         <!-- Lucide: camera -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -757,7 +756,6 @@
 
   const $ = (s) => root.querySelector(s);
   const bar = $(".bar");
-  const label = $(".state-name");
   const snapBtn = $(".snap");
   const toast = $(".toast");
 
@@ -1084,7 +1082,6 @@
       const meta = {
         url: win.location.href,
         title: doc.title,
-        label: label.value.trim(),
         viewport: { w: win.innerWidth, h: win.innerHeight },
         scroll: { x: win.scrollX, y: win.scrollY },
         docHeight: Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0),
@@ -1093,7 +1090,6 @@
       const size = `${(html.length / 1024).toFixed(0)} KB`;
       if (CLOUD) {
         await cloudSnap(html, meta);
-        label.value = "";
         say(`Snapped to ${conn.project.name} › ${currentPage().name} ✓  ${size}`);
         return;
       }
@@ -1104,7 +1100,6 @@
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
       const saved = await res.json().catch(() => ({}));
-      label.value = "";
       // A folder linked to relay cloud: offline or signed out, the snap waits to upload.
       if (saved.queued) say(`Saved · will upload when relay cloud is reachable`, true);
       else say(`Snapped to ${currentPage().name} ✓  ${size}`);
@@ -1472,10 +1467,6 @@
     }
     if (blank) tab.location.replace(url);
     tab.focus();
-  });
-  label.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    if (e.key === "Enter") snap();
   });
   addEventListener(
     "keydown",
