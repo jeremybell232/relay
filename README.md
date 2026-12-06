@@ -41,8 +41,8 @@ there are plenty of states to snapshot. Its snapshots are saved to `example/exam
 
 ## Claude Code
 
-relay comes as a Claude Code plugin with three commands, **`/relay:relay-on`**, **`/relay:relay-off`** and
-**`/relay:rename-snapshots`**. You need Node
+relay comes as a Claude Code plugin with four commands, **`/relay:relay-on`**, **`/relay:relay-off`**,
+**`/relay:rename-snapshots`** and **`/relay:snap-simulator`**. You need Node
 18 or newer.
 
 1. **Add relay's marketplace.** In Claude Code, run `/plugin marketplace add jeremybell232/relay`. In the
@@ -67,14 +67,18 @@ day). Update with **Settings → Plugins → Relay → Update**, or `/plugin` �
   from each page's headings, active tab, open dialog and so on, plus its annotations. It only renames
   ones with generic names (just the page title, or none) unless you say "all", and open canvases
   update straight away.
+- `/relay:snap-simulator [name]` snaps the iOS Simulator's screen onto the canvas, for apps that
+  aren't web pages (Flutter, SwiftUI, React Native). It shows at the phone's size in points, labelled
+  with the device, and you can comment on it like any snapshot. macOS with Xcode only.
 
 **Working on relay itself?** Link the skills instead, so edits apply straight away. You also get the
-shorter `/relay`, `/relay-off` and `/rename-snapshots`:
+shorter `/relay`, `/relay-off`, `/rename-snapshots` and `/snap-simulator`:
 
 ```
 ln -s "$PWD/skills/relay-on" ~/.claude/skills/relay
 ln -s "$PWD/skills/relay-off" ~/.claude/skills/relay-off
 ln -s "$PWD/skills/rename-snapshots" ~/.claude/skills/rename-snapshots
+ln -s "$PWD/skills/snap-simulator" ~/.claude/skills/snap-simulator
 ```
 
 `/relay:relay-on` puts the toolbar on every page of the project with as few edits as possible:

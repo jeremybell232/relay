@@ -577,9 +577,147 @@ async function renameSnapshots() {
   return out;
 }
 
-const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots }[cmd];
+// ---------------------------------------------------------------- sim: snap the iOS Simulator
+//
+// Screenshots a booted iOS Simulator and adds it to this project's relay canvas as an
+// image snapshot, shown at the phone's size in points. For apps that aren't web pages
+// (Flutter, SwiftUI, React Native), where the toolbar can't go.
+
+const flagValue = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+const FLAGS = new Set(["--dir", "--device", "--page", "--scale"]);
+const words = () => args.slice(1).filter((a, i, all) => !a.startsWith("--") && !FLAGS.has(all[i - 1]));
+
+const simctl = async (...a) => (await run_("xcrun", ["simctl", ...a], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+
+// The device's screen scale (3 for most iPhones, 2 for iPads), from its device type's
+// capabilities; a guess from the screenshot's width if that can't be read.
+async function screenScale(device, width) {
+  try {
+    const types = JSON.parse(await simctl("list", "devicetypes", "-j")).devicetypes;
+    const type = types.find((t) => t.identifier === device.deviceTypeIdentifier);
+    const plist = path.join(type.bundlePath, "Contents/Resources/capabilities.plist");
+    const json = JSON.parse((await run_("plutil", ["-convert", "json", "-o", "-", plist])).stdout);
+    const find = (o) => {
+      if (!o || typeof o !== "object") return undefined;
+      if (Number(o.ArtworkDeviceScaleFactor) > 0) return Number(o.ArtworkDeviceScaleFactor);
+      for (const v of Object.values(o)) {
+        const f = find(v);
+        if (f) return f;
+      }
+    };
+    const scale = find(json);
+    if (scale) return scale;
+  } catch {} // fall through to the guess
+  return /iPad/i.test(device.name) ? 2 : width >= 1000 ? 3 : 2;
+}
+
+// The relay for this project: the one already running, or a new one in the background.
+async function relayForProject() {
+  for (const s of await runningServers()) if (s.root === ROOT) return { port: s.port, status: "already running" };
+  for (let port = 4400; port < 4420; port++) {
+    const info = await relayAt(port);
+    if (info?.root === ROOT) return { port, status: "already running" };
+  }
+  const cfg = await readLaunch();
+  const others = cfg.configurations.filter((c) => c.name !== "relay");
+  const port = await pickPort(new Set(others.map((c) => c.port)));
+  cfg.configurations = [...others, { name: "relay", runtimeExecutable: "node", runtimeArgs: [RELAY_BIN, "--port", String(port), "--dir", ROOT], port }];
+  await writeLaunch(cfg);
+  return { port, status: await startRelay(port) };
+}
+
+async function simSnap() {
+  const out = { ok: false, id: null, label: null, device: null, runtime: null, image: null, screen: null, page: null, relay: null, canvas: null, notes: [] };
+  if (process.platform !== "darwin") {
+    out.notes.push("The iOS Simulator only runs on macOS.");
+    return out;
+  }
+  if (NOT_PROJECTS.has(ROOT)) {
+    out.notes.push(`${ROOT} isn't a project folder; run with --dir <project>.`);
+    return out;
+  }
+  let list;
+  try {
+    list = JSON.parse(await simctl("list", "devices", "booted", "-j")).devices;
+  } catch (e) {
+    out.notes.push(`Couldn't run xcrun simctl (${e.message.split("\n")[0]}). Is Xcode installed?`);
+    return out;
+  }
+  const booted = Object.entries(list).flatMap(([runtime, ds]) => ds.filter((d) => d.state === "Booted").map((d) => ({ ...d, runtime })));
+  const want = flagValue("--device");
+  const matches = want ? booted.filter((d) => d.udid === want || d.name.toLowerCase() === want.toLowerCase()) : booted;
+  out.booted = booted.map((d) => d.name);
+  if (!booted.length) {
+    out.notes.push("No simulator is running. Start the app in the iOS Simulator first.");
+    return out;
+  }
+  if (!matches.length) {
+    out.notes.push(`No running simulator is called "${want}". Running: ${out.booted.join(", ")}.`);
+    return out;
+  }
+  if (matches.length > 1) {
+    out.notes.push(`Several simulators are running (${out.booted.join(", ")}); pick one with --device "<name>".`);
+    return out;
+  }
+  const device = matches[0];
+  // "com.apple.CoreSimulator.SimRuntime.iOS-27-2" → "iOS 27.2"
+  out.runtime = device.runtime.split(".").pop().replace(/^([a-zA-Z]+)-(\d+)-(\d+)$/, "$1 $2.$3").replace(/-/g, " ");
+  out.device = device.name;
+
+  const shot = path.join(os.tmpdir(), `relay-sim-${process.pid}-${Date.now()}.png`);
+  let bytes;
+  try {
+    await simctl("io", device.udid, "screenshot", "--type=png", shot);
+    bytes = await fs.readFile(shot);
+  } catch (e) {
+    out.notes.push(`Couldn't take the screenshot (${e.message.split("\n")[0]}).`);
+    return out;
+  } finally {
+    await fs.rm(shot, { force: true });
+  }
+  const width = bytes.readUInt32BE(16);
+  const scale = Number(flagValue("--scale")) || (await screenScale(device, width));
+
+  const relay = await relayForProject();
+  out.relay = relay.status;
+  out.canvas = `http://localhost:${relay.port}/`;
+  if (relay.status === "failed") {
+    out.notes.push(`relay didn't start; see ${path.join(os.tmpdir(), `relay-${relay.port}.log`)}.`);
+    return out;
+  }
+
+  // --page takes a canvas page's name or id.
+  let page;
+  const pageWant = flagValue("--page");
+  if (pageWant) {
+    const doc = await fetch(`${out.canvas}api/canvas`).then((r) => r.json()).catch(() => null);
+    const p = doc?.pages?.find((p) => p.id === pageWant) || doc?.pages?.find((p) => (p.name || "").toLowerCase() === pageWant.toLowerCase());
+    if (p) page = p.id;
+    else out.notes.push(`No canvas page called "${pageWant}"; snapped onto the current page.`);
+  }
+
+  const label = words().join(" ").trim();
+  const res = await fetch(`${out.canvas}api/snapshots`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image: bytes.toString("base64"), scale, meta: { title: device.name, label, source: `${device.name} · ${out.runtime}`, ...(page ? { page } : {}) } }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 202) {
+    out.notes.push(`relay refused the snapshot: ${body.error || res.status}`);
+    return out;
+  }
+  if (body.queued) out.notes.push(`Saved, but not uploaded to the cloud yet (${body.error}); relay will retry.`);
+  Object.assign(out, { ok: true, id: body.id, label: label || null, image: body.image, screen: body.viewport, page: page || null, cloud: body.cloud || null });
+  return out;
+}
+
+const run = { add, off, snapshots: snapshotsDigest, rename: renameSnapshots, sim: simSnap }[cmd];
 if (!run) {
-  console.error(`Unknown command "${cmd}". Use add, off, snapshots or rename.`);
+  console.error(`Unknown command "${cmd}". Use add, off, sim, snapshots or rename.`);
   process.exit(1);
 }
 console.log(JSON.stringify(await run(), null, 2));
