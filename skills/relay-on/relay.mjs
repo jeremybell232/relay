@@ -716,9 +716,11 @@ async function simSnap() {
 }
 
 // What a Snap button needs to know, quickly and without starting anything: the running
-// simulators, this project's relay (if it's running) and its canvas pages.
+// simulators, whether this folder uses relay, its relay (if running) and canvas pages.
 async function simStatus() {
-  const out = { booted: [], relay: null, canvas: null, pages: [] };
+  // `project`: this folder already uses relay (it has a .relay folder), so a band may
+  // offer to snap into it; a folder that never has shouldn't get one by a stray click.
+  const out = { project: !!(await relayDir(ROOT)), booted: [], relay: null, canvas: null, pages: [] };
   if (process.platform !== "darwin") return out;
   try {
     const list = JSON.parse(await simctl("list", "devices", "booted", "-j")).devices;
