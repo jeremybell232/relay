@@ -131,6 +131,8 @@ function flush() {
   if (refreshWanted) refresh();
 }
 addEventListener("pagehide", flush);
+// For tests: true once every change made here has been sent and confirmed.
+window.relayCanvasIdle = () => loaded && !dirty && !sending && !retryTimer && !outbox.length;
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
 
 let retryDelay = 0; // after a failed send: 1.5s, doubling to 30s, until one goes through

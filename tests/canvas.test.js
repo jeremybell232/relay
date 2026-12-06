@@ -19,7 +19,12 @@ after(async () => {
 const cards = () => page.eval(() => [...document.querySelectorAll("#cards .card:not(.leaving)")].map((c) => c.dataset.id));
 const serverIds = async () => (await r.api("GET", "/api/snapshots")).json.map((m) => m.id);
 const savedDoc = async () => (await r.api("GET", "/api/canvas")).json;
-const settle = (ms = 700) => new Promise((res) => setTimeout(res, ms)); // canvas saves after 500 ms
+// Waits past the canvas's save delay (300 ms), then until everything it had to save
+// has reached the server. A fixed sleep alone failed now and then on a busy machine.
+const settle = async (ms = 400) => {
+  await new Promise((res) => setTimeout(res, ms));
+  await page.waitFor(() => window.relayCanvasIdle?.());
+};
 
 async function fresh() {
   // Each test starts from a clean project state on the same server.
