@@ -1,0 +1,10 @@
+{
+  "name": "relay-sim",
+  "version": "0.1.0",
+  "description": "A band above the prompt that snaps the iOS Simulator onto this project's relay canvas",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "Jeremy Bell"
+  },
+  "license": "MIT"
+}

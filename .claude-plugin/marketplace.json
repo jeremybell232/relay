@@ -9,6 +9,11 @@
       "name": "relay",
       "source": "./",
       "description": "Snapshot localhost page states onto an annotatable infinite canvas. /relay:relay-on turns it on, /relay:relay-off turns it off."
+    },
+    {
+      "name": "relay-sim",
+      "source": "./plugins/relay-sim",
+      "description": "A bar above the prompt that snaps the iOS Simulator onto a relay canvas: pick the project, page and Screen or Full page, then Snap."
     }
   ]
 }
