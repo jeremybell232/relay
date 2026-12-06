@@ -228,6 +228,8 @@ test("notes: add one, undo removes it, redo brings it back", { skip }, async () 
   await settle();
   const notes = () => savedDoc().then((d) => d.pages[0].annotations.filter((x) => x.type === "note").map((x) => x.text));
   assert.deepEqual(await notes(), ["Fix this"]);
+  // Still annotating: the next click pins another note.
+  assert.equal(await page.eval(() => document.querySelector("[data-tool][aria-pressed=true]")?.dataset.tool), "note");
   await page.key("z", { meta: true });
   await settle();
   assert.deepEqual(await notes(), []);

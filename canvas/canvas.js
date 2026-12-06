@@ -1248,7 +1248,7 @@ viewport.addEventListener("pointerdown", (e) => {
     pushHistory();
     const a = { id: uid(), type: "note", at, text: "" };
     doc.annotations.push(a);
-    setTool("select");
+    // Stay in Annotate: the next click pins another note (Esc or V goes back to Move).
     select(null); // a new card isn't selected: no blue ring while or after you write it
     selectInTree(at); // and its element is selected in the sidebar's HTML tree
     editNote(a.id);
