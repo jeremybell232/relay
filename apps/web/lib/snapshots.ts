@@ -69,7 +69,7 @@ export async function insertSnapshot(projectId: string, userId: string, s: { id?
   const page = typeof s.page === "string" && /^[\w-]{1,64}$/.test(s.page) ? s.page : null;
   const [row] = await db.q(
     `insert into snapshots (project_id, id, label, meta, html_sha, picture_sha, page_hint, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)
+     values ($1, $2, $3, $4::text::jsonb, $5, $6, $7, $8)
      on conflict (project_id, id) do update set deleted_at = null
      returning *`,
     [projectId, id, String(s.label ?? s.meta?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 200), JSON.stringify(cleanMeta(s.meta)), s.html_sha, s.picture_sha || null, page, userId],

@@ -10,7 +10,8 @@
     "test": "node --test --test-force-exit test/*.test.mjs",
     "sync-canvas": "node scripts/sync-canvas.mjs",
     "predev": "node scripts/sync-canvas.mjs",
-    "prebuild": "node scripts/sync-canvas.mjs"
+    "prebuild": "node scripts/sync-canvas.mjs",
+    "migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

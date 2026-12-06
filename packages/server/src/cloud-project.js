@@ -59,9 +59,11 @@ export async function applyBatch(db, { projectId, userId = null, clientId = "", 
       accepted.push({ seq: ++seq, op: clean });
     }
     if (accepted.length) {
+      // JSON goes in as text and is cast: postgres.js would otherwise encode the
+      // string a second time for a jsonb parameter, storing a JSON string.
       for (const e of accepted)
-        await q("insert into ops (project_id, seq, op_id, user_id, op) values ($1, $2, $3, $4, $5)", [projectId, e.seq, e.op.opId, userId, JSON.stringify(e.op)]);
-      await q("update projects set state = $2, seq = $3, updated_at = now() where id = $1", [projectId, JSON.stringify(state), seq]);
+        await q("insert into ops (project_id, seq, op_id, user_id, op) values ($1, $2, $3, $4, $5::text::jsonb)", [projectId, e.seq, e.op.opId, userId, JSON.stringify(e.op)]);
+      await q("update projects set state = $2::text::jsonb, seq = $3, updated_at = now() where id = $1", [projectId, JSON.stringify(state), seq]);
     }
     return { accepted, rejected, seq };
   });

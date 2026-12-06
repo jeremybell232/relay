@@ -1,3 +1,5 @@
 node_modules
 *.relay/
 .DS_Store
+.vercel
+.env*.local
