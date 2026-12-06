@@ -28,6 +28,17 @@ async function connection() {
 
 // ---------------------------------------------------------------- the toolbar
 
+// Tabs with the toolbar open: { tabId: origin }. It comes back on each page you open
+// on that site, until you close it (click the button again) or leave the site. Chrome
+// keeps the access the click gave for as long as the tab stays on that site.
+const openTabs = async () => (await chrome.storage.session.get("open")).open || {};
+async function setOpen(tabId, origin) {
+  const open = await openTabs();
+  if (origin) open[tabId] = origin;
+  else delete open[tabId];
+  await chrome.storage.session.set({ open });
+}
+
 async function toggle(tab) {
   if (!tab?.id || !/^(https?|file):/.test(tab.url || "")) return; // not on chrome:// pages, the store, etc.
   // Local files need "Allow access to file URLs", which only you can turn on (on
@@ -45,13 +56,35 @@ async function toggle(tab) {
       // One shown before the extension was reloaded or updated can't reach it any
       // more: it removes itself when asked, and a fresh one is put in its place.
       host?.dispatchEvent(new Event("relay:ping"));
-      if (!host?.isConnected) return false;
+      if (!host?.isConnected) return null;
       host.style.display = host.style.display === "none" ? "" : "none";
-      return true;
+      return host.style.display === "none" ? "hidden" : "shown";
     },
   });
   if (!found) await chrome.scripting.executeScript({ target, files: ["relay.js"] });
+  // As the page sees it: file:// pages say "file://" (new URL() would say "null").
+  const origin = tab.url.startsWith("file:") ? "file://" : new URL(tab.url).origin;
+  await setOpen(tab.id, found === "hidden" ? null : origin);
 }
+
+// A new page loaded in a tab that had the toolbar open: show it again if it's the same site.
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if (info.status !== "complete") return;
+  const origin = (await openTabs())[tabId];
+  if (!origin) return;
+  const target = { tabId };
+  try {
+    const [{ result } = {}] = await chrome.scripting.executeScript({
+      target,
+      func: () => ({ origin: location.origin, shown: !!document.getElementById("__relay-toolbar") }),
+    });
+    if (result.origin !== origin) return setOpen(tabId, null);
+    if (!result.shown) await chrome.scripting.executeScript({ target, files: ["relay.js"] });
+  } catch {
+    await setOpen(tabId, null); // left the site: Chrome no longer lets it in
+  }
+});
+chrome.tabs.onRemoved.addListener((tabId) => setOpen(tabId, null));
 chrome.action.onClicked.addListener((tab) => toggle(tab).catch((e) => console.warn("[relay]", e)));
 // Tests drive it without a click.
 globalThis.relayToggle = toggle;
