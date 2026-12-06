@@ -551,7 +551,7 @@
       .snap { background: var(--blue); }
       .snap:hover { background: #0b88e2; }
       /* Screen sizes: a recessed segmented group, like Figma's. */
-      .devices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #383838; margin: 0 2px; }
+      .devices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #383838; }
       .device { width: 34px; height: 34px; border-radius: 6px; color: var(--muted); }
       .device svg { width: 16px; height: 16px; }
       .device:hover { color: var(--fg); background: #ffffff0f; }
@@ -561,7 +561,7 @@
       .toast, .tip, .menu { z-index: 3; }
       /* Page picker: a combobox for which canvas page snapshots go to. Type to find a
          page or name a new one; the list ends with an Add option. Never empty. */
-      .page { height: 38px; max-width: 168px; display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 0 10px; margin-left: 2px;
+      .page { height: 38px; max-width: 168px; display: inline-flex; align-items: center; gap: 6px; padding: 0 2px 0 10px;
         border-radius: 8px; background: #383838; color: var(--fg); overflow: hidden; cursor: text; transition: background 140ms, box-shadow 140ms; }
       .page:hover { background: #3e3e3e; }
       .page:focus-within { background: #383838; box-shadow: inset 0 0 0 1px var(--blue); }
