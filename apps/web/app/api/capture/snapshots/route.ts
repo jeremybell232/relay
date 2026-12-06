@@ -11,12 +11,16 @@ import { isExtension } from "@relay/server/capture-tokens.js";
 export const POST = captureRoute(async (req: Request) => {
   const { userId, projectId, orgId, origin } = await captureCaller(req);
   const body = await req.json().catch(() => ({}));
-  // Snaps come from the site the connection was made for (the extension snaps any site).
+  // Snaps come from the site the connection was made for (the extension snaps any
+  // site, and local files).
   let from = "";
+  let scheme = "";
   try {
-    from = new URL(body.meta?.url).origin;
+    const u = new URL(body.meta?.url);
+    from = u.origin;
+    scheme = u.protocol;
   } catch {}
-  if (isExtension(origin) ? !/^https?:/.test(from) : from !== origin) throw new HttpError(400, "That page isn't on the connected website");
+  if (isExtension(origin) ? !/^(https?|file):$/.test(scheme) : from !== origin) throw new HttpError(400, "That page isn't on the connected website");
   await verifyHtml(orgId, body.html_sha);
   const meta = await insertSnapshot(projectId, userId, { meta: body.meta, label: body.label, html_sha: body.html_sha, page: body.page });
   await broadcast(projectId, "snapshot", meta);

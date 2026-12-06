@@ -56,9 +56,10 @@
   };
 
   // The extension's background worker can fetch what the page itself may not: other
-  // sites' stylesheets, fonts and images that don't allow it (CORS).
+  // sites' stylesheets, fonts and images that don't allow it (CORS), and a local
+  // file's neighbours (a file:// page can't read any other file).
   const viaExtension = (url, as) =>
-    EXT && /^https?:/.test(url)
+    EXT && /^(https?|file):/.test(url)
       ? chrome.runtime
           .sendMessage({ type: "fetch", url, as })
           .then((r) => (r && r.data) || null)
@@ -67,7 +68,7 @@
 
   const assetCache = new Map();
   const inlineAsset = (url) => {
-    if (!/^https?:/.test(url)) return Promise.resolve(url);
+    if (!/^(https?|file):/.test(url)) return Promise.resolve(url);
     if (!assetCache.has(url)) {
       assetCache.set(
         url,
@@ -989,7 +990,7 @@
   const askBox = $(".ask");
   function askSite(projectName) {
     return new Promise((resolve) => {
-      $("#relay-ask-title").textContent = `Snap pages from ${location.host} into “${projectName}”?`;
+      $("#relay-ask-title").textContent = `Snap ${location.host ? `pages from ${location.host}` : "local files"} into “${projectName}”?`;
       const typed = $(".ask-typed");
       typed.checked = false;
       askBox.hidden = false;
@@ -1019,7 +1020,7 @@
   // Only while connected (it goes with the capture token); never in the way.
   function reportFailure(stage, message, bytes) {
     if (!connected() || /Update the relay extension|Reconnect relay/.test(message)) return;
-    const body = JSON.stringify({ stage, message: message.slice(0, 500), host: location.host, bytes });
+    const body = JSON.stringify({ stage, message: message.slice(0, 500), host: location.host || location.protocol, bytes });
     (EXT ? chrome.runtime.sendMessage({ type: "api", path: "/failures", method: "POST", body }) : cloudApi("/failures", { method: "POST", body })).catch(() => {});
   }
 

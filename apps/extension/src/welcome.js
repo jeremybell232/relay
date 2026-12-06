@@ -12,6 +12,9 @@ async function render() {
     ? `Snapping into “${c.project.name}” until ${new Date(c.expiresAt).toLocaleDateString()}.`
     : "Not connected. Click Snap on any page to pick a project.";
   $("disconnect").hidden = !live;
+  const files = await chrome.extension.isAllowedFileSchemeAccess();
+  $("files-state").textContent = files ? "On: you can snap local files." : "Off: relay can't snap local files yet.";
+  $("files-open").hidden = files;
   await renderSites();
 }
 
@@ -26,7 +29,7 @@ async function renderSites() {
   list.replaceChildren(
     ...origins.map((origin) => {
       const li = document.createElement("li");
-      const name = Object.assign(document.createElement("span"), { className: "site", textContent: new URL(origin).host });
+      const name = Object.assign(document.createElement("span"), { className: "site", textContent: new URL(origin).host || "Local files" });
       const typed = Object.assign(document.createElement("label"), { className: "typed" });
       const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: !!sites[origin].keepTyped });
       box.addEventListener("change", () => chrome.runtime.sendMessage({ type: "site", origin, allow: true, keepTyped: box.checked }));
@@ -41,6 +44,10 @@ async function renderSites() {
 
 $("allow").addEventListener("click", () => chrome.permissions.request(ALL).then(render));
 $("revoke").addEventListener("click", () => chrome.permissions.remove(ALL).then(render));
+// Chrome lets extensions open this page, not links to it.
+$("files-open").addEventListener("click", () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }));
+// Coming back from turning it on.
+addEventListener("focus", render);
 $("disconnect").addEventListener("click", () => chrome.runtime.sendMessage({ type: "disconnect" }).then(render));
 chrome.storage.onChanged.addListener(render);
 render();

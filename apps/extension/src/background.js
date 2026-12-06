@@ -29,7 +29,13 @@ async function connection() {
 // ---------------------------------------------------------------- the toolbar
 
 async function toggle(tab) {
-  if (!tab?.id || !/^https?:/.test(tab.url || "")) return; // not on chrome:// pages, the store, etc.
+  if (!tab?.id || !/^(https?|file):/.test(tab.url || "")) return; // not on chrome:// pages, the store, etc.
+  // Local files need "Allow access to file URLs", which only you can turn on (on
+  // relay's card in chrome://extensions). The welcome page says how.
+  if (tab.url.startsWith("file:") && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+    await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html#files"), index: tab.index + 1, openerTabId: tab.id });
+    return;
+  }
   const target = { tabId: tab.id };
   // Already there: hide or show it again.
   const [{ result: found } = {}] = await chrome.scripting.executeScript({
@@ -143,6 +149,10 @@ async function snap({ html, meta, label, page }) {
 const MAX_ASSET = 2 * 1024 * 1024;
 const MAX_IMAGE = 12 * 1024 * 1024; // before shrinking
 const RASTER = /^image\/(png|jpeg|webp|avif|bmp)$/;
+const TYPES = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp",
+  svg: "image/svg+xml", ico: "image/x-icon", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf", css: "text/css",
+};
 
 // Big photos and screenshots are often full resolution, several MB each. Shrink them
 // to at most 2400px wide as WebP (keeps transparency), if that's smaller.
@@ -162,13 +172,15 @@ async function shrink(blob) {
 }
 
 async function fetchFile(url, as) {
-  if (!/^https?:/.test(url)) return null;
+  if (!/^(https?|file):/.test(url)) return null; // file: needs "Allow access to file URLs"
   // Chrome only lets this through for sites the extension may read (the "all sites"
   // option, or the tab you clicked it on); otherwise the site's CORS rules apply.
   const res = await fetch(url, { credentials: "omit" });
   if (!res.ok) return null;
   if (as === "text") return res.text();
   let blob = await res.blob();
+  // Local files come without a type; images need one to show from a data: URL.
+  if (!blob.type) blob = new Blob([blob], { type: TYPES[url.match(/\.(\w+)(?:[?#]|$)/)?.[1]?.toLowerCase()] || "" });
   if (RASTER.test(blob.type) && blob.size <= MAX_IMAGE) blob = await shrink(blob);
   if (blob.size > MAX_ASSET) return null;
   const b64 = btoa(Array.from(new Uint8Array(await blob.arrayBuffer()), (b) => String.fromCharCode(b)).join(""));

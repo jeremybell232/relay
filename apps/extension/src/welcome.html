@@ -27,6 +27,16 @@
         <button id="revoke" class="secondary" hidden>Turn off</button>
       </section>
 
+      <section id="files">
+        <h2>Local files</h2>
+        <p>
+          To snap pages opened from your computer (file:// addresses), turn on <b>Allow access to file URLs</b> on relay's card in
+          Chrome's extensions page. relay reads a local page's styles, fonts and images only when you click Snap.
+        </p>
+        <p id="files-state" class="muted"></p>
+        <button id="files-open" hidden>Open extension settings</button>
+      </section>
+
       <section>
         <h2>Sites you snap</h2>
         <p class="muted">relay asks the first time you snap a site. Text typed into forms is left out unless you include it for that site; passwords never are.</p>
