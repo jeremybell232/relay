@@ -595,10 +595,6 @@
       .option.add { color: var(--fg); }
       .option.disabled { color: var(--muted); }
       .option.add .name b { font-weight: 500; }
-      .option.switch { color: var(--muted); }
-      .option.switch:hover { background: var(--hover); color: var(--fg); }
-      .option.switch .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .option.switch .name b { font-weight: 500; color: var(--fg); }
       .menu hr { height: 1px; margin: 0 -4px 4px; border: 0; background: #ffffff1a; }
       /* A pinned footer; the pages scroll above it (scroll-padding keeps the highlighted
          page clear of it when arrowing through). */
@@ -1220,7 +1216,6 @@
   }
 
   const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
-  const SWAP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>';
   const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>';
   function renderMenu() {
     const q = typed ? pageInput.value.trim() : "";
@@ -1261,19 +1256,6 @@
     // Add stays pinned to the bottom while a long list of pages scrolls above it.
     const foot = Object.assign(document.createElement("div"), { className: "menu-foot" });
     foot.append(document.createElement("hr"), els.at(-1));
-    // Cloud mode: snap into another project instead (opens the Connect popup again).
-    if (CLOUD) {
-      const sw = Object.assign(document.createElement("div"), { className: "option switch" });
-      sw.setAttribute("role", "option");
-      sw.innerHTML = `${SWAP}<span class="name"></span>`;
-      sw.querySelector(".name").append("In ", Object.assign(document.createElement("b"), { textContent: conn.project.name }), " · switch project");
-      sw.addEventListener("click", () => {
-        closeMenu();
-        pageInput.blur();
-        connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
-      });
-      foot.append(sw);
-    }
     parts.push(foot);
     menu.replaceChildren(...parts);
     menu.style.left = `${pageBox.offsetLeft}px`; // line it up with the field
@@ -1286,7 +1268,7 @@
     i = ((i % n) + n) % n;
     for (let k = 0; step && k < n && !usable(i); k++) i = (((i + step) % n) + n) % n;
     active = usable(i) ? i : -1;
-    menu.querySelectorAll(".option:not(.switch)").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
+    menu.querySelectorAll(".option").forEach((el) => el.setAttribute("aria-selected", String(+el.dataset.index === active)));
     const el = menu.querySelector(`#relay-opt-${active}`);
     pageInput.setAttribute("aria-activedescendant", el ? el.id : "");
     el?.scrollIntoView({ block: "nearest" });
@@ -1410,11 +1392,11 @@
   // Options are picked with the pointer without taking focus from the field.
   menu.addEventListener("pointerdown", (e) => e.preventDefault());
   menu.addEventListener("pointermove", (e) => {
-    const el = e.target.closest(".option:not(.switch)");
+    const el = e.target.closest(".option");
     if (el && !el.classList.contains("disabled") && +el.dataset.index !== active) highlight(+el.dataset.index);
   });
   menu.addEventListener("click", (e) => {
-    const el = e.target.closest(".option:not(.switch)");
+    const el = e.target.closest(".option");
     if (el) commit(+el.dataset.index);
   });
   loadPages();
