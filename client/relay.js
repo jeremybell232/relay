@@ -675,6 +675,10 @@
       .proj { background: #383838; overflow: hidden; }
       .proj:hover { background: #444444; }
       .proj[hidden] { display: none; }
+      /* Cloud mode, not connected: one blue button in place of the page picker and Snap. */
+      .connect { padding: 0 14px; background: var(--blue); font-weight: 500; }
+      .connect:hover { background: #0b88e2; }
+      .connect[hidden], .page[hidden], .snap[hidden], .sep[hidden] { display: none; }
     </style>
     <div class="stage" hidden>
       <div class="device-frame"><iframe name="relay-device" title="Device preview"></iframe></div>
@@ -716,7 +720,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </button>
       </label>
-      <span class="sep"></span>
+      <button class="connect" type="button" hidden>Connect to relay</button>
+      <span class="sep snap-sep"></span>
       <button class="icon snap" aria-label="Snap this page state" data-tip="Snap" data-key="⌥⇧S">
         <!-- Lucide: camera -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1203,11 +1208,21 @@
     hideTip();
     connect().catch((e) => e.message !== "Not connected" && say(e.message, true));
   });
+  const connectBtn = $(".connect");
+  connectBtn.addEventListener("click", () => connect().catch((e) => e.message !== "Not connected" && say(e.message, true)));
   const showPage = () => {
     const name = pageLabel();
     const revealing = pageBox.classList.contains("loading");
     pageBox.classList.remove("loading");
     if (CLOUD) {
+      const off = !connected();
+      if (connectBtn.hidden !== !off) {
+        connectBtn.hidden = !off;
+        pageBox.hidden = snapBtn.hidden = $(".snap-sep").hidden = off;
+        const shown = off ? connectBtn : pageBox;
+        if (host.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+          shown.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+      }
       const appearing = projBtn.hidden && connected();
       projBtn.hidden = !connected();
       // Slides open (the bar grows smoothly) instead of popping in.

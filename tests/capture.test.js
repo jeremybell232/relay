@@ -71,7 +71,7 @@ test("capture keeps only the fonts the page loaded, each in its best format", { 
   }
 });
 
-test("cloud toolbar: clicking the page picker before connecting opens Connect, without looping", { skip: !chromePath && "no Chrome installed" }, async () => {
+test("cloud toolbar: before connecting, a Connect button stands in for the page picker and Snap, and opens Connect once", { skip: !chromePath && "no Chrome installed" }, async () => {
   const server = http.createServer((_req, res) => {
     res.setHeader("content-type", "text/html");
     res.end("<!doctype html><html><body><h1>Site</h1></body></html>");
@@ -87,16 +87,18 @@ test("cloud toolbar: clicking the page picker before connecting opens Connect, w
       window.open = (url) => (window.__opened.push(url), null); // as if pop-ups were blocked
     });
     await page.eval(new Function("src", "eval(src)"), src);
-    const input = () => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input");
-    await page.waitFor(() => document.querySelector("#__relay-toolbar")?.shadowRoot.querySelector(".page-input"));
-    assert.equal(await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input").value), "Connect to relay");
-    await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".page-input").focus());
+    await page.waitFor(() => document.querySelector("#__relay-toolbar")?.shadowRoot.querySelector(".connect:not([hidden])"));
+    const shown = await page.eval(() => {
+      const s = document.querySelector("#__relay-toolbar").shadowRoot;
+      return { connect: s.querySelector(".connect").textContent, page: !s.querySelector(".page").hidden, snap: !s.querySelector(".snap").hidden };
+    });
+    assert.deepEqual(shown, { connect: "Connect to relay", page: false, snap: false });
+    await page.eval(() => document.querySelector("#__relay-toolbar").shadowRoot.querySelector(".connect").click());
     await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(page.errors.filter((e) => /Maximum call stack/.test(e)), []);
     const opened = await page.eval(() => window.__opened);
     assert.equal(opened.length, 1);
     assert.match(opened[0], /\/capture\/connect\?origin=http%3A%2F%2F127\.0\.0\.1/);
-    void input;
   } finally {
     await chrome.close();
     server.close();
