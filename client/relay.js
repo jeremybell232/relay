@@ -63,23 +63,26 @@
     if (!assetCache.has(url)) {
       assetCache.set(
         url,
-        fetch(url, { mode: "cors", credentials: "same-origin" })
-          .then((r) => (r.ok ? r.blob() : Promise.reject()))
-          .then((blob) =>
-            blob.size > MAX_ASSET
-              ? url
-              : new Promise((resolve) => {
-                  const fr = new FileReader();
-                  fr.onload = () => resolve(fr.result);
-                  fr.onerror = () => resolve(url);
-                  fr.readAsDataURL(blob);
-                }),
-          )
-          .catch(() => viaExtension(url, "dataurl").then((d) => d || url)),
+        // The extension first: it also shrinks oversized images.
+        (EXT ? viaExtension(url, "dataurl") : Promise.resolve(null)).then((d) => d || pageFetchAsset(url)),
       );
     }
     return assetCache.get(url);
   };
+  const pageFetchAsset = (url) =>
+    fetch(url, { mode: "cors", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((blob) =>
+        blob.size > MAX_ASSET
+          ? url
+          : new Promise((resolve) => {
+              const fr = new FileReader();
+              fr.onload = () => resolve(fr.result);
+              fr.onerror = () => resolve(url);
+              fr.readAsDataURL(blob);
+            }),
+      )
+      .catch(() => url);
 
   const frameDoc = (el) => {
     try {
@@ -102,6 +105,88 @@
     });
 
   const URL_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
+
+  // Fonts: a site's CSS often declares hundreds of @font-face rules (every weight, and
+  // every alphabet's subset, of every family; several weights of a variable font even
+  // point at the same file). Copying them all can make a snapshot tens of MB. The
+  // browser only downloaded the ones the page uses, so keep just those: the faces in
+  // document.fonts that loaded, each with only its best file (see bestFormat).
+  const unquote = (v) => String(v || "").trim().replace(/^["']|["']$/g, "");
+  const fontKey = (family, weight, style, range) =>
+    [unquote(family).toLowerCase(), weight || "normal", style || "normal", String(range || "U+0-10FFFF").replace(/\s+/g, "").toUpperCase()].join("|");
+  function usedFonts(d) {
+    const keys = new Set();
+    const families = new Set();
+    let seen = false;
+    try {
+      for (const f of d.fonts || []) {
+        seen = true;
+        if (f.status !== "loaded" && f.status !== "loading") continue;
+        keys.add(fontKey(f.family, f.weight, f.style, f.unicodeRange));
+        families.add(unquote(f.family).toLowerCase());
+      }
+    } catch {}
+    return seen ? { keys, families } : null;
+  }
+  const FACE_RE = /@font-face\s*\{[^{}]*\}/gi;
+  const faceOf = (block) => {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(block);
+      const st = sheet.cssRules[0] && sheet.cssRules[0].style;
+      if (!st) return null;
+      const g = (prop) => st.getPropertyValue(prop);
+      return { family: unquote(g("font-family")).toLowerCase(), key: fontKey(g("font-family"), g("font-weight"), g("font-style"), g("unicode-range")) };
+    } catch {
+      return null;
+    }
+  };
+  // Commas between src entries, not inside url(...) or quotes.
+  const splitList = (list) => {
+    const out = [];
+    let depth = 0;
+    let quote = "";
+    let cur = "";
+    for (const ch of list) {
+      if (quote) quote = ch === quote ? "" : quote;
+      else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === "," && !depth) {
+        out.push(cur);
+        cur = "";
+        continue;
+      }
+      cur += ch;
+    }
+    return [...out, cur];
+  };
+  // Of a face's files, only the best format every current browser reads: woff2, else
+  // woff, else ttf/otf (never eot or svg fonts, which only very old browsers used).
+  const FORMATS = [/woff2/i, /\bwoff\b(?!2)|\.woff(?!2)/i, /truetype|opentype|\.ttf|\.otf|font-sfnt/i];
+  const bestFormat = (block) =>
+    block.replace(/(\bsrc\s*:)([^;}]*)/i, (m, key, list) => {
+      const parts = splitList(list);
+      const local = parts.filter((p) => /^\s*local\(/i.test(p));
+      for (const re of FORMATS) {
+        const hit = parts.filter((p) => !/^\s*local\(/i.test(p) && !/embedded-opentype|\.eot\b|format\(\s*["']?svg/i.test(p) && re.test(p));
+        if (hit.length) return key + [...local, hit[0]].join(",");
+      }
+      return m;
+    });
+  function pruneFonts(css, used) {
+    if (!used || !/@font-face/i.test(css)) return css;
+    const faces = [...css.matchAll(FACE_RE)].map((m) => ({ block: m[0], face: faceOf(m[0]) }));
+    // A family the page uses whose faces we can't match up exactly: keep all of them,
+    // rather than risk losing the font.
+    const matched = new Set(faces.filter((f) => f.face && used.keys.has(f.face.key)).map((f) => f.face.family));
+    const keep = (f) => !f.face || used.keys.has(f.face.key) || (used.families.has(f.face.family) && !matched.has(f.face.family));
+    let i = 0;
+    return css.replace(FACE_RE, () => {
+      const f = faces[i++];
+      return keep(f) ? bestFormat(f.block) : "";
+    });
+  }
 
   // Make every url() absolute against `base`, then swap in data URIs where we can.
   const inlineCssUrls = async (css, base) => {
@@ -342,6 +427,7 @@
     });
     const head = clone.querySelector("head") || clone.insertBefore(document.createElement("head"), clone.firstChild);
     const sheets = [...d.styleSheets, ...(d.adoptedStyleSheets || [])];
+    const fonts = usedFonts(d);
     const styleNodes = [];
     for (const sheet of sheets) {
       if (sheet.disabled) continue;
@@ -354,7 +440,7 @@
       if (text == null) {
         if (sheet.href) styleNodes.push({ link: sheet.href, media });
       } else {
-        styleNodes.push({ css: markStates(freezeViewportUnits(await inlineCssUrls(text, pageBase), d.defaultView || window)), media });
+        styleNodes.push({ css: markStates(freezeViewportUnits(await inlineCssUrls(pruneFonts(text, fonts), pageBase), d.defaultView || window)), media });
       }
     }
     for (const s of styleNodes) {

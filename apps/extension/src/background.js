@@ -107,15 +107,22 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
 
 // Hash, upload straight to storage (a signed URL), then add it to the project. The
 // picture is taken in the cloud.
+const MAX_HTML = 25 * 1024 * 1024; // relay cloud's limit per snapshot
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
 async function snap({ html, meta, label, page }) {
   const bytes = new TextEncoder().encode(html);
+  if (bytes.length > MAX_HTML) return { ok: false, error: `this page is too big to snap (${mb(bytes.length)}; the limit is ${mb(MAX_HTML)})` };
   const sha = hex(await crypto.subtle.digest("SHA-256", bytes));
   const prep = await api("/prepare", { method: "POST", body: JSON.stringify({ html_sha: sha }) });
   if (!prep.ok) return { ok: false, status: prep.status, error: prep.body.error };
   const up = prep.body.uploads?.html;
   if (up) {
     const res = await fetch(up.signedUrl, { method: "PUT", headers: { "content-type": "text/html; charset=utf-8" }, body: bytes });
-    if (!res.ok) return { ok: false, status: res.status, error: `upload failed (${res.status})` };
+    if (!res.ok) {
+      const why = await res.json().catch(() => ({}));
+      return { ok: false, status: res.status, error: `upload failed: ${why.message || res.status}` };
+    }
   }
   const made = await api("/snapshots", { method: "POST", body: JSON.stringify({ meta, label, page, html_sha: sha }) });
   return made.ok ? { ok: true, body: made.body } : { ok: false, status: made.status, error: made.body.error };
@@ -124,14 +131,35 @@ async function snap({ html, meta, label, page }) {
 // ---------------------------------------------------------------- other sites' files
 
 const MAX_ASSET = 2 * 1024 * 1024;
+const MAX_IMAGE = 12 * 1024 * 1024; // before shrinking
+const RASTER = /^image\/(png|jpeg|webp|avif|bmp)$/;
+
+// Big photos and screenshots are often full resolution, several MB each. Shrink them
+// to at most 2400px wide as WebP (keeps transparency), if that's smaller.
+async function shrink(blob) {
+  if (!RASTER.test(blob.type) || blob.size < 200 * 1024) return blob;
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, 2400 / bmp.width);
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * scale)), Math.max(1, Math.round(bmp.height * scale)));
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const webp = await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
+    return webp.size < blob.size ? webp : blob;
+  } catch {
+    return blob;
+  }
+}
+
 async function fetchFile(url, as) {
   if (!/^https?:/.test(url)) return null;
-  // Only with permission for that site (the "all sites" option, or the tab's own site).
-  if (!(await chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] }))) return null;
+  // Chrome only lets this through for sites the extension may read (the "all sites"
+  // option, or the tab you clicked it on); otherwise the site's CORS rules apply.
   const res = await fetch(url, { credentials: "omit" });
   if (!res.ok) return null;
   if (as === "text") return res.text();
-  const blob = await res.blob();
+  let blob = await res.blob();
+  if (RASTER.test(blob.type) && blob.size <= MAX_IMAGE) blob = await shrink(blob);
   if (blob.size > MAX_ASSET) return null;
   const b64 = btoa(Array.from(new Uint8Array(await blob.arrayBuffer()), (b) => String.fromCharCode(b)).join(""));
   return `data:${blob.type || "application/octet-stream"};base64,${b64}`;
