@@ -52,8 +52,12 @@ export function normalizeWheel(e, viewportHeight) {
   return { dx, dy, isZoom: e.ctrlKey || e.metaKey };
 }
 
-// Exponential so in-then-out returns to the start; clamped so one hard flick can't jump levels.
-const MAX_ZOOM_STEP = 12;
+// Exponential so in-then-out returns to the start. Chrome reports a trackpad pinch as
+// ctrl+wheel with deltaY = 100·ln(scale), so 0.01 follows the fingers exactly. The cap
+// only stops one hard flick jumping levels: at 12 a brisk pinch was cut short (the
+// canvas fell behind the fingers) and a mouse-wheel click (deltaY ~100) zoomed only 13%.
+// 50 is at most a 1.65× step.
+const MAX_ZOOM_STEP = 50;
 export function zoomFactor(dy) {
   return Math.exp(-clamp(dy, -MAX_ZOOM_STEP, MAX_ZOOM_STEP) * 0.01);
 }
