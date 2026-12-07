@@ -15,7 +15,7 @@ const I = {
   plus: <path d="M5 12h14M12 5v14" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   chevron: <path d="m6 9 6 6 6-6" />,
-  code: <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />,
+  puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -51,7 +51,7 @@ function Preview({ thumb }: { thumb: Thumb | null }) {
   );
 }
 
-export function Dashboard({ user, teams, projects, origin }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; origin: string }) {
+export function Dashboard({ user, teams, projects }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[] }) {
   const [view, setView] = useState<string>("recents"); // "recents" or a team id
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -158,15 +158,9 @@ export function Dashboard({ user, teams, projects, origin }: { user: { name: str
           </form>
         </details>
 
-        {!!teams.length && (
-          <details className="dash-tip">
-            <summary>
-              <Icon name="code" /> Snap from your website
-            </summary>
-            <p>Add the relay toolbar to a site you're building. The first snap asks which project it goes to.</p>
-            <pre>{`<script src="${origin}/relay.js" defer></script>`}</pre>
-          </details>
-        )}
+        <a className="dash-tip" href="https://chromewebstore.google.com/detail/hminfifaglcghcbgfkobbpibpkelnfne" target="_blank" rel="noopener">
+          <Icon name="puzzle" /> Get the Chrome extension
+        </a>
       </aside>
 
       <main className="dash-main">

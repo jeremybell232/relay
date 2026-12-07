@@ -116,16 +116,17 @@ body:has(.dash) { background: var(--card); }
 .dash-badge { margin-left: auto; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 400; text-transform: capitalize; }
 
 .dash-newteam { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.dash-newteam summary, .dash-tip summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
-.dash-newteam summary:hover, .dash-tip summary:hover { background: #ececec; color: var(--fg); }
+.dash-newteam summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
+.dash-newteam summary:hover { background: #ececec; color: var(--fg); }
 .dash-newteam form { display: flex; gap: 6px; padding: 6px 4px 0; }
 .dash-newteam input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
 .dash-newteam button { height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font-size: 13px; }
 
-.dash-tip { margin-top: auto; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-.dash-tip[open] { padding-bottom: 12px; }
-.dash-tip p { margin: 6px 8px 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.dash-tip pre { margin: 0 8px; padding: 8px; border-radius: 6px; background: var(--bg); font: 11px/1.4 "Geist Mono", ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.dash-tip {
+  margin-top: auto; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--muted); text-decoration: none; transition: color 140ms, border-color 140ms;
+}
+.dash-tip:hover { color: var(--fg); border-color: #cfcfcf; }
 
 .dash-main { flex: 1; min-width: 0; padding: 32px 48px 64px; }
 .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }

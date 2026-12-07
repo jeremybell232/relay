@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { Dashboard, type DashProject, type DashTeam, type Thumb } from "./dashboard";
@@ -62,8 +61,6 @@ export default async function Projects() {
 
   const meta = auth.user.user_metadata || {};
   const name = profile?.name || meta.full_name || meta.name || auth.user.email?.split("@")[0] || "You";
-  const h = await headers();
-  const here = `${h.get("x-forwarded-proto") || "https"}://${h.get("host")}`;
 
-  return <Dashboard user={{ name, email: auth.user.email || "" }} teams={teams} projects={list} origin={here} />;
+  return <Dashboard user={{ name, email: auth.user.email || "" }} teams={teams} projects={list} />;
 }
