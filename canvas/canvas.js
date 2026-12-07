@@ -509,8 +509,8 @@ const measured = new Set(); // ids whose live page has loaded this session (anno
 const hasPreview = (meta) => !STATIC && !!meta.preview;
 const previewUrl = (meta) => store.pictureUrl(meta);
 
-function showPicture(el, meta) {
-  const frameBox = el.querySelector(".frame");
+// The card's picture, loading (or loaded) under whatever the card shows now.
+function pictureOf(frameBox, meta) {
   let img = frameBox.querySelector("img.preview");
   if (!img) {
     img = Object.assign(document.createElement("img"), { className: "preview", alt: "", decoding: "async", draggable: false });
@@ -519,9 +519,22 @@ function showPicture(el, meta) {
   const src = previewUrl(meta);
   if (img.getAttribute("src") !== src) img.src = src;
   img.hidden = false;
-  const frame = frameBox.querySelector("iframe");
-  if (frame) frame.remove(); // the live page goes; the picture is already showing
+  return img;
+}
+
+function showPicture(el, meta) {
+  const frameBox = el.querySelector(".frame");
+  const img = pictureOf(frameBox, meta);
   el.dataset.mode = "picture";
+  const frame = frameBox.querySelector("iframe");
+  if (!frame) return;
+  // The live page stays on top until the picture is ready to draw, so zooming out never
+  // shows a white card while the picture loads; then the page goes.
+  const drop = () => {
+    if (el.dataset.mode === "picture" && frame.isConnected) frame.remove();
+  };
+  if (img.complete && img.naturalWidth) drop();
+  else img.decode().then(drop, drop);
 }
 
 // Jumps a page's animations and transitions to their end (endless ones back to their
@@ -550,11 +563,14 @@ function showLive(el, meta) {
   const frameBox = el.querySelector(".frame");
   const { w } = sizeOf(meta);
   const ph = pageHeight(meta);
+  // Its picture loads underneath meanwhile, so going back to it (zooming out) is instant.
+  if (hasPreview(meta)) pictureOf(frameBox, meta);
+  if (frameBox.querySelector("iframe")) return; // still up from a quick zoom out and back in
   const frame = Object.assign(document.createElement("iframe"), { scrolling: "no", width: w, height: ph });
   frame.setAttribute("sandbox", "allow-same-origin");
   // Invisible until it has loaded and restored its scroll positions, so switching from
   // the picture never shows a blank or half-drawn page.
-  if (frameBox.querySelector("img.preview")) frame.style.visibility = "hidden";
+  if (hasPreview(meta)) frame.style.visibility = "hidden";
   // allow-same-origin without allow-scripts: nothing in the page runs, but we can
   // still measure it and restore the scroll positions of containers inside it.
   frame.addEventListener("load", () => {

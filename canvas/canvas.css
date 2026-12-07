@@ -122,8 +122,9 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 /* Opaque, like the picture was taken: a page without its own background would
    otherwise let the picture underneath show through. */
 .card .frame > iframe { background: #fff; }
-/* Off screen: nothing inside the frame is drawn at all. */
-.card.offscreen .frame { content-visibility: hidden; }
+/* Off screen, a live page skips its layout and paint. A picture is cheap to keep drawn,
+   so one coming back into view while panning shows at once rather than being redrawn. */
+.card.offscreen:not([data-mode="picture"]) .frame { content-visibility: hidden; }
 .card .shield { position: absolute; inset: 0; }
 .card .frame { clip-path: inset(0); }
 .card.live .shield { cursor: ns-resize; }

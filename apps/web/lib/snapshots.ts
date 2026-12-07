@@ -55,11 +55,12 @@ export async function pictureExists(orgId: string, sha: string) {
   return !!data;
 }
 
-export async function pictureUrl(orgId: string, sha: string) {
-  const { data, error } = await storage().createSignedUrl(objectPath(orgId, sha, "webp"), 3600);
+export async function readPicture(orgId: string, sha: string) {
+  const { data, error } = await storage().download(objectPath(orgId, sha, "webp"));
   if (error || !data) throw new HttpError(404, "Not found");
-  return data.signedUrl;
+  return Buffer.from(await data.arrayBuffer());
 }
+
 
 const cleanMeta = (meta: any) => ({
   url: String(meta?.url || "").slice(0, 2000),
