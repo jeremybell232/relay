@@ -3198,6 +3198,15 @@ async function load() {
 }
 
 $("#snippet").textContent = STATIC ? `<script src="http://localhost:${STATIC.port}/relay.js" defer></script>` : store.toolbarSnippet();
+// A store can suggest something simpler than the snippet (relay cloud: the extension).
+const hint = !STATIC && store.emptyHint?.();
+if (hint) {
+  const empty = $("#empty");
+  empty.replaceChildren(
+    Object.assign(document.createElement("p"), { className: "h first", textContent: "No snapshots yet." }),
+    Object.assign(document.createElement("a"), { className: "first empty-cta", href: hint.href, target: "_blank", rel: "noopener", textContent: hint.text }),
+  );
+}
 if (VIEW_ONLY) {
   document.body.classList.add("is-view-only");
   const bar = $("#view-only");

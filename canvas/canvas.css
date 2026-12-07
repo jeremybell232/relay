@@ -250,6 +250,8 @@ body.is-view-only .toolbar .tidy { display: none; }
   text-align: center; color: var(--muted-foreground); pointer-events: none;
 }
 #empty .h { color: var(--foreground); font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+#empty .empty-cta { color: var(--select); font-weight: 500; text-decoration: none; pointer-events: auto; }
+#empty .empty-cta:hover { text-decoration: underline; }
 #empty code {
   display: block; margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: var(--card);
   border: 1px solid var(--border); color: var(--foreground); font: 12px ui-monospace, monospace;
