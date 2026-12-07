@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { revokeUserCaptureTokens } from "@relay/server/capture-tokens.js";
+import { deleteProjectForever, duplicateProject, trashProject } from "@relay/server/project-files.js";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
 
@@ -41,3 +42,23 @@ export async function signOut() {
   await supabase.auth.signOut();
   redirect("/login");
 }
+
+// Right-click on a file: duplicate, delete (to the trash), restore, delete for good.
+// Each returns an error message for the page to show, or null.
+async function asUser<T>(fn: (userId: string) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return { ok: false, error: "Sign in again" };
+  try {
+    const value = await fn(data.user.id);
+    revalidatePath("/projects");
+    return { ok: true, value };
+  } catch (e: any) {
+    if (!e?.status) console.error(e);
+    return { ok: false, error: e?.status ? e.message : "Something went wrong" };
+  }
+}
+export const duplicateFile = async (projectId: string) => asUser((userId) => db.tx((q) => duplicateProject(q, { projectId, userId })));
+export const trashFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId })));
+export const restoreFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId, restore: true })));
+export const deleteFileForever = async (projectId: string) => asUser((userId) => db.tx((q) => deleteProjectForever(q, { projectId, userId })));

@@ -38,7 +38,7 @@ export default async function Projects() {
   // Row-level security: only teams you're in, and their projects.
   const [{ data: orgs }, { data: projects }, { data: profile }] = await Promise.all([
     supabase.from("orgs").select("id, name, memberships!inner(role)").eq("memberships.user_id", auth.user.id).order("created_at"),
-    supabase.from("projects").select("id, name, org_id, updated_at, state").order("updated_at", { ascending: false }),
+    supabase.from("projects").select("id, name, org_id, updated_at, deleted_at, state").order("updated_at", { ascending: false }),
     supabase.from("profiles").select("name").eq("id", auth.user.id).maybeSingle(),
   ]);
   const ids = (projects || []).map((p) => p.id);
@@ -56,6 +56,7 @@ export default async function Projects() {
     teamId: p.org_id,
     team: teamName.get(p.org_id) || "",
     updatedAt: p.updated_at,
+    deletedAt: p.deleted_at,
     thumb: thumbOf(p.id, p.state, snapsBy.get(p.id) || []),
   }));
 

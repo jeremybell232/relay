@@ -15,7 +15,7 @@ export default async function ProjectCanvas({ params }: { params: Promise<{ id: 
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect(`/login?next=/p/${id}`);
   // Row-level security: not found unless you're on the project's team.
-  const { data: project } = await supabase.from("projects").select("id, name").eq("id", id).maybeSingle();
+  const { data: project } = await supabase.from("projects").select("id, name").eq("id", id).is("deleted_at", null).maybeSingle();
   if (!project) notFound();
   // Your theme on this canvas (row-level security: only your own prefs).
   const { data: prefs } = await supabase.from("user_project_prefs").select("theme").eq("project_id", id).eq("user_id", auth.user.id).maybeSingle();

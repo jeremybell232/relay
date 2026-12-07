@@ -9,7 +9,7 @@ export const GET = route(async (req: Request) => {
   const rows = await db.q(
     `select o.id as org_id, o.name as org_name, m.role, p.id, p.name, p.updated_at
        from memberships m join orgs o on o.id = m.org_id
-       left join projects p on p.org_id = o.id
+       left join projects p on p.org_id = o.id and p.deleted_at is null
       where m.user_id = $1
       order by o.created_at, p.updated_at desc nulls last`,
     [userId],

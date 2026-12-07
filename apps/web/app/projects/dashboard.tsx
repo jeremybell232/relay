@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createProject, createTeam, signOut } from "./actions";
+import { useRouter } from "next/navigation";
+import { createProject, createTeam, deleteFileForever, duplicateFile, restoreFile, signOut, trashFile } from "./actions";
 
 export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
 export type Thumb = { w: number; h: number; items: { x: number; y: number; w: number; h: number; src: string | null }[] };
-export type DashProject = { id: string; name: string; teamId: string; team: string; updatedAt: string; thumb: Thumb | null };
+export type DashProject = { id: string; name: string; teamId: string; team: string; updatedAt: string; deletedAt: string | null; thumb: Thumb | null };
 
 // Small line icons (Lucide's shapes), drawn at 16px.
 const I = {
@@ -15,6 +16,7 @@ const I = {
   plus: <path d="M5 12h14M12 5v14" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   chevron: <path d="m6 9 6 6 6-6" />,
+  trash: <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />,
   puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
@@ -57,6 +59,52 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const search = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
+  const router = useRouter();
+  // Right-click on a file: a menu at the pointer.
+  const [menu, setMenu] = useState<{ x: number; y: number; p: DashProject } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const say = (text: string, undo?: () => void) => {
+    clearTimeout(toastTimer.current);
+    setToast({ text, undo });
+    toastTimer.current = setTimeout(() => setToast(null), 6000);
+  };
+  const roleIn = (teamId: string) => teams.find((t) => t.id === teamId)?.role;
+  const openMenu = (e: React.MouseEvent, p: DashProject) => {
+    e.preventDefault();
+    setMenu({ x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 200), p });
+  };
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    addEventListener("pointerdown", close);
+    addEventListener("keydown", onKey);
+    addEventListener("scroll", close, true);
+    addEventListener("blur", close);
+    return () => {
+      removeEventListener("pointerdown", close);
+      removeEventListener("keydown", onKey);
+      removeEventListener("scroll", close, true);
+      removeEventListener("blur", close);
+    };
+  }, [menu]);
+  const run = async (done: string, call: () => Promise<{ ok: boolean; error?: string }>, undo?: () => void) => {
+    setMenu(null);
+    const r = await call();
+    if (!r.ok) return say(r.error || "Something went wrong");
+    router.refresh();
+    say(done, undo);
+  };
+  const duplicate = (p: DashProject) => run(`Duplicated “${p.name}”`, () => duplicateFile(p.id));
+  const remove = (p: DashProject) =>
+    run(`Moved “${p.name}” to the trash`, () => trashFile(p.id), () => run(`Restored “${p.name}”`, () => restoreFile(p.id)));
+  const restore = (p: DashProject) => run(`Restored “${p.name}”`, () => restoreFile(p.id));
+  const removeForever = (p: DashProject) => {
+    setMenu(null);
+    if (!confirm(`Delete “${p.name}” for good?\n\nIts snapshots, pages and annotations are deleted too. This can't be undone.`)) return;
+    run(`Deleted “${p.name}”`, () => deleteFileForever(p.id));
+  };
   // Opened with a full page load, like a card: the canvas page expects a fresh one.
   const newFile = async (org: string) => {
     setCreating(true);
@@ -73,13 +121,15 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
   // The view lives in the address (?team=…), so reloading or sharing keeps it; the
   // grid/list choice is remembered on this device.
   useEffect(() => {
-    const team = new URLSearchParams(location.search).get("team");
+    const params = new URLSearchParams(location.search);
+    const team = params.get("team");
     if (team && teams.some((t) => t.id === team)) setView(team);
+    if (params.has("trash")) setView("trash");
     if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
   }, [teams]);
   const go = (v: string) => {
     setView(v);
-    history.replaceState(null, "", v === "recents" ? "/projects" : `/projects?team=${v}`);
+    history.replaceState(null, "", v === "recents" ? "/projects" : v === "trash" ? "/projects?trash" : `/projects?team=${v}`);
   };
   const pickLayout = (l: "grid" | "list") => {
     setLayout(l);
@@ -98,13 +148,18 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
   }, []);
 
   const team = teams.find((t) => t.id === view);
+  const inTrash = view === "trash";
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return projects.filter((p) => (!team || p.teamId === team.id) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)));
-  }, [projects, team, query]);
+    return projects
+      .filter((p) => (inTrash ? !!p.deletedAt : !p.deletedAt))
+      .filter((p) => (!team || p.teamId === team.id) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)))
+      .sort((a, b) => (inTrash ? Date.parse(b.deletedAt!) - Date.parse(a.deletedAt!) : 0));
+  }, [projects, team, query, inTrash]);
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
-  const target = team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
-  const title = query.trim() ? `Results for “${query.trim()}”` : team ? team.name : "Recents";
+  const target = inTrash ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
+  const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : team ? team.name : "Recents";
+  const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
   return (
     <div className="dash">
@@ -147,6 +202,14 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             </button>
           </nav>
         ))}
+
+        {!!teams.length && (
+          <nav className="dash-nav dash-trash">
+            <button className={inTrash ? "on" : ""} onClick={() => go("trash")}>
+              <Icon name="trash" /> Trash
+            </button>
+          </nav>
+        )}
 
         <details className="dash-newteam">
           <summary>
@@ -194,16 +257,16 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
           </div>
         ) : !shown.length ? (
           <div className="dash-empty">
-            <p>{query.trim() ? "No files match your search." : "No files yet. Make one with New file, or snap a page into this team."}</p>
+            <p>{query.trim() ? "No files match your search." : inTrash ? "The trash is empty. Files you delete wait here until you delete them for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
           </div>
         ) : layout === "grid" ? (
           <div className="dash-grid">
             {shown.map((p) => (
-              <a key={p.id} href={`/p/${p.id}`} className="dash-card">
+              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-card${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} onContextMenu={(e) => openMenu(e, p)}>
                 <div className="dash-card-text">
                   <div className="dash-card-name">{p.name}</div>
                   <div className="dash-card-when" suppressHydrationWarning>
-                    Edited {ago(p.updatedAt)}
+                    {when(p)}
                     {!team && teams.length > 1 ? ` · ${p.team}` : ""}
                   </div>
                 </div>
@@ -216,21 +279,62 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             <div className="dash-row dash-row-head" role="row">
               <span role="columnheader">Name</span>
               <span role="columnheader">Team</span>
-              <span role="columnheader">Edited</span>
+              <span role="columnheader">{inTrash ? "Deleted" : "Edited"}</span>
             </div>
             {shown.map((p) => (
-              <a key={p.id} href={`/p/${p.id}`} className="dash-row" role="row">
+              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-row${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} role="row" onContextMenu={(e) => openMenu(e, p)}>
                 <span className="dash-row-name" role="cell">
                   <Preview thumb={p.thumb} />
                   {p.name}
                 </span>
                 <span role="cell">{p.team}</span>
-                <span role="cell" suppressHydrationWarning>{ago(p.updatedAt)}</span>
+                <span role="cell" suppressHydrationWarning>{ago(p.deletedAt || p.updatedAt)}</span>
               </a>
             ))}
           </div>
         )}
       </main>
+
+      {menu && (
+        <div className="dash-ctx" role="menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+          {menu.p.deletedAt ? (
+            <>
+              <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => restore(menu.p)}>
+                Restore
+              </button>
+              <hr />
+              <button role="menuitem" className="danger" disabled={roleIn(menu.p.teamId) !== "owner"} title={roleIn(menu.p.teamId) !== "owner" ? "Only the team's owners can" : undefined} onClick={() => removeForever(menu.p)}>
+                Delete for good
+              </button>
+            </>
+          ) : (
+            <>
+              <button role="menuitem" onClick={() => location.assign(`/p/${menu.p.id}`)}>
+                Open
+              </button>
+              <button role="menuitem" onClick={() => (window.open(`/p/${menu.p.id}`, "_blank", "noopener"), setMenu(null))}>
+                Open in new tab
+              </button>
+              <hr />
+              <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => duplicate(menu.p)}>
+                Duplicate
+              </button>
+              <button role="menuitem" className="danger" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => remove(menu.p)}>
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {toast && (
+        <div className="dash-toast" role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button onClick={() => (setToast(null), toast.undo!())}>Undo</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

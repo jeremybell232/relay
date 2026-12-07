@@ -29,7 +29,7 @@ export default async function Connect({ searchParams }: Props) {
   // Row-level security: only your teams. Snapping needs editor or owner.
   const { data: orgs } = await supabase.from("orgs").select("id, name, memberships!inner(role)").eq("memberships.user_id", auth.user.id);
   const editable = new Map((orgs || []).filter((o: any) => o.memberships[0]?.role !== "commenter").map((o: any) => [o.id, o.name]));
-  const { data: rows } = await supabase.from("projects").select("id, name, org_id").order("updated_at", { ascending: false });
+  const { data: rows } = await supabase.from("projects").select("id, name, org_id").is("deleted_at", null).order("updated_at", { ascending: false });
   const projects = (rows || []).filter((p) => editable.has(p.org_id)).map((p) => ({ id: p.id, name: p.name, team: editable.get(p.org_id) as string }));
 
   return (

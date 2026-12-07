@@ -1,0 +1,60 @@
+// Projects as files on the projects page: duplicate, move to the trash, restore, and
+// delete for good. Each takes a query function (one transaction) and checks the caller's
+// role in the project's team itself, like the rest of the server code.
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const ID = /^[0-9a-f-]{36}$/;
+
+/** The caller's role in the project's team, and whether it's in the trash. */
+async function fileRole(q, projectId, userId) {
+  if (!ID.test(String(projectId))) throw fail(404, "No such project");
+  const [row] = await q(
+    `select m.role, p.org_id, p.name, p.deleted_at
+       from projects p join memberships m on m.org_id = p.org_id and m.user_id = $2
+      where p.id = $1`,
+    [projectId, userId],
+  );
+  if (!row) throw fail(404, "No such project"); // not a member reads the same as not there
+  return row;
+}
+const canEdit = (role) => role === "owner" || role === "editor";
+
+/**
+ * A copy of a project in the same team: its pages, layout and annotations, and its
+ * snapshots (rows only: the files are stored once per team and shared). Returns the
+ * new project's id.
+ */
+export async function duplicateProject(q, { projectId, userId }) {
+  const p = await fileRole(q, projectId, userId);
+  if (!canEdit(p.role)) throw fail(403, "Only editors can duplicate files");
+  if (p.deleted_at) throw fail(404, "No such project");
+  const name = `${p.name} (copy)`.slice(0, 120);
+  const [copy] = await q(
+    `insert into projects (org_id, name, state, seq, created_by)
+     select org_id, $2, state, 0, $3 from projects where id = $1
+     returning id`,
+    [projectId, name, userId],
+  );
+  await q(
+    `insert into snapshots (project_id, id, label, meta, html_sha, picture_sha, page_hint, deleted_at, created_by, created_at)
+     select $2, id, label, meta, html_sha, picture_sha, page_hint, deleted_at, created_by, created_at
+       from snapshots where project_id = $1`,
+    [projectId, copy.id],
+  );
+  return copy.id;
+}
+
+/** Moves a project to the trash (editors), or back out of it. */
+export async function trashProject(q, { projectId, userId, restore = false }) {
+  const p = await fileRole(q, projectId, userId);
+  if (!canEdit(p.role)) throw fail(403, restore ? "Only editors can restore files" : "Only editors can delete files");
+  await q(`update projects set deleted_at = ${restore ? "null" : "now()"} where id = $1`, [projectId]);
+}
+
+/** Deletes a project in the trash for good, with its snapshots and history (owners). */
+export async function deleteProjectForever(q, { projectId, userId }) {
+  const p = await fileRole(q, projectId, userId);
+  if (p.role !== "owner") throw fail(403, "Only the team's owners can delete files for good");
+  if (!p.deleted_at) throw fail(409, "Move it to the trash first");
+  await q("delete from projects where id = $1", [projectId]);
+}
