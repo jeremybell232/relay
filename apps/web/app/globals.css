@@ -145,7 +145,7 @@ body:has(.dash) { background: var(--card); }
 .dash-card { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: #fafafa; text-decoration: none; overflow: hidden; transition: border-color 140ms, box-shadow 140ms; }
 .dash-card:hover { border-color: #cfcfcf; box-shadow: 0 2px 10px #0000000d; }
 .dash-card-text { padding: 11px 12px 9px; }
-.dash-card-name { font-size: 12.5px; font-weight: 500; letter-spacing: -0.005em; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-card-name { font-size: 12.5px; font-weight: 400; letter-spacing: -0.005em; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-card-when { margin-top: 1px; color: #8f8f8f; font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
 .dash-card .dash-thumb { margin: 0 4px 4px; aspect-ratio: 16 / 9; border-radius: 4px; }
 
@@ -200,5 +200,5 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 }
 .dash-toast button { border: 0; background: none; color: #7cc4ff; font: inherit; font-weight: 500; cursor: pointer; padding: 0; }
 /* The rename field hugs the name as you type (field-sizing), up to the card's width. */
-.dash-rename { field-sizing: content; width: auto; min-width: 40px; max-width: calc(100% + 5px); height: 22px; margin: -3px 0 -3px -5px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; outline: none; background: var(--card); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; }
-.dash-row-name .dash-rename { flex: 0 1 auto; margin: 0; }
+.dash .dash-rename { field-sizing: content; width: auto; min-width: 40px; max-width: calc(100% + 5px); height: 22px; margin: -3px 0 -3px -5px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; outline: none; background: var(--card); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 400; letter-spacing: -0.005em; line-height: 20px; box-shadow: none; }
+.dash .dash-row-name .dash-rename { font-size: inherit; flex: 0 1 auto; margin: 0; }
