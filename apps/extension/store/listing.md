@@ -8,8 +8,7 @@ Build the package with `node apps/extension/build.mjs --store`. That writes
 
 - **Upload:** `apps/extension/relay-<version>.zip`
 - **The ID changes.** The store gives the extension its own ID, different from the development one (`kggbbhoakbhbfjhmbekclligndiemaeo`).
-  - After the first upload, add the store ID to `EXTENSION_IDS` in `packages/server/src/capture-tokens.js` and deploy.
-  - Until then, the store build can't connect to relay.
+  - The store ID is `hminfifaglcghcbgfkobbpibpkelnfne`. It's in `EXTENSION_IDS` in `packages/server/src/capture-tokens.js`, next to the development one.
 
 ## Store listing tab
 

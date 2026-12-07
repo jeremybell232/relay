@@ -16,7 +16,10 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // relay's own extensions: the unpacked development build (its key is in
 // apps/extension/manifest.json) and, once published, the store builds.
-export const EXTENSION_IDS = ["kggbbhoakbhbfjhmbekclligndiemaeo"];
+export const EXTENSION_IDS = [
+  "kggbbhoakbhbfjhmbekclligndiemaeo", // development build (unpacked, with its key)
+  "hminfifaglcghcbgfkobbpibpkelnfne", // Chrome Web Store
+];
 const EXTENSION_RE = /^chrome-extension:\/\/([a-p]{32})$/;
 export const isExtension = (origin) => EXTENSION_RE.test(String(origin));
 
