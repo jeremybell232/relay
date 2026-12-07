@@ -535,9 +535,65 @@ function pictureOf(frameBox, meta) {
     frameBox.prepend(img);
   }
   const src = previewUrl(meta);
-  if (img.getAttribute("src") !== src) img.src = src;
+  if (img.getAttribute("src") !== src) {
+    img.src = src;
+    frameBox.querySelector("img.thumb")?.remove(); // a new picture: its own half size follows
+  }
   img.hidden = false;
+  thumbOf(frameBox, img);
   return img;
+}
+
+// Half-size copies of the pictures. A big desktop picture (1710×952) costs ~7 ms to
+// decode, and Chrome decodes it again at each new size as you zoom, so a page of two
+// dozen stuttered. Zoomed out, a card shows its half-size copy instead and the full
+// picture is hidden (never decoded); only cards big on screen draw the full one, over
+// the copy, which shows through until the full one is decoded: never a blank card.
+// Made here, once per picture, from the picture itself: nothing new on the server.
+const thumbs = new Map(); // picture src -> Promise<blob URL | null>
+const thumbQueue = [];
+let thumbBusy = false;
+function thumbOf(frameBox, img) {
+  if (frameBox.querySelector("img.thumb") || !("createImageBitmap" in window)) return;
+  const src = img.getAttribute("src");
+  if (!thumbs.has(src)) {
+    thumbs.set(src, new Promise((done) => thumbQueue.push({ img, src, done })));
+    pumpThumbs();
+  }
+  thumbs.get(src).then((url) => {
+    if (!url || img.getAttribute("src") !== src || frameBox.querySelector("img.thumb")) return;
+    const t = Object.assign(document.createElement("img"), { className: "thumb", alt: "", decoding: "async", draggable: false, src: url });
+    // Shown only once drawable, under the full picture (which stays until then).
+    t.decode().then(() => {
+      if (img.isConnected && img.getAttribute("src") === src && !frameBox.querySelector("img.thumb")) img.before(t);
+    }, () => {});
+  });
+}
+// One at a time, when the page is idle, so making them never competes with a gesture.
+function pumpThumbs() {
+  if (thumbBusy || !thumbQueue.length) return;
+  thumbBusy = true;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
+  idle(async () => {
+    const { img, src, done } = thumbQueue.shift();
+    let url = null;
+    try {
+      if (!img.complete || !img.naturalWidth) await img.decode();
+      const w = Math.ceil(img.naturalWidth / 2);
+      const h = Math.ceil(img.naturalHeight / 2);
+      if (w >= 200) { // small pictures gain nothing
+        const bitmap = await createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+        const c = new OffscreenCanvas(w, h);
+        c.getContext("2d").drawImage(bitmap, 0, 0);
+        bitmap.close();
+        url = URL.createObjectURL(await c.convertToBlob({ type: "image/webp", quality: 0.9 }));
+      }
+    } catch {}
+    if (!url) thumbs.delete(src); // try again another time (e.g. it hadn't loaded)
+    done(url);
+    thumbBusy = false;
+    pumpThumbs();
+  }, { timeout: 2000 });
 }
 
 function showPicture(el, meta) {
@@ -668,6 +724,12 @@ function updateDetail() {
     const y = camera.y + at.y * z;
     const visible = x + w * z > -vw * margin && x < vw * (1 + margin) && y + h * z > -vh * margin && y < vh * (1 + margin);
     el.classList.toggle("offscreen", !visible);
+    // Small on screen: the half-size copy is sharp enough (it has half the picture's
+    // pixels; a little past that before switching back, so it doesn't flicker).
+    const px = w * z * devicePixelRatio;
+    const full = w * (meta.preview?.r || 1); // the picture's own width in pixels
+    const small = el.classList.contains("small") ? px < full * 0.6 : px < full * 0.5;
+    if (small !== el.classList.contains("small")) el.classList.toggle("small", small);
     if (!hasPreview(meta)) {
       if (visible || el.dataset.mode === "live") showLive(el, meta); // no picture: live once seen
       continue;

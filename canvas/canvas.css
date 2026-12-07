@@ -115,9 +115,12 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card iframe { display: block; border: 0; pointer-events: none; }
 /* A card shows relay's picture of the page, with the live page laid over it when it's
    live (the picture stays underneath until the page has loaded, so nothing flashes). */
-.card .frame > img.preview, .card .frame > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.card .frame > img.preview, .card .frame > img.thumb, .card .frame > iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .card .frame > img.preview { display: block; object-fit: fill; user-select: none; -webkit-user-drag: none; }
 .card .frame > img.preview[hidden] { display: none; }
+.card .frame > img.thumb { display: block; object-fit: fill; user-select: none; -webkit-user-drag: none; }
+/* Small on screen: its half-size copy shows and the full picture isn't drawn (or decoded). */
+.card.small .frame > img.thumb + img.preview { visibility: hidden; }
 /* Opaque, like the picture was taken: a page without its own background would
    otherwise let the picture underneath show through. */
 .card .frame > iframe { background: #fff; }
