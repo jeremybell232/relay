@@ -3204,8 +3204,11 @@ if (hint) {
   const empty = $("#empty");
   empty.replaceChildren(
     Object.assign(document.createElement("p"), { className: "h first", textContent: "No snapshots yet." }),
-    Object.assign(document.createElement("a"), { className: "first empty-cta", href: hint.href, target: "_blank", rel: "noopener", textContent: hint.text }),
+    Object.assign(document.createElement("p"), { className: "first empty-cta" }),
   );
+  // "Download the browser extension to get started": only the link words are a link.
+  const [before, after] = hint.text.split(hint.link);
+  empty.lastChild.append(before, Object.assign(document.createElement("a"), { href: hint.href, target: "_blank", rel: "noopener", textContent: hint.link }), after ?? "");
 }
 if (VIEW_ONLY) {
   document.body.classList.add("is-view-only");

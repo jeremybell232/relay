@@ -60,6 +60,6 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     pictureUrl: (meta: any) => `${base}/pictures/${encodeURIComponent(meta.id)}?v=${meta.preview.v}`,
     toolbarSnippet: () => "Run /relay:relay-on in your project and choose this team project.",
     // What an empty canvas suggests: the browser extension (snaps any site, no setup).
-    emptyHint: () => ({ text: "Download the browser extension to get started", href: "https://chromewebstore.google.com/detail/hminfifaglcghcbgfkobbpibpkelnfne" }),
+    emptyHint: () => ({ text: "Download the browser extension to get started", link: "browser extension", href: "https://chromewebstore.google.com/detail/hminfifaglcghcbgfkobbpibpkelnfne" }),
   };
 }

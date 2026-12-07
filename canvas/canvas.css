@@ -250,8 +250,8 @@ body.is-view-only .toolbar .tidy { display: none; }
   text-align: center; color: var(--muted-foreground); pointer-events: none;
 }
 #empty .h { color: var(--foreground); font-size: 16px; font-weight: 600; margin-bottom: 8px; }
-#empty .empty-cta { color: var(--select); font-weight: 500; text-decoration: none; pointer-events: auto; }
-#empty .empty-cta:hover { text-decoration: underline; }
+#empty .empty-cta a { color: var(--foreground); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
+#empty .empty-cta a:hover { color: var(--select); }
 #empty code {
   display: block; margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: var(--card);
   border: 1px solid var(--border); color: var(--foreground); font: 12px ui-monospace, monospace;
@@ -283,9 +283,8 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none; }
 }
 .side-resize:hover::after { opacity: 1; transition-delay: 150ms; }
 body.resizing-sidebar .side-resize::after { opacity: 1; transition-delay: 0s; }
-/* The empty-state message centres in the canvas beside the sidebar; the toolbar stays
-   put at the window's centre however the sidebar is sized, hidden or shown. */
-#empty { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
+/* The toolbar stays put at the window's centre however the sidebar is sized, hidden or
+   shown; the empty-state message lines up over it (#empty: left 50%). */
 .view-only { left: calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2); }
 
 .sidebar {
