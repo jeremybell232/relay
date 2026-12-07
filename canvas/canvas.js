@@ -431,21 +431,19 @@ function requestInk() {
   });
 }
 
-// While the view moves (zooming, or panning with a trackpad or wheel), the canvas is
-// one layer the browser moves and stretches as already drawn, instead of repainting
-// every live snapshot page each step; hover effects pause too, since snapshots sliding
-// under a still cursor would otherwise change hover (and repaint) every frame. A
-// moment after the view stops, it's drawn sharp again and hover resumes, as in Figma.
+// While the view moves (zooming, or panning with a trackpad or wheel), hover effects
+// pause, since snapshots sliding under a still cursor would otherwise change hover (and
+// repaint) every frame; pictures and live pages swap once it stops. The canvas isn't
+// put on one GPU layer while moving: Chrome keeps such a layer at the resolution it had
+// when the move began, so zooming out from close up held a huge copy whose tiles it
+// dropped, and whole cards vanished until the view stopped. Measured with 80 snapshots,
+// drawing it normally keeps 60 fps all the same.
 let moveIdle;
 function markMoving() {
-  if (!viewport.classList.contains("moving")) {
-    viewport.classList.add("moving");
-    world.classList.add("zooming");
-  }
+  viewport.classList.add("moving");
   clearTimeout(moveIdle);
   moveIdle = setTimeout(() => {
     viewport.classList.remove("moving");
-    world.classList.remove("zooming");
     scheduleDetail(); // settled: swap pictures and live pages
   }, 160);
 }
@@ -1270,7 +1268,6 @@ viewport.addEventListener("pointerdown", (e) => {
   if (spaceDown || e.button === 1 || tool === "hand" || VIEW_ONLY) {
     gesture = { type: "pan", last: screen };
     viewport.classList.add("panning");
-    world.classList.add("zooming"); // one layer while dragging the view, too
     return;
   }
 
@@ -1437,7 +1434,6 @@ function endGesture() {
   const g = gesture;
   gesture = null;
   viewport.classList.remove("panning");
-  if (!viewport.classList.contains("moving")) world.classList.remove("zooming");
   scheduleDetail(); // a drag of the view (or a card) ended: settle pictures and live pages
   draftEl.replaceChildren();
   marquee.hidden = true;
