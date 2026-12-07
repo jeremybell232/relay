@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createProject, createTeam, deleteFileForever, duplicateFile, restoreFile, signOut, trashFile } from "./actions";
+import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
 
 export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
 export type Thumb = { w: number; h: number; items: { x: number; y: number; w: number; h: number; src: string | null }[] };
@@ -96,6 +96,39 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
     router.refresh();
     say(done, undo);
   };
+  // Rename: the file's name becomes a text field on its card (or row).
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({}); // shown at once, before the refresh
+  const nameOf = (p: DashProject) => names[p.id] ?? p.name;
+  const rename = async (p: DashProject, value: string) => {
+    setRenaming(null);
+    const name = value.replace(/\s+/g, " ").trim();
+    if (!name || name === nameOf(p)) return;
+    setNames((n) => ({ ...n, [p.id]: name }));
+    const r = await renameFile(p.id, name);
+    if (!r.ok) {
+      setNames((n) => ({ ...n, [p.id]: p.name }));
+      return say(r.error || "Couldn't rename it");
+    }
+    router.refresh();
+  };
+  // A plain function (not a component), so the field isn't remade while you type.
+  const nameField = (p: DashProject) => (
+    <input
+      className="dash-rename"
+      defaultValue={nameOf(p)}
+      maxLength={120}
+      aria-label="File name"
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") rename(p, e.currentTarget.value);
+        if (e.key === "Escape") setRenaming(null);
+      }}
+      onBlur={(e) => rename(p, e.currentTarget.value)}
+    />
+  );
   const duplicate = (p: DashProject) => run(`Duplicated “${p.name}”`, () => duplicateFile(p.id));
   const remove = (p: DashProject) =>
     run(`Moved “${p.name}” to the trash`, () => trashFile(p.id), () => run(`Restored “${p.name}”`, () => restoreFile(p.id)));
@@ -264,7 +297,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             {shown.map((p) => (
               <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-card${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} onContextMenu={(e) => openMenu(e, p)}>
                 <div className="dash-card-text">
-                  <div className="dash-card-name">{p.name}</div>
+                  {renaming === p.id ? nameField(p) : <div className="dash-card-name">{nameOf(p)}</div>}
                   <div className="dash-card-when" suppressHydrationWarning>
                     {when(p)}
                     {!team && teams.length > 1 ? ` · ${p.team}` : ""}
@@ -285,7 +318,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
               <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-row${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} role="row" onContextMenu={(e) => openMenu(e, p)}>
                 <span className="dash-row-name" role="cell">
                   <Preview thumb={p.thumb} />
-                  {p.name}
+                  {renaming === p.id ? nameField(p) : nameOf(p)}
                 </span>
                 <span role="cell">{p.team}</span>
                 <span role="cell" suppressHydrationWarning>{ago(p.deletedAt || p.updatedAt)}</span>
@@ -316,6 +349,9 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
                 Open in new tab
               </button>
               <hr />
+              <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => (setRenaming(menu.p.id), setMenu(null))}>
+                Rename
+              </button>
               <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => duplicate(menu.p)}>
                 Duplicate
               </button>

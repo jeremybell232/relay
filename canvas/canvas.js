@@ -2463,7 +2463,52 @@ for (const el of document.querySelectorAll(".side-head [data-tip]")) {
   document.title = `${name} · relay`;
   $("#project").textContent = name;
   $("#project").title = root || name;
+  if (store?.renameProject && !STATIC && !VIEW_ONLY) {
+    $("#project").classList.add("renamable");
+    $("#project").title = "Rename";
+    $("#project").addEventListener("click", renameProject);
+  }
 })();
+
+// The project's name in the panel header becomes a text field (relay cloud: the file's
+// name on the projects page). Enter or clicking away saves; Escape leaves it.
+function renameProject() {
+  const label = $("#project");
+  if (label.hidden) return;
+  const before = label.textContent;
+  const input = Object.assign(document.createElement("input"), { className: "project-input", value: before, maxLength: 120 });
+  input.setAttribute("aria-label", "File name");
+  label.hidden = true;
+  label.after(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (commit) => {
+    if (done) return;
+    done = true;
+    const name = input.value.replace(/\s+/g, " ").trim();
+    input.remove();
+    label.hidden = false;
+    if (!commit || !name || name === before) return;
+    label.textContent = name; // at once; put back if it's refused
+    document.title = `${name} · relay`;
+    try {
+      const saved = await store.renameProject(name);
+      label.textContent = saved;
+      document.title = `${saved} · relay`;
+    } catch (e) {
+      label.textContent = before;
+      document.title = `${before} · relay`;
+      showToast(e?.message || "Couldn't rename it");
+    }
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+    e.stopPropagation(); // typing isn't a shortcut
+  });
+  input.addEventListener("blur", () => finish(true));
+}
 
 function showPage(id, { keep = false, push = false } = {}) {
   if (!applyingLink) setLink(`page=${encodeURIComponent(id)}`, push); // the address follows the page

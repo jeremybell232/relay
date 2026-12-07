@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
-import { deleteProjectForever, duplicateProject, trashProject } from "../../../packages/server/src/project-files.js";
+import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "../../../packages/server/src/project-files.js";
 
 async function setup() {
   const db = await freshDb();
@@ -60,4 +60,13 @@ test("delete for good: owners only, only from the trash, and its snapshots go to
   await db.tx((q) => deleteProjectForever(q, { projectId: project, userId: alice }));
   assert.equal((await db.q("select count(*)::int as n from projects")).at(0).n, 0);
   assert.equal((await db.q("select count(*)::int as n from snapshots")).at(0).n, 0);
+});
+
+test("rename: editors only, tidied, never empty", async () => {
+  const { db, bob, carol, eve, project } = await setup();
+  assert.equal(await db.tx((q) => renameProject(q, { projectId: project, userId: bob, name: "  Checkout   v2 " })), "Checkout v2");
+  assert.equal((await db.q("select name from projects where id = $1", [project]))[0].name, "Checkout v2");
+  await assert.rejects(db.tx((q) => renameProject(q, { projectId: project, userId: bob, name: "   " })), { status: 400 });
+  await assert.rejects(db.tx((q) => renameProject(q, { projectId: project, userId: carol, name: "X" })), { status: 403 });
+  await assert.rejects(db.tx((q) => renameProject(q, { projectId: project, userId: eve, name: "X" })), { status: 404 });
 });

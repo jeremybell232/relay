@@ -56,6 +56,14 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     duplicate: (id: string) => call(`/snapshots/${encodeURIComponent(id)}/duplicate`).then(json, () => null),
     rename: (id: string, label: string) => call(`/snapshots/${encodeURIComponent(id)}`, "PATCH", { label }).then(json, () => null),
     info: async () => info,
+    // Click the project's name in the panel header to rename it.
+    renameProject: async (name: string) => {
+      const res = await call("", "PATCH", { name });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Couldn't rename it");
+      info.name = body.name;
+      return body.name as string;
+    },
     snapshotUrl: (id: string) => `${base}/snaps/${encodeURIComponent(id)}`,
     pictureUrl: (meta: any) => `${base}/pictures/${encodeURIComponent(meta.id)}?v=${meta.preview.v}`,
     toolbarSnippet: () => "Run /relay:relay-on in your project and choose this team project.",

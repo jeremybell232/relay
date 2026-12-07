@@ -44,6 +44,17 @@ export async function duplicateProject(q, { projectId, userId }) {
   return copy.id;
 }
 
+/** Renames a project (editors). Returns the name it was given. */
+export async function renameProject(q, { projectId, userId, name }) {
+  const clean = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!clean) throw fail(400, "A file needs a name");
+  const p = await fileRole(q, projectId, userId);
+  if (!canEdit(p.role)) throw fail(403, "Only editors can rename files");
+  if (p.deleted_at) throw fail(404, "No such project");
+  await q("update projects set name = $2, updated_at = now() where id = $1", [projectId, clean]);
+  return clean;
+}
+
 /** Moves a project to the trash (editors), or back out of it. */
 export async function trashProject(q, { projectId, userId, restore = false }) {
   const p = await fileRole(q, projectId, userId);

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { revokeUserCaptureTokens } from "@relay/server/capture-tokens.js";
-import { deleteProjectForever, duplicateProject, trashProject } from "@relay/server/project-files.js";
+import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "@relay/server/project-files.js";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
 
@@ -62,3 +62,4 @@ export const duplicateFile = async (projectId: string) => asUser((userId) => db.
 export const trashFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId })));
 export const restoreFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId, restore: true })));
 export const deleteFileForever = async (projectId: string) => asUser((userId) => db.tx((q) => deleteProjectForever(q, { projectId, userId })));
+export const renameFile = async (projectId: string, name: string) => asUser((userId) => db.tx((q) => renameProject(q, { projectId, userId, name })));

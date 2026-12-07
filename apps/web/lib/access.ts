@@ -50,7 +50,9 @@ export function route<A extends unknown[]>(fn: (req: Request, ...args: A) => Pro
     try {
       return await fn(req, ...args);
     } catch (e: any) {
-      if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+      // HttpError, or the shared server code's errors (plain Errors with a 4xx status).
+      if (e instanceof HttpError || (Number.isInteger(e?.status) && e.status >= 400 && e.status < 500))
+        return NextResponse.json({ error: e.message }, { status: e.status });
       console.error(e);
       return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
     }
