@@ -32,7 +32,8 @@ final class Probe: XCTestCase {
       for name in names where name.hasPrefix("req-") && name.hasSuffix(".json") {
         let req = dir.appendingPathComponent(name)
         let id = String(name.dropFirst(4).dropLast(5))
-        let body = (try? Data(contentsOf: req)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        // A request that doesn't read yet is still being written: take it next time round.
+        guard let body = (try? Data(contentsOf: req)).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) else { continue }
         try? fm.removeItem(at: req)
         let answer: [String: Any]
         do {
@@ -106,12 +107,9 @@ final class Probe: XCTestCase {
 
   private func readFull(bundles: [String], imagePath: String) throws -> [String: Any] {
     let (bundle, app) = frontApp(bundles)
-    let first = try app.snapshot()
-    let root = node(first)
     var flat: [Flat] = []
-    flatten(root, into: &flat)
-    let screenImage = XCUIScreen.main.screenshot().image
-    let size = screenImage.size
+    flatten(node(try app.snapshot()), into: &flat)
+    let size = XCUIScreen.main.screenshot().image.size
 
     // The list to scroll: the biggest scrollable element, else the middle of the screen.
     let scrollTypes: Set<String> = ["scrollView", "table", "collectionView", "webView"]
@@ -120,39 +118,70 @@ final class Probe: XCTestCase {
       ?? CGRect(x: 0, y: size.height * 0.15, width: size.width, height: size.height * 0.7)
     let visible = area.intersection(CGRect(origin: .zero, size: size))
 
-    var shots: [(image: UIImage, flat: [Flat], moved: CGFloat)] = [(screenImage, flat, 0)]
-    var still = Set<String>()
     let drag = visible.height * 0.55
     let x = visible.midX
+
+    // Start from the top, wherever the person had scrolled to: drag down until nothing
+    // moves, counting how far, so the screen can be put back afterwards.
+    var up: CGFloat = 0
+    for _ in 0..<24 {
+      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: visible.minY + visible.height * 0.2))
+      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.25)
+      Thread.sleep(forTimeInterval: 0.25)
+      var next: [Flat] = []
+      flatten(node(try app.snapshot()), into: &next)
+      let (moved, _) = shift(from: next, to: flat, within: visible) // content moved down
+      flat = next
+      if moved < 1 { break }
+      up += moved
+    }
+    let root = node(try app.snapshot())
+    flat = []
+    flatten(root, into: &flat)
+    let screenImage = XCUIScreen.main.screenshot().image
+
+    var shots: [(image: UIImage, flat: [Flat], moved: CGFloat)] = [(screenImage, flat, 0)]
+    var still = Set<String>()
+    var lastPixels = Pixels(screenImage)
     for _ in 0..<24 {
       let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: visible.minY + visible.height * 0.8))
       let to = from.withOffset(CGVector(dx: 0, dy: -drag))
       from.press(forDuration: 0.05, thenDragTo: to, withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.25)
-      Thread.sleep(forTimeInterval: 0.25)
+      Thread.sleep(forTimeInterval: 0.6) // the end of a list bounces: let it settle
+      let image = XCUIScreen.main.screenshot().image
       var next: [Flat] = []
       flatten(node(try app.snapshot()), into: &next)
-      let (moved, unmoved) = shift(from: shots.last!.flat, to: next, within: visible)
+      let (guess, unmoved) = shift(from: shots.last!.flat, to: next, within: visible)
+      // How far it scrolled, read from the pictures themselves (what gets stitched);
+      // the elements' estimate where the pictures can't tell (a plain area).
+      let pixels = Pixels(image)
+      let moved = lastPixels.flatMap { a in pixels.flatMap { b in scrolled(from: a, to: b, in: visible, guess: guess, most: drag * 1.5) } } ?? guess
       if moved < 1 { break } // the end of the list
       still.formUnion(unmoved)
-      shots.append((XCUIScreen.main.screenshot().image, next, moved))
+      shots.append((image, next, moved))
+      lastPixels = pixels
     }
     let total = shots.reduce(0) { $0 + $1.moved }
 
     // Scroll back to where it was.
-    var back = total
-    while back > 1 {
-      let step = min(drag, back)
-      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: visible.minY + visible.height * 0.2))
-      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: step)), withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.25)
-      back -= step
+    // Positive: up from the bottom; negative: further down, when it started below
+    // where the capture ended.
+    var back = total - up
+    while abs(back) > 1 {
+      let step = min(drag, abs(back))
+      let dy = back > 0 ? step : -step
+      let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: visible.minY + visible.height * (back > 0 ? 0.2 : 0.8)))
+      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0.25)
+      back -= dy
     }
 
     // Where new content shows: the list's visible bottom, above anything fixed that
     // overlaps it there (a tab bar, a floating search field).
     var cut = visible.maxY
     for e in flat where still.contains(e.key) && e.frame.intersects(visible) && e.frame.minY > visible.midY && e.frame.height < visible.height * 0.3 {
-      // Glass bars draw their edge and shadow a little above their frame.
-      cut = min(cut, e.frame.minY - 16)
+      // A bar may show only its labels (its icons and glass sit above them) and glass
+      // draws its edge and shadow above its frame: cut well clear of it.
+      cut = min(cut, e.frame.minY - 64)
     }
 
     let fullHeight = size.height + total
@@ -258,4 +287,76 @@ final class Probe: XCTestCase {
     default: return "other"
     }
   }
+}
+
+// A screenshot's pixels, for measuring how far a list scrolled between two of them.
+private struct Pixels {
+  let data: [UInt8]
+  let width: Int
+  let height: Int
+  let scale: CGFloat
+  init?(_ image: UIImage) {
+    guard let cg = image.cgImage else { return nil }
+    let w = cg.width, h = cg.height
+    var buf = [UInt8](repeating: 0, count: w * h * 4)
+    let ok = buf.withUnsafeMutableBytes { raw -> Bool in
+      guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+      return true
+    }
+    guard ok else { return nil }
+    width = w
+    height = h
+    scale = CGFloat(w) / image.size.width
+    data = buf
+  }
+  // How different band rows [y0, y1) of self are from `other`'s rows moved up by d.
+  func cost(_ other: Pixels, y0: Int, y1: Int, d: Int) -> Double {
+    var sum = 0, n = 0
+    var y = y0
+    while y < y1 {
+      let oy = y - d
+      if oy >= 0 && oy < height {
+        var x = 0
+        while x < width {
+          let i = (y * width + x) * 4, j = (oy * width + x) * 4
+          sum += abs(Int(data[i]) - Int(other.data[j])) + abs(Int(data[i + 1]) - Int(other.data[j + 1])) + abs(Int(data[i + 2]) - Int(other.data[j + 2]))
+          n += 1
+          x += 6
+        }
+      }
+      y += 3
+    }
+    return n > 0 ? Double(sum) / Double(n) : .infinity
+  }
+}
+
+// Points the content moved up from `a` to `b`, matching a band of the list's middle;
+// nil where the band is too plain to say (then the elements' guess is used).
+private func scrolled(from a: Pixels, to b: Pixels, in area: CGRect, guess: CGFloat, most: CGFloat) -> CGFloat? {
+  guard a.width == b.width, a.height == b.height else { return nil }
+  let s = a.scale
+  // A band in the list's lower middle: room above it for a whole step, and clear of a
+  // tab bar or floating field at the bottom.
+  let y0 = Int((area.minY + area.height * 0.55) * s), y1 = Int((area.minY + area.height * 0.75) * s)
+  let maxD = min(Int(most * s), y0)
+  guard maxD > 0 else { return nil }
+  // Every point; then every pixel around the best.
+  var best = 0, bestCost = Double.infinity
+  var d = 0
+  let coarse = max(1, Int(s))
+  while d <= maxD {
+    let c = a.cost(b, y0: y0, y1: y1, d: d)
+    if c < bestCost { best = d; bestCost = c }
+    d += coarse
+  }
+  for f in max(0, best - coarse)...min(maxD, best + coarse) {
+    let c = a.cost(b, y0: y0, y1: y1, d: f)
+    if c < bestCost { best = f; bestCost = c }
+  }
+  // No good match, or one no better than the elements' guess (a plain area): use the guess.
+  let atGuess = guess >= 0 ? a.cost(b, y0: y0, y1: y1, d: Int((guess * s).rounded())) : .infinity
+  if bestCost > 6 || atGuess - bestCost < 0.5 { return nil }
+  return CGFloat(best) / s
 }

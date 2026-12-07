@@ -664,6 +664,9 @@ async function probeElements(udid, { full = false } = {}) {
     for (let i = 0; i < 50 && (await probeAlive(dir)); i++) await sleep(100);
   }
   if (!(await probeAlive(dir))) {
+    // One runner per simulator: end any left over (one that didn't stop in time, or a
+    // launch that half failed) so an old build can't answer the requests.
+    await new Promise((done) => spawn("pkill", ["-f", `id=${udid} -only-testing:RelayProbe/Probe/testServe`]).on("close", done).on("error", done));
     await fs.rm(path.join(dir, "stop"), { force: true });
     await fs.rm(path.join(dir, "alive"), { force: true });
     const log = await fs.open(path.join(dir, "runner.log"), "w");
@@ -680,7 +683,9 @@ async function probeElements(udid, { full = false } = {}) {
   const bundles = [...list.matchAll(/^\s*\d+\s+\S+\s+UIKitApplication:([^\[\s]+)\[/gm)].map((m) => m[1]);
   const id = `${Date.now()}-${process.pid}`;
   const image = path.join(dir, `full-${id}.png`);
-  await fs.writeFile(path.join(dir, `req-${id}.json`), JSON.stringify({ bundles, ...(full ? { full: true, image } : {}) }));
+  // Written whole, then renamed: the runner watches for req-*.json and mustn't read half a file.
+  await fs.writeFile(path.join(dir, `req-${id}.tmp`), JSON.stringify({ bundles, ...(full ? { full: true, image } : {}) }));
+  await fs.rename(path.join(dir, `req-${id}.tmp`), path.join(dir, `req-${id}.json`));
   const res = path.join(dir, `res-${id}.json`);
   for (let i = 0; i < (full ? 1200 : 150); i++) {
     const text = await read(res);
