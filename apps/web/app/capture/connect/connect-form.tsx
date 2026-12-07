@@ -1,8 +1,10 @@
 "use client";
 import { useActionState, useEffect, useState } from "react";
+import { Preview } from "@/components/project-preview";
+import type { Thumb } from "@/lib/project-thumb";
 import { connect, type ConnectResult } from "./actions";
 
-type Project = { id: string; name: string; team: string };
+type Project = { id: string; name: string; team: string; thumb: Thumb | null };
 
 declare const chrome: any;
 
@@ -62,11 +64,12 @@ export function ConnectForm({ origin, extension, projects, initial }: { origin: 
       </p>
       <div className="choices" role="radiogroup" aria-label="Project">
         {projects.map((p, i) => (
-          <label key={p.id} className="choice">
+          <label key={p.id} className="choice with-thumb">
             <input type="radio" name="project" value={p.id} defaultChecked={initial ? p.id === initial : i === 0} required />
-            <span>
+            <Preview thumb={p.thumb} />
+            <span className="choice-text">
               <span className="name">{p.name}</span>
-              <span className="muted"> · {p.team}</span>
+              <span className="muted">{p.team}</span>
             </span>
           </label>
         ))}

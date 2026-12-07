@@ -37,6 +37,14 @@ a { color: inherit; }
 .shell .choice:has(input:checked) { border-color: var(--accent); }
 .shell .choice input { height: auto; margin: 0; accent-color: var(--accent); }
 .shell .choice .name { font-weight: 500; }
+/* Connect window: each project with its preview, like the projects page. */
+.shell .choice.with-thumb { gap: 12px; padding: 8px 12px 8px 8px; }
+.shell .choice.with-thumb .dash-thumb { flex: none; width: 72px; height: 45px; border-radius: 4px; }
+.shell .choice.with-thumb input { order: 1; }
+.shell .choice.with-thumb .choice-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.shell .choice.with-thumb .name { font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell .choice.with-thumb .muted { font-size: 12px; }
+.shell .choices:has(.with-thumb) { max-height: 360px; }
 .shell button:disabled { opacity: 0.6; cursor: default; }
 .shell .snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }
 

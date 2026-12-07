@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Preview } from "@/components/project-preview";
+import type { Thumb } from "@/lib/project-thumb";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
 
 export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
-export type Thumb = { w: number; h: number; items: { x: number; y: number; w: number; h: number; src: string | null }[] };
 export type DashProject = { id: string; name: string; teamId: string; team: string; updatedAt: string; deletedAt: string | null; thumb: Thumb | null };
 
 // Small line icons (Lucide's shapes), drawn at 16px.
@@ -35,23 +36,6 @@ const ago = (iso: string) => {
   if (s < 86400 * 365) return rtf.format(-Math.floor(s / (86400 * 30)), "month");
   return rtf.format(-Math.floor(s / (86400 * 365)), "year");
 };
-
-// The first page of a project, as its canvas lays it out, shrunk to fit the card.
-function Preview({ thumb }: { thumb: Thumb | null }) {
-  if (!thumb) return <div className="dash-thumb" />;
-  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
-  return (
-    <div className="dash-thumb">
-      <div className="dash-thumb-board" style={{ "--ratio": thumb.w / thumb.h } as React.CSSProperties}>
-        {thumb.items.map((it, i) => (
-          <div key={i} className="dash-thumb-snap" style={{ left: pct(it.x, thumb.w), top: pct(it.y, thumb.h), width: pct(it.w, thumb.w), height: pct(it.h, thumb.h) }}>
-            {it.src && <img src={it.src} alt="" loading="lazy" decoding="async" draggable={false} />}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function Dashboard({ user, teams, projects }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[] }) {
   const [view, setView] = useState<string>("recents"); // "recents" or a team id
