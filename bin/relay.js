@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { watchFile, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
 import { LocalProject } from "../packages/server/src/local-project.js";
@@ -356,7 +356,15 @@ async function getBrowser() {
   return browser;
 }
 process.on("exit", () => browser?.close());
-// Profiles left by a relay that didn't get to clean up (killed, crashed).
+// Stopped by a signal (a restart, a test, Ctrl-C), Node exits without "exit" handlers
+// unless it handles the signal: close Chrome first, or it runs on with nobody to close it.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.once(signal, () => {
+    browser?.close();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  });
+}
+// Chromes and profiles left by a relay that didn't get to clean up (killed, crashed).
 try {
   for (const name of readdirSync(os.tmpdir())) {
     const m = name.match(/^relay-chrome-(\d+)-/);
@@ -366,7 +374,13 @@ try {
       process.kill(Number(m[1]), 0);
       alive = true;
     } catch {}
-    if (!alive) rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+    if (alive) continue;
+    if (process.platform !== "win32") {
+      try {
+        execFileSync("pkill", ["-f", `user-data-dir=${path.join(os.tmpdir(), name)}`], { stdio: "ignore" });
+      } catch {} // none running
+    }
+    rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
   }
 } catch {}
 
