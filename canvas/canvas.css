@@ -123,6 +123,8 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 .card .frame > iframe { background: #fff; }
 /* A live page getting ready under its picture (.frame is its own stacking context). */
 .card .frame > iframe.under { z-index: -1; }
+/* Parked while the view moves: under its picture and not drawn at all. */
+.card .frame > iframe.parked { visibility: hidden; }
 /* Off screen, a live page skips its layout and paint. A picture is cheap to keep drawn,
    so one coming back into view while panning shows at once rather than being redrawn. */
 .card.offscreen:not([data-mode="picture"]) .frame { content-visibility: hidden; }

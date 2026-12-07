@@ -440,12 +440,32 @@ function requestInk() {
 // drawing it normally keeps 60 fps all the same.
 let moveIdle;
 function markMoving() {
+  if (!viewport.classList.contains("moving")) parkLive();
   viewport.classList.add("moving");
   clearTimeout(moveIdle);
   moveIdle = setTimeout(() => {
     viewport.classList.remove("moving");
+    if (!gesture) unparkLive();
     scheduleDetail(); // settled: swap pictures and live pages
   }, 160);
+}
+
+// A live page is a whole web page to draw again at every step of a zoom; its picture is
+// one image. So while the view moves, live cards show their pictures (they look the
+// same) and the pages wait undrawn underneath; once it stops, each is drawn out of
+// sight and comes back on top, as when a card first goes live.
+function parkLive() {
+  for (const frame of cardsEl.querySelectorAll('.card[data-mode="live"] .frame > iframe:not(.parked)')) {
+    const img = frame.parentElement.querySelector("img.preview");
+    if (!img || !img.complete || !img.naturalWidth) continue; // nothing to show instead
+    frame.classList.add("under", "parked");
+  }
+}
+function unparkLive() {
+  for (const frame of cardsEl.querySelectorAll(".frame > iframe.parked")) {
+    frame.classList.remove("parked");
+    revealWhenDrawn(frame);
+  }
 }
 
 function applyCamera() {
@@ -621,7 +641,7 @@ function revealWhenDrawn(frame) {
   const atMost = new Promise((done) => setTimeout(done, 1000));
   Promise.race([decoded, atMost])
     .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-    .then(() => frame.classList.remove("under"));
+    .then(() => frame.classList.contains("parked") || frame.classList.remove("under")); // parked again meanwhile: wait
 }
 
 let detailFrame = 0;
@@ -1268,6 +1288,7 @@ viewport.addEventListener("pointerdown", (e) => {
   if (spaceDown || e.button === 1 || tool === "hand" || VIEW_ONLY) {
     gesture = { type: "pan", last: screen };
     viewport.classList.add("panning");
+    parkLive();
     return;
   }
 
@@ -1434,6 +1455,7 @@ function endGesture() {
   const g = gesture;
   gesture = null;
   viewport.classList.remove("panning");
+  if (g.type === "pan" && !viewport.classList.contains("moving")) unparkLive();
   scheduleDetail(); // a drag of the view (or a card) ended: settle pictures and live pages
   draftEl.replaceChildren();
   marquee.hidden = true;
