@@ -71,3 +71,106 @@ a { color: inherit; }
 .shell.prose ul { padding-left: 20px; }
 .shell.prose li { margin-bottom: 8px; }
 .shell.prose a { color: inherit; }
+
+/* ---- Projects dashboard: a sidebar of teams on the left, files in the main area. */
+body:has(.dash) { background: var(--card); }
+.dash { display: flex; min-height: 100vh; font-size: 14px; }
+.dash button { font: inherit; color: inherit; cursor: pointer; }
+.dash input { font: inherit; }
+.dash-side {
+  position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow: auto;
+  width: 264px; flex: none; padding: 12px 12px 20px; background: #f7f7f7; border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.dash-side summary { list-style: none; cursor: pointer; }
+.dash-side summary::-webkit-details-marker { display: none; }
+
+.dash-account { position: relative; margin-bottom: 8px; }
+.dash-account summary { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px; border-radius: 6px; font-weight: 500; }
+.dash-account summary:hover { background: #ececec; }
+.dash-account summary svg { color: var(--muted); }
+.dash-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #0f5c4a; color: #fff; font-size: 12px; font-weight: 600; }
+.dash-menu {
+  position: absolute; z-index: 10; top: 40px; left: 0; width: 240px; padding: 6px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px #0000001f; display: grid;
+}
+.dash-menu-email { padding: 6px 8px 8px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
+.dash-menu a, .dash-menu button { display: block; width: 100%; text-align: left; padding: 7px 8px; border: 0; border-radius: 4px; background: none; text-decoration: none; font-size: 13px; }
+.dash-menu a:hover, .dash-menu button:hover { background: var(--bg); }
+
+.dash-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #ececec; color: var(--muted); margin-bottom: 12px; }
+.dash-search:focus-within { background: var(--card); box-shadow: 0 0 0 1px var(--border), 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); }
+.dash-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--fg); font-size: 14px; }
+.dash-search kbd { font: inherit; font-size: 12px; }
+
+.dash-nav { display: grid; gap: 2px; }
+.dash-nav button { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.dash-nav button:hover { background: #ececec; }
+.dash-nav button.on { background: #e6e6e6; font-weight: 500; }
+.dash-nav button svg { color: var(--muted); }
+.dash-team { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dash-team-name { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; font-weight: 500; }
+.dash-team-name svg { color: var(--muted); flex: none; }
+.dash-team-name span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-badge { margin-left: auto; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 400; text-transform: capitalize; }
+
+.dash-newteam { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dash-newteam summary, .dash-tip summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
+.dash-newteam summary:hover, .dash-tip summary:hover { background: #ececec; color: var(--fg); }
+.dash-newteam form { display: flex; gap: 6px; padding: 6px 4px 0; }
+.dash-newteam input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
+.dash-newteam button { height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font-size: 13px; }
+
+.dash-tip { margin-top: auto; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.dash-tip[open] { padding-bottom: 12px; }
+.dash-tip p { margin: 6px 8px 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.dash-tip pre { margin: 0 8px; padding: 8px; border-radius: 6px; background: var(--bg); font: 11px/1.4 "Geist Mono", ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; }
+
+.dash-main { flex: 1; min-width: 0; padding: 32px 48px 64px; }
+.dash-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }
+.dash-head h1 { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-actions { display: flex; align-items: center; gap: 12px; }
+.dash-new { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--fg); color: #fff !important; font-weight: 500; }
+.dash-new:hover { background: #000; }
+.dash-toggle { display: flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
+.dash-toggle button { display: grid; place-items: center; width: 30px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.dash-toggle button.on { background: var(--bg); color: var(--fg); }
+
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 28px; }
+.dash-card { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: #fafafa; text-decoration: none; overflow: hidden; transition: border-color 140ms, box-shadow 140ms; }
+.dash-card:hover { border-color: #cfcfcf; box-shadow: 0 2px 10px #0000000d; }
+.dash-card-text { padding: 14px 14px 10px; }
+.dash-card-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-card-when { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.dash-card .dash-thumb { margin: 0 4px 4px; aspect-ratio: 16 / 9; border-radius: 4px; }
+
+/* The preview: a board with the page's shape, as large as fits the box. */
+.dash-thumb { position: relative; display: grid; place-items: center; background: #efefef; overflow: hidden; container-type: size; }
+.dash-thumb-board {
+  position: relative;
+  width: min(100cqw * 0.88, 100cqh * 0.88 * var(--ratio));
+  height: min(100cqh * 0.88, 100cqw * 0.88 / var(--ratio));
+}
+.dash-thumb-snap { position: absolute; background: #fff; box-shadow: 0 0 0 0.5px #00000014; overflow: hidden; }
+.dash-thumb-snap img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+
+.dash-list { display: grid; border-top: 1px solid var(--border); }
+.dash-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; padding: 8px 8px; border-bottom: 1px solid var(--border); text-decoration: none; }
+a.dash-row:hover { background: #fafafa; }
+.dash-row-head { color: var(--muted); font-size: 12px; padding-top: 10px; padding-bottom: 10px; }
+.dash-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-row > span:not(.dash-row-name) { color: var(--muted); font-size: 13px; }
+.dash-row-name { display: flex; align-items: center; gap: 12px; }
+.dash-row-name .dash-thumb { flex: none; width: 64px; height: 40px; border-radius: 4px; padding: 3px; }
+
+.dash-empty { max-width: 420px; margin: 80px auto; text-align: center; color: var(--muted); }
+.dash-empty h2 { margin: 0 0 6px; color: var(--fg); font-size: 18px; font-weight: 500; }
+.dash-empty form { display: flex; gap: 8px; margin-top: 16px; }
+.dash-empty input { flex: 1; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; }
+
+@media (max-width: 720px) {
+  .dash { flex-direction: column; }
+  .dash-side { position: static; width: auto; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .dash-main { padding: 24px 16px; }
+}

@@ -1,0 +1,233 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createProject, createTeam, signOut } from "./actions";
+
+export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
+export type Thumb = { w: number; h: number; items: { x: number; y: number; w: number; h: number; src: string | null }[] };
+export type DashProject = { id: string; name: string; teamId: string; team: string; updatedAt: string; thumb: Thumb | null };
+
+// Small line icons (Lucide's shapes), drawn at 16px.
+const I = {
+  search: <path d="m21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" />,
+  clock: <path d="M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z" />,
+  users: <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />,
+  files: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
+  plus: <path d="M5 12h14M12 5v14" />,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
+  chevron: <path d="m6 9 6 6 6-6" />,
+  code: <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />,
+};
+const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {I[name]}
+  </svg>
+);
+
+const ago = (iso: string) => {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  if (s < 60) return "just now";
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
+  if (s < 86400 * 30) return rtf.format(-Math.floor(s / 86400), "day");
+  if (s < 86400 * 365) return rtf.format(-Math.floor(s / (86400 * 30)), "month");
+  return rtf.format(-Math.floor(s / (86400 * 365)), "year");
+};
+
+// The first page of a project, as its canvas lays it out, shrunk to fit the card.
+function Preview({ thumb }: { thumb: Thumb | null }) {
+  if (!thumb) return <div className="dash-thumb" />;
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+  return (
+    <div className="dash-thumb">
+      <div className="dash-thumb-board" style={{ "--ratio": thumb.w / thumb.h } as React.CSSProperties}>
+        {thumb.items.map((it, i) => (
+          <div key={i} className="dash-thumb-snap" style={{ left: pct(it.x, thumb.w), top: pct(it.y, thumb.h), width: pct(it.w, thumb.w), height: pct(it.h, thumb.h) }}>
+            {it.src && <img src={it.src} alt="" loading="lazy" decoding="async" draggable={false} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Dashboard({ user, teams, projects, origin }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; origin: string }) {
+  const [view, setView] = useState<string>("recents"); // "recents" or a team id
+  const [query, setQuery] = useState("");
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const search = useRef<HTMLInputElement>(null);
+
+  // The view lives in the address (?team=…), so reloading or sharing keeps it; the
+  // grid/list choice is remembered on this device.
+  useEffect(() => {
+    const team = new URLSearchParams(location.search).get("team");
+    if (team && teams.some((t) => t.id === team)) setView(team);
+    if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
+  }, [teams]);
+  const go = (v: string) => {
+    setView(v);
+    history.replaceState(null, "", v === "recents" ? "/projects" : `/projects?team=${v}`);
+  };
+  const pickLayout = (l: "grid" | "list") => {
+    setLayout(l);
+    localStorage.setItem("relay:dash-layout", l);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
+  const team = teams.find((t) => t.id === view);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return projects.filter((p) => (!team || p.teamId === team.id) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)));
+  }, [projects, team, query]);
+  // New files go to the team you're looking at, or in Recents your first team you can edit in.
+  const target = team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
+  const title = query.trim() ? `Results for “${query.trim()}”` : team ? team.name : "Recents";
+
+  return (
+    <div className="dash">
+      <aside className="dash-side">
+        <details className="dash-account">
+          <summary>
+            <span className="dash-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+            <span className="dash-account-name">{user.name}</span>
+            <Icon name="chevron" size={14} />
+          </summary>
+          <div className="dash-menu">
+            <div className="dash-menu-email">{user.email}</div>
+            <a href="/account/password">Change password</a>
+            <form action={signOut}>
+              <button>Sign out</button>
+            </form>
+          </div>
+        </details>
+
+        <label className="dash-search">
+          <Icon name="search" />
+          <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search projects" />
+          <kbd>⌘F</kbd>
+        </label>
+
+        <nav className="dash-nav">
+          <button className={view === "recents" ? "on" : ""} onClick={() => go("recents")}>
+            <Icon name="clock" /> Recents
+          </button>
+        </nav>
+
+        {teams.map((t) => (
+          <nav className="dash-nav dash-team" key={t.id}>
+            <div className="dash-team-name">
+              <Icon name="users" /> <span>{t.name}</span>
+              <span className="dash-badge">{t.role}</span>
+            </div>
+            <button className={view === t.id ? "on" : ""} onClick={() => go(t.id)}>
+              <Icon name="files" /> Files
+            </button>
+          </nav>
+        ))}
+
+        <details className="dash-newteam">
+          <summary>
+            <Icon name="plus" /> New team
+          </summary>
+          <form action={createTeam}>
+            <input name="name" placeholder="Team name" required aria-label="Team name" />
+            <button>Create</button>
+          </form>
+        </details>
+
+        {!!teams.length && (
+          <details className="dash-tip">
+            <summary>
+              <Icon name="code" /> Snap from your website
+            </summary>
+            <p>Add the relay toolbar to a site you're building. The first snap asks which project it goes to.</p>
+            <pre>{`<script src="${origin}/relay.js" defer></script>`}</pre>
+          </details>
+        )}
+      </aside>
+
+      <main className="dash-main">
+        <header className="dash-head">
+          <h1>{title}</h1>
+          <div className="dash-actions">
+            {target && (
+              <form action={createProject}>
+                <input type="hidden" name="org" value={target.id} />
+                <input type="hidden" name="name" value="Untitled" />
+                <button className="dash-new">
+                  <Icon name="plus" /> New file
+                </button>
+              </form>
+            )}
+            <div className="dash-toggle" role="group" aria-label="Layout">
+              <button className={layout === "grid" ? "on" : ""} onClick={() => pickLayout("grid")} aria-label="Grid" aria-pressed={layout === "grid"}>
+                <Icon name="files" />
+              </button>
+              <button className={layout === "list" ? "on" : ""} onClick={() => pickLayout("list")} aria-label="List" aria-pressed={layout === "list"}>
+                <Icon name="list" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {!teams.length ? (
+          <div className="dash-empty">
+            <h2>Create your first team</h2>
+            <p>Projects live in a team. You can invite people to it later.</p>
+            <form action={createTeam}>
+              <input name="name" placeholder="Team name" required aria-label="Team name" />
+              <button className="dash-new">Create team</button>
+            </form>
+          </div>
+        ) : !shown.length ? (
+          <div className="dash-empty">
+            <p>{query.trim() ? "No files match your search." : "No files yet. Make one with New file, or snap a page into this team."}</p>
+          </div>
+        ) : layout === "grid" ? (
+          <div className="dash-grid">
+            {shown.map((p) => (
+              <a key={p.id} href={`/p/${p.id}`} className="dash-card">
+                <div className="dash-card-text">
+                  <div className="dash-card-name">{p.name}</div>
+                  <div className="dash-card-when" suppressHydrationWarning>
+                    Edited {ago(p.updatedAt)}
+                    {!team && teams.length > 1 ? ` · ${p.team}` : ""}
+                  </div>
+                </div>
+                <Preview thumb={p.thumb} />
+              </a>
+            ))}
+          </div>
+        ) : (
+          <div className="dash-list" role="table">
+            <div className="dash-row dash-row-head" role="row">
+              <span role="columnheader">Name</span>
+              <span role="columnheader">Team</span>
+              <span role="columnheader">Edited</span>
+            </div>
+            {shown.map((p) => (
+              <a key={p.id} href={`/p/${p.id}`} className="dash-row" role="row">
+                <span className="dash-row-name" role="cell">
+                  <Preview thumb={p.thumb} />
+                  {p.name}
+                </span>
+                <span role="cell">{p.team}</span>
+                <span role="cell" suppressHydrationWarning>{ago(p.updatedAt)}</span>
+              </a>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
