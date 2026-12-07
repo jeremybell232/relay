@@ -616,14 +616,13 @@
       .page:focus-within { background: #383838; box-shadow: inset 0 0 0 1px var(--blue); }
       .page.editing { width: 220px; max-width: 220px; } /* while typing a page name */
       .page.editing .combo { flex: 1 1 auto; }
-      .page > svg { width: 14px; height: 14px; color: var(--muted); }
       /* Until the toolbar knows where snaps go (connection, pages), a shimmering bar
          stands in for the label rather than flashing "Page 1" or "Connect to relay";
          then the label fades and rises into place as the bar fades out. */
       .page { position: relative; }
       .page .combo, .page .chev-btn { transition: opacity 220ms ease-out, transform 260ms cubic-bezier(0.2, 0, 0, 1); }
       .page.loading .combo, .page.loading .chev-btn { opacity: 0; transform: translateY(3px); }
-      .page .skeleton { position: absolute; left: 30px; top: 50%; width: 52px; height: 8px; margin-top: -4px; border-radius: 4px; pointer-events: none;
+      .page .skeleton { position: absolute; left: 10px; top: 50%; width: 52px; height: 8px; margin-top: -4px; border-radius: 4px; pointer-events: none;
         background: linear-gradient(90deg, #ffffff12 0%, #ffffff12 35%, #ffffff33 50%, #ffffff12 65%, #ffffff12 100%) 0 0 / 300% 100%;
         opacity: 0; transition: opacity 180ms ease-out; animation: relay-shimmer 1.3s linear infinite; }
       .page.loading .skeleton { opacity: 1; }
@@ -751,16 +750,12 @@
       </span>
       <span class="sep"></span>
       <button class="icon proj" type="button" hidden aria-label="Switch project" data-tip="Switch project">
-        <!-- Lucide: folder -->
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-        </svg>
-      </button>
-      <label class="page loading" data-tip="Snap to page">
         <!-- Lucide: file -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />
         </svg>
+      </button>
+      <label class="page loading" data-tip="Snap to page">
         <span class="skeleton" aria-hidden="true"></span>
         <span class="combo"><span class="sizer" aria-hidden="true">Page 1</span><input class="page-input" value="Page 1" role="combobox"
           aria-label="Canvas page for snapshots" aria-autocomplete="list" aria-expanded="false" aria-controls="relay-pages" spellcheck="false" autocomplete="off" /></span>
