@@ -56,6 +56,19 @@ export function Dashboard({ user, teams, projects, origin }: { user: { name: str
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const search = useRef<HTMLInputElement>(null);
+  const [creating, setCreating] = useState(false);
+  // Opened with a full page load, like a card: the canvas page expects a fresh one.
+  const newFile = async (org: string) => {
+    setCreating(true);
+    const form = new FormData();
+    form.set("org", org);
+    form.set("name", "Untitled");
+    try {
+      const id = await createProject(form);
+      if (id) return location.assign(`/p/${id}`);
+    } catch {}
+    setCreating(false);
+  };
 
   // The view lives in the address (?team=…), so reloading or sharing keeps it; the
   // grid/list choice is remembered on this device.
@@ -161,13 +174,9 @@ export function Dashboard({ user, teams, projects, origin }: { user: { name: str
           <h1>{title}</h1>
           <div className="dash-actions">
             {target && (
-              <form action={createProject}>
-                <input type="hidden" name="org" value={target.id} />
-                <input type="hidden" name="name" value="Untitled" />
-                <button className="dash-new">
-                  <Icon name="plus" /> New file
-                </button>
-              </form>
+              <button className="dash-new" disabled={creating} onClick={() => newFile(target.id)}>
+                <Icon name="plus" /> New file
+              </button>
             )}
             <div className="dash-toggle" role="group" aria-label="Layout">
               <button className={layout === "grid" ? "on" : ""} onClick={() => pickLayout("grid")} aria-label="Grid" aria-pressed={layout === "grid"}>

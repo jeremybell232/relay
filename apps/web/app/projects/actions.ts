@@ -17,16 +17,19 @@ export async function createTeam(form: FormData) {
   revalidatePath("/projects");
 }
 
-export async function createProject(form: FormData) {
+// Returns the new project's id; the page then opens it with a full page load. (A
+// redirect here would switch pages inside the app, and the canvas page's inline theme
+// script only runs on a real load: React refuses it, and the theme could flash.)
+export async function createProject(form: FormData): Promise<string | null> {
   const name = String(form.get("name") || "").trim().slice(0, 120);
   const orgId = String(form.get("org") || "");
-  if (!name || !orgId) return;
+  if (!name || !orgId) return null;
   const supabase = await supabaseForUser();
   const { data: user } = await supabase.auth.getUser();
   // Row-level security checks you're an editor or owner of the team.
   const { data, error } = await supabase.from("projects").insert({ org_id: orgId, name, created_by: user.user?.id }).select("id").single();
   if (error) throw new Error(error.message);
-  redirect(`/p/${data.id}`);
+  return data.id;
 }
 
 // Signs out everywhere, and disconnects the toolbars and extension too: their capture
