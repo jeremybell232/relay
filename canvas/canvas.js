@@ -568,9 +568,12 @@ function showLive(el, meta) {
   if (frameBox.querySelector("iframe")) return; // still up from a quick zoom out and back in
   const frame = Object.assign(document.createElement("iframe"), { scrolling: "no", width: w, height: ph });
   frame.setAttribute("sandbox", "allow-same-origin");
-  // Invisible until it has loaded and restored its scroll positions, so switching from
-  // the picture never shows a blank or half-drawn page.
-  if (hasPreview(meta)) frame.style.visibility = "hidden";
+  // Loaded under the picture, where the browser lays out and draws it unseen; it comes
+  // on top only once loaded, scrolled back into place and with its images decoded, so
+  // switching from the picture never shows a blank or half-drawn page. (Hidden instead,
+  // it would only start drawing when shown: a white flash as you zoom in.)
+  const under = hasPreview(meta);
+  if (under) frame.classList.add("under");
   // allow-same-origin without allow-scripts: nothing in the page runs, but we can
   // still measure it and restore the scroll positions of containers inside it.
   frame.addEventListener("load", () => {
@@ -592,9 +595,9 @@ function showLive(el, meta) {
         frameBox.style.height = `${h}px`;
       }
     } catch {}
-    // Shown over the picture once ready (the picture stays underneath, so switching back
+    // On top of the picture once ready (the picture stays underneath, so switching back
     // is instant too).
-    frame.style.visibility = "";
+    if (under) revealWhenDrawn(frame);
     requestInk(); // anchored annotations can now find their elements (and remember them)
     if (expanded.has(meta.id)) renderTree(meta.id);
     // Measured (an element that can't be found stays unmeasured, but won't keep the
@@ -607,6 +610,20 @@ function showLive(el, meta) {
   if (STATIC) frame.srcdoc = STATIC.pages[meta.id] || "";
   else frame.src = store.snapshotUrl(meta.id);
   frameBox.querySelector(".shield").before(frame); // source set first: no empty document to show
+}
+
+// Puts a live page loaded under its picture on top, once its images are decoded (a
+// second at most) and a frame has been drawn with them.
+function revealWhenDrawn(frame) {
+  let images = [];
+  try {
+    images = [...frame.contentDocument.images].filter((img) => img.currentSrc || img.src);
+  } catch {}
+  const decoded = Promise.all(images.map((img) => img.decode().catch(() => {})));
+  const atMost = new Promise((done) => setTimeout(done, 1000));
+  Promise.race([decoded, atMost])
+    .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    .then(() => frame.classList.remove("under"));
 }
 
 let detailFrame = 0;
