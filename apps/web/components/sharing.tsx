@@ -1,43 +1,58 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, setFileRole, setTeamRole, teamPeople,
   type Invited, type Result,
 } from "@/app/sharing/actions";
 
-// Sharing dialogs, like Figma's: invite by email with what they can do, see who has
-// access, change or remove it, and copy links. ShareDialog is for one file (from the
-// projects page or the canvas), MembersDialog for a team.
+// Sharing dialogs, like Figma's in what they do and Paper's in how they look: who has
+// access and what they can do, then "Invite" opens its own step (email, role, a note,
+// Cancel / Send invite). ShareDialog is for one file (from the projects page or the
+// canvas), MembersDialog for a team.
 
 type Role = "owner" | "admin" | "editor" | "commenter";
 type Person = { id: string; name: string; email: string; role: Role; via?: "team" | "file"; teamRole?: Role | null };
 type Invite = { id: string; email: string; role: Role };
+type Option = { value: string; label: string; desc?: string; danger?: boolean };
 
-const LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", editor: "Can edit", commenter: "Can view" };
+const LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };
+const TEAM_DESC: Record<Role, string> = {
+  owner: "Full control of the team, including its owners",
+  admin: "Can manage members, files and team settings",
+  editor: "Can create and edit files",
+  commenter: "Can only view and comment on files",
+};
+const FILE_DESC: Record<Role, string> = {
+  owner: TEAM_DESC.owner,
+  admin: TEAM_DESC.admin,
+  editor: "Can edit this file",
+  commenter: "Can only view and comment on this file",
+};
+const options = (roles: Role[], desc: Record<Role, string>): Option[] => roles.map((r) => ({ value: r, label: LABEL[r], desc: desc[r] }));
 
-function Dialog({ title, sub, onClose, children }: { title: React.ReactNode; sub?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+const Chevron = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
+);
+const Check = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 6 9 17l-5-5" /></svg>
+);
+
+function Dialog({ title, sub, label, onClose, children }: { title: React.ReactNode; sub?: React.ReactNode; label?: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || document.querySelector(".share-menu")) return; // an open menu closes first
       e.stopPropagation();
       onClose();
     };
     addEventListener("keydown", onKey, true);
-    box.current?.querySelector<HTMLInputElement>("input")?.focus();
     return () => removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
     <div className="share-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="share" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : "Share"} ref={box}>
+      <div className="share" role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Share")}>
         <header className="share-head">
-          <div>
-            <h2>{title}</h2>
-            {sub && <p>{sub}</p>}
-          </div>
-          <button className="share-x" onClick={onClose} aria-label="Close">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-          </button>
+          <h2>{title}</h2>
+          {sub && <p>{sub}</p>}
         </header>
         {children}
       </div>
@@ -51,80 +66,130 @@ const Avatar = ({ name, pending }: { name: string; pending?: boolean }) => (
   </span>
 );
 
-// The invite row: addresses, what they can do, Invite. Then each new invite's link.
-function InviteForm({ roles, initial, onInvite }: { roles: Role[]; initial: Role; onInvite: (emails: string, role: Role) => Promise<Result<Invited[]>> }) {
-  const [emails, setEmails] = useState("");
-  const [role, setRole] = useState<Role>(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<Invited[]>([]);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!emails.trim()) return;
-    setBusy(true);
-    setError(null);
-    const r = await onInvite(emails, role);
-    setBusy(false);
-    if (!r.ok) return setError(r.error);
-    setEmails("");
-    setSent(r.value);
+// A select whose options have a description under them, in a menu like macOS's.
+// "field" is the big white card of the invite step; "inline" sits at the end of a row.
+function Select({ options, value, onChange, variant = "inline", label, disabled }: { options: Option[]; value: string; onChange: (v: string) => void; variant?: "field" | "inline"; label: string; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const current = options.find((o) => o.value === value);
+
+  const show = () => {
+    if (disabled) return;
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setPos(null);
+    setOpen(true);
   };
-  const unsent = sent.filter((s) => s.status === "invited" && !s.emailed);
+  const pick = (o?: Option) => {
+    setOpen(false);
+    button.current?.focus();
+    if (o && o.value !== value) onChange(o.value);
+  };
+  // Fixed position from the button, so the dialog's scrolling list doesn't clip it; kept on screen.
+  useLayoutEffect(() => {
+    if (!open || !button.current) return;
+    const b = button.current.getBoundingClientRect();
+    const m = menu.current?.getBoundingClientRect();
+    const w = Math.max(m?.width || 0, variant === "field" ? b.width : 0);
+    const h = m?.height || 0;
+    let left = variant === "field" ? b.left : b.right - w;
+    left = Math.min(Math.max(8, left), innerWidth - w - 8);
+    let top = b.bottom + 4;
+    if (top + h > innerHeight - 8) top = Math.max(8, b.top - h - 4);
+    setPos({ top, left, minWidth: variant === "field" ? b.width : 0 });
+  }, [open, variant]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!menu.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+        button.current?.focus();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        pick(options[activeRef.current]);
+      } else if (e.key === "Tab") setOpen(false);
+    };
+    addEventListener("pointerdown", away, true);
+    addEventListener("keydown", keys, true);
+    return () => {
+      removeEventListener("pointerdown", away, true);
+      removeEventListener("keydown", keys, true);
+    };
+  });
+
   return (
     <>
-      <form className="share-invite" onSubmit={submit}>
-        <div className="share-field">
-          <input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="Add emails, separated by commas" aria-label="Email addresses" autoComplete="off" />
-          <RolePicker roles={roles} value={role} onChange={setRole} />
-        </div>
-        <button className="share-primary" disabled={busy || !emails.trim()}>{busy ? "Inviting…" : "Invite"}</button>
-      </form>
-      {error && <p className="share-error">{error}</p>}
-      {sent.length > 0 && (
-        <div className="share-sent">
-          {sent.filter((s) => s.status === "member").map((s) => (
-            <p key={s.email}>{s.email} already has access.</p>
+      <button
+        type="button"
+        ref={button}
+        className={`share-select ${variant}${open ? " open" : ""}`}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={(e) => !open && (e.key === "ArrowDown" || e.key === "ArrowUp") && (e.preventDefault(), show())}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+      >
+        <span className="share-select-text">
+          <span className="share-select-label">{current?.label}</span>
+          {variant === "field" && current?.desc && <span className="share-select-desc">{current.desc}</span>}
+        </span>
+        {!disabled && <Chevron />}
+      </button>
+      {open && (
+        <div
+          className="share-menu"
+          role="listbox"
+          ref={menu}
+          aria-label={label}
+          style={pos ? { top: pos.top, left: pos.left, minWidth: pos.minWidth } : { visibility: "hidden", top: 0, left: 0 }}
+        >
+          {options.map((o, i) => (
+            <div
+              key={o.value}
+              role="option"
+              aria-selected={o.value === value}
+              className={`share-option${i === active ? " active" : ""}${o.danger ? " danger" : ""}${o.danger && i > 0 ? " sep" : ""}`}
+              onPointerEnter={() => setActive(i)}
+              onClick={() => pick(o)}
+            >
+              <span className="share-option-check">{o.value === value && <Check />}</span>
+              <span className="share-option-text">
+                <span>{o.label}</span>
+                {o.desc && <span className="share-option-desc">{o.desc}</span>}
+              </span>
+            </div>
           ))}
-          {sent.some((s) => s.emailed) && <p>Invite emailed to {sent.filter((s) => s.emailed).map((s) => s.email).join(", ")}.</p>}
-          {unsent.length > 0 && (
-            <>
-              <p>Send {unsent.length === 1 ? "them their" : "each their"} invite link:</p>
-              {unsent.map((s) => (
-                <div className="share-link-row" key={s.email}>
-                  <span>{s.email}</span>
-                  <CopyButton text={s.link!} label="Copy invite link" />
-                </div>
-              ))}
-            </>
-          )}
         </div>
       )}
     </>
   );
 }
 
-function RolePicker({ roles, value, onChange, extra, disabled }: { roles: Role[]; value: Role; onChange: (r: any) => void; extra?: { value: string; label: string }[]; disabled?: boolean }) {
-  return (
-    <span className="share-role">
-      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-label="What they can do">
-        {roles.map((r) => (
-          <option key={r} value={r}>{LABEL[r]}</option>
-        ))}
-        {extra?.map((x) => (
-          <option key={x.value} value={x.value}>{x.label}</option>
-        ))}
-      </select>
-      {!disabled && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>}
-    </span>
-  );
-}
+const Info = ({ children }: { children: React.ReactNode }) => (
+  <div className="share-note">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+    <p>{children}</p>
+  </div>
+);
 
-function CopyButton({ text, label, get }: { text?: string; label: string; get?: () => Promise<string | null> }) {
+function CopyButton({ text, label, get, className = "share-text-btn" }: { text?: string; label: React.ReactNode; get?: () => Promise<string | null>; className?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
-      className="share-ghost"
+      className={className}
       onClick={async () => {
         const value = text ?? (await get?.());
         if (!value) return;
@@ -138,8 +203,86 @@ function CopyButton({ text, label, get }: { text?: string; label: string; get?: 
   );
 }
 
-function PendingInvites({ invites, roleOf, canManage, onChange, setError }: { invites: Invite[]; roleOf: (r: Role) => string; canManage: boolean; onChange: () => void; setError: (e: string | null) => void }) {
-  if (!invites.length) return null;
+// The invite step: email, role, a note on what that role means, Cancel / Send invite.
+// When an invite couldn't be emailed, it shows each one's link to send yourself.
+function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, onClose }: {
+  title: string; sub: string; roles: Role[]; desc: Record<Role, string>; initial: Role;
+  note: (r: Role) => React.ReactNode; onInvite: (emails: string, role: Role) => Promise<Result<Invited[]>>; onDone: () => void; onClose: () => void;
+}) {
+  const [emails, setEmails] = useState("");
+  const [role, setRole] = useState<Role>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<Invited[] | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emails.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    const r = await onInvite(emails, role);
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    // Everyone emailed: straight back to the list. Otherwise show what happened.
+    if (r.value.every((s) => s.status === "invited" && s.emailed)) return onDone();
+    setSent(r.value);
+  };
+
+  if (sent) {
+    const unsent = sent.filter((s) => s.status === "invited" && !s.emailed);
+    const emailed = sent.filter((s) => s.emailed);
+    return (
+      <Dialog title={unsent.length ? "Send the invite links" : "Invites sent"} sub={unsent.length ? "Email isn't set up, so send each person their link. Only that address can accept it." : undefined} onClose={onClose}>
+        <div className="share-body">
+          {sent.filter((s) => s.status === "member").map((s) => (
+            <Info key={s.email}>{s.email} already has access.</Info>
+          ))}
+          {emailed.length > 0 && <Info>Invite emailed to {emailed.map((s) => s.email).join(", ")}.</Info>}
+          {unsent.length > 0 && (
+            <ul className="share-card share-people">
+              {unsent.map((s) => (
+                <li className="share-person" key={s.email}>
+                  <Avatar name={s.email} pending />
+                  <span className="share-who"><span className="share-name">{s.email}</span></span>
+                  <CopyButton text={s.link!} label="Copy link" className="share-secondary" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <footer className="share-foot">
+          <span />
+          <button type="button" className="share-primary" onClick={onDone}>Done</button>
+        </footer>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog title={title} sub={sub} onClose={onClose}>
+      <form className="share-body" onSubmit={submit} id="share-invite">
+        <label className="share-label">
+          <span>Email</span>
+          <input className="share-input" value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="Comma separated emails" autoComplete="off" autoFocus />
+        </label>
+        <div className="share-label">
+          <span>Role</span>
+          <Select variant="field" label="Role" options={options(roles, desc)} value={role} onChange={(v) => setRole(v as Role)} />
+        </div>
+        <Info>{note(role)}</Info>
+        {error && <p className="share-error">{error}</p>}
+      </form>
+      <footer className="share-foot">
+        <span />
+        <span className="share-buttons">
+          <button type="button" className="share-text-btn" onClick={onDone}>Cancel</button>
+          <button className="share-primary" form="share-invite" disabled={busy || !emails.trim()}>{busy ? "Sending…" : "Send invite"}</button>
+        </span>
+      </footer>
+    </Dialog>
+  );
+}
+
+function PendingInvites({ invites, canManage, onChange, setError }: { invites: Invite[]; canManage: boolean; onChange: () => void; setError: (e: string | null) => void }) {
   return (
     <>
       {invites.map((i) => (
@@ -147,7 +290,7 @@ function PendingInvites({ invites, roleOf, canManage, onChange, setError }: { in
           <Avatar name={i.email} pending />
           <span className="share-who">
             <span className="share-name">{i.email}</span>
-            <span className="share-email">Invited · {roleOf(i.role)}</span>
+            <span className="share-email">Invited as {LABEL[i.role].toLowerCase()}</span>
           </span>
           {canManage && (
             <span className="share-actions">
@@ -156,7 +299,7 @@ function PendingInvites({ invites, roleOf, canManage, onChange, setError }: { in
                 if (!r.ok) setError(r.error);
                 return r.ok ? r.value : null;
               }} />
-              <button type="button" className="share-ghost" onClick={async () => {
+              <button type="button" className="share-text-btn" onClick={async () => {
                 const r = await cancelInvite(i.id);
                 if (!r.ok) return setError(r.error);
                 onChange();
@@ -169,21 +312,38 @@ function PendingInvites({ invites, roleOf, canManage, onChange, setError }: { in
   );
 }
 
+const PersonRow = ({ p, you, children }: { p: Person; you: boolean; children: React.ReactNode }) => (
+  <li className="share-person">
+    <Avatar name={p.name} />
+    <span className="share-who">
+      <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
+      <span className="share-email">{p.email}</span>
+    </span>
+    {children}
+  </li>
+);
+
+function useMe() {
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
+  }, []);
+  return me;
+}
+
 // ---------------------------------------------------------------- one file
 
 export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string; onClose: () => void; onLeft?: () => void }) {
   const [data, setData] = useState<{ file: string; team: string; role: Role; linkAccess: "invited" | "view"; people: Person[]; invites: Invite[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [me, setMe] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const me = useMe();
   const load = useCallback(async () => {
     const r = await fileAccess(projectId);
     if (!r.ok) return setError(r.error);
     setData(r.value as any);
   }, [projectId]);
-  useEffect(() => {
-    load();
-    fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
-  }, [load]);
+  useEffect(() => void load(), [load]);
   const canEdit = data?.role === "owner" || data?.role === "admin" || data?.role === "editor";
   const change = async (p: Person, value: string) => {
     setError(null);
@@ -194,78 +354,101 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
     if (leaving) return onLeft ? onLeft() : location.assign("/projects");
     load();
   };
+
+  if (inviting && data)
+    return (
+      <InviteStep
+        title="Invite to this file"
+        sub={`Send an email invite to open “${data.file}”.`}
+        roles={["editor", "commenter"]}
+        desc={FILE_DESC}
+        initial="editor"
+        note={() => <>They'll see only this file, not the rest of {data.team}. To give someone every file, invite them to the team instead.</>}
+        onInvite={(emails, role) => inviteToFile(projectId, emails, role)}
+        onDone={() => (setInviting(false), load())}
+        onClose={onClose}
+      />
+    );
+
   return (
-    <Dialog title={data ? `Share “${data.file}”` : "Share"} sub={data && <>In {data.team}</>} onClose={onClose}>
-      {canEdit && <InviteForm roles={["editor", "commenter"]} initial="editor" onInvite={(emails, role) => inviteToFile(projectId, emails, role).then((r) => (r.ok && load(), r))} />}
-      {error && <p className="share-error">{error}</p>}
-      <h3 className="share-sub">Who has access</h3>
-      {!data ? (
-        <p className="share-muted">Loading…</p>
-      ) : (
-        <ul className="share-people">
-          {data.people.map((p) => {
-            const you = p.email.toLowerCase() === me;
-            return (
-              <li key={p.id} className="share-person">
-                <Avatar name={p.name} />
-                <span className="share-who">
-                  <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
-                  <span className="share-email">{p.email}</span>
-                </span>
-                {p.via === "file" && (canEdit || you) ? (
-                  <RolePicker
-                    roles={canEdit ? ["editor", "commenter"] : [p.role]}
-                    value={p.role}
-                    onChange={(v) => change(p, v)}
-                    extra={[{ value: "remove", label: you ? "Leave" : "Remove" }]}
-                  />
-                ) : (
-                  <span className="share-fixed" title={p.via === "team" ? `From the ${data.team} team` : undefined}>
-                    {LABEL[p.role]}
-                    {p.via === "team" && <span className="share-via"> · team</span>}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-          <PendingInvites invites={data.invites} roleOf={(r) => LABEL[r].toLowerCase()} canManage={canEdit} onChange={load} setError={setError} />
-        </ul>
-      )}
-      <footer className="share-foot">
-        {data ? (
-          <span className="share-general">
-            <span className={`share-general-icon${data.linkAccess === "view" ? " open" : ""}`} aria-hidden>
-              {data.linkAccess === "view" ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-              )}
-            </span>
-            {canEdit ? (
-              <span className="share-role share-general-pick">
-                <select
-                  value={data.linkAccess}
-                  aria-label="Who the link is for"
-                  onChange={async (e) => {
-                    const access = e.target.value as "invited" | "view";
-                    setData({ ...data, linkAccess: access });
-                    const r = await setLinkAccess(projectId, access);
-                    if (!r.ok) (setError(r.error), load());
-                  }}
-                >
-                  <option value="invited">Only people invited</option>
-                  <option value="view">Anyone with the link can view</option>
-                </select>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
-              </span>
-            ) : (
-              <span className="share-muted">{data.linkAccess === "view" ? "Anyone with the link can view" : "Only people invited"}</span>
-            )}
-          </span>
+    <Dialog title="Share" label={data ? `Share “${data.file}”` : "Share"} sub={data && <>“{data.file}” in {data.team}</>} onClose={onClose}>
+      <div className="share-body">
+        {error && <p className="share-error">{error}</p>}
+        {!data ? (
+          <p className="share-muted">Loading…</p>
         ) : (
-          <span />
+          <>
+            <div className="share-label">
+              <span>Who has access</span>
+              <ul className="share-card share-people">
+                {data.people.map((p) => {
+                  const you = p.email.toLowerCase() === me;
+                  return (
+                    <PersonRow key={p.id} p={p} you={you}>
+                      {p.via === "file" && (canEdit || you) ? (
+                        <Select
+                          label={`What ${p.name} can do`}
+                          options={[...options(canEdit ? ["editor", "commenter"] : [p.role], FILE_DESC), { value: "remove", label: you ? "Leave file" : "Remove", danger: true }]}
+                          value={p.role}
+                          onChange={(v) => change(p, v)}
+                        />
+                      ) : (
+                        <span className="share-fixed" title={p.via === "team" ? `From the ${data.team} team` : undefined}>
+                          {LABEL[p.role]}
+                          {p.via === "team" && <span className="share-via"> · team</span>}
+                        </span>
+                      )}
+                    </PersonRow>
+                  );
+                })}
+                <PendingInvites invites={data.invites} canManage={canEdit} onChange={load} setError={setError} />
+              </ul>
+            </div>
+            <div className="share-label">
+              <span>General access</span>
+              <div className="share-card share-general">
+                <span className={`share-general-icon${data.linkAccess === "view" ? " open" : ""}`} aria-hidden>
+                  {data.linkAccess === "view" ? (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                  )}
+                </span>
+                <span className="share-who">
+                  <span className="share-name">{data.linkAccess === "view" ? "Anyone with the link" : "Only people invited"}</span>
+                  <span className="share-email">{data.linkAccess === "view" ? "Can view and see comments, no sign-in needed" : `${data.team} and the people above`}</span>
+                </span>
+                {canEdit && (
+                  <Select
+                    label="Who the link is for"
+                    options={[
+                      { value: "invited", label: "Restricted", desc: "Only people invited can open it" },
+                      { value: "view", label: "Can view", desc: "Anyone with the link can view and see comments" },
+                    ]}
+                    value={data.linkAccess}
+                    onChange={async (v) => {
+                      const access = v as "invited" | "view";
+                      setData({ ...data, linkAccess: access });
+                      const r = await setLinkAccess(projectId, access);
+                      if (!r.ok) (setError(r.error), load());
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          </>
         )}
-        <CopyButton text={typeof location !== "undefined" ? `${location.origin}/p/${projectId}` : ""} label="Copy link" />
+      </div>
+      <footer className="share-foot">
+        <CopyButton
+          text={typeof location !== "undefined" ? `${location.origin}/p/${projectId}` : ""}
+          className="share-text-btn share-copy"
+          label={<><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>Copy link</>}
+        />
+        <span className="share-buttons">
+          <button type="button" className="share-text-btn" onClick={onClose}>Done</button>
+          {canEdit && <button type="button" className="share-primary" onClick={() => setInviting(true)}>Invite</button>}
+        </span>
       </footer>
     </Dialog>
   );
@@ -276,16 +459,14 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
 export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () => void }) {
   const [data, setData] = useState<{ team: string; role: Role; members: Person[]; invites: Invite[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [me, setMe] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const me = useMe();
   const load = useCallback(async () => {
     const r = await teamPeople(orgId);
     if (!r.ok) return setError(r.error);
     setData(r.value as any);
   }, [orgId]);
-  useEffect(() => {
-    load();
-    fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
-  }, [load]);
+  useEffect(() => void load(), [load]);
   const owner = data?.role === "owner";
   const manager = owner || data?.role === "admin"; // owners and admins manage members; only owners touch owners
   const canInvite = manager || data?.role === "editor";
@@ -304,42 +485,63 @@ export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () =
     }
     load();
   };
+
+  if (inviting && data)
+    return (
+      <InviteStep
+        title="Invite members"
+        sub={`Send an email invite to a coworker to join ${data.team}.`}
+        roles={grantable}
+        desc={TEAM_DESC}
+        initial="editor"
+        note={(r) =>
+          r === "owner" ? <>Owners have full control of {data.team}, including removing other owners.</>
+          : r === "admin" ? <>Admins can invite and remove members and delete files for good, but can't change owners.</>
+          : <>{LABEL[r]}s get access to every file in {data.team}. To share just one file, use Share on that file.</>
+        }
+        onInvite={(emails, role) => inviteToTeam(orgId, emails, role)}
+        onDone={() => (setInviting(false), load())}
+        onClose={onClose}
+      />
+    );
+
   return (
-    <Dialog title={data ? `${data.team} members` : "Members"} sub={data && `${data.members.length} ${data.members.length === 1 ? "member" : "members"}`} onClose={onClose}>
-      {canInvite && (
-        <InviteForm roles={grantable} initial="editor" onInvite={(emails, role) => inviteToTeam(orgId, emails, role).then((r) => (r.ok && load(), r))} />
-      )}
-      {error && <p className="share-error">{error}</p>}
-      <h3 className="share-sub">Members</h3>
-      {!data ? (
-        <p className="share-muted">Loading…</p>
-      ) : (
-        <ul className="share-people">
-          {data.members.map((p) => {
-            const you = p.email.toLowerCase() === me;
-            return (
-              <li key={p.id} className="share-person">
-                <Avatar name={p.name} />
-                <span className="share-who">
-                  <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
-                  <span className="share-email">{p.email}</span>
-                </span>
-                {(manager && (owner || p.role !== "owner")) || you ? (
-                  <RolePicker
-                    roles={manager && (owner || p.role !== "owner") ? grantable : [p.role]}
-                    value={p.role}
-                    onChange={(v) => change(p, v)}
-                    extra={[{ value: "remove", label: you ? "Leave team" : "Remove" }]}
-                  />
-                ) : (
-                  <span className="share-fixed">{LABEL[p.role]}</span>
-                )}
-              </li>
-            );
-          })}
-          <PendingInvites invites={data.invites} roleOf={(r) => LABEL[r].toLowerCase()} canManage={canInvite} onChange={load} setError={setError} />
-        </ul>
-      )}
+    <Dialog title="Members" sub={data && `${data.team} · ${data.members.length} ${data.members.length === 1 ? "member" : "members"}`} onClose={onClose}>
+      <div className="share-body">
+        {error && <p className="share-error">{error}</p>}
+        {!data ? (
+          <p className="share-muted">Loading…</p>
+        ) : (
+          <ul className="share-card share-people">
+            {data.members.map((p) => {
+              const you = p.email.toLowerCase() === me;
+              const manages = manager && (owner || p.role !== "owner");
+              return (
+                <PersonRow key={p.id} p={p} you={you}>
+                  {manages || you ? (
+                    <Select
+                      label={`What ${p.name} can do`}
+                      options={[...options(manages ? grantable : [p.role], TEAM_DESC), { value: "remove", label: you ? "Leave team" : "Remove from team", danger: true }]}
+                      value={p.role}
+                      onChange={(v) => change(p, v)}
+                    />
+                  ) : (
+                    <span className="share-fixed">{LABEL[p.role]}</span>
+                  )}
+                </PersonRow>
+              );
+            })}
+            <PendingInvites invites={data.invites} canManage={canInvite} onChange={load} setError={setError} />
+          </ul>
+        )}
+      </div>
+      <footer className="share-foot">
+        <span />
+        <span className="share-buttons">
+          <button type="button" className="share-text-btn" onClick={onClose}>Done</button>
+          {canInvite && <button type="button" className="share-primary" onClick={() => setInviting(true)}>Invite members</button>}
+        </span>
+      </footer>
     </Dialog>
   );
 }
