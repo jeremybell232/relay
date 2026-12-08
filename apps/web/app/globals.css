@@ -397,3 +397,8 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 .sk { display: block; height: 12px; border-radius: 6px; background: #efefef; animation: sk-pulse 1.4s ease-in-out infinite; }
 @keyframes sk-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+/* The Share dialog's invite row: email field and Invite, at the top. */
+.share-inline { display: flex; gap: 8px; }
+.share-inline .share-input { flex: 1; min-width: 0; }
+.share .share-inline .share-primary { height: 38px; }

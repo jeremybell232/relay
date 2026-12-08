@@ -337,7 +337,22 @@ function useMe() {
 export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string; onClose: () => void; onLeft?: () => void }) {
   const [data, setData] = useState<{ file: string; team: string; role: Role; linkAccess: "invited" | "view"; people: Person[]; invites: Invite[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [inviting, setInviting] = useState(false);
+  // Invite by email, right at the top, like Figma's share dialog.
+  const [emails, setEmails] = useState("");
+  const [sending, setSending] = useState(false);
+  const invite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emails.trim() || sending) return;
+    setSending(true);
+    setError(null);
+    const r = await inviteToFile(projectId, emails, "editor");
+    setSending(false);
+    if (!r.ok) return setError(r.error);
+    setEmails("");
+    confirmInvites(r.value);
+    dispatchEvent(new CustomEvent(INVITED));
+    load();
+  };
   const me = useMe();
   const load = useCallback(async () => {
     const r = await fileAccess(projectId);
@@ -356,24 +371,15 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
     load();
   };
 
-  if (inviting && data)
-    return (
-      <InviteStep
-        title="Invite to this file"
-        sub={`Send an email invite to open “${data.file}”.`}
-        roles={["editor"]}
-        desc={FILE_DESC}
-        initial="editor"
-        note={() => <>They'll see only this file, not the rest of {data.team}. To give someone every file, invite them to the team instead.</>}
-        onInvite={(emails, role) => inviteToFile(projectId, emails, role)}
-        onDone={() => (setInviting(false), load())}
-        onClose={onClose}
-      />
-    );
-
   return (
     <Dialog title="Share" label={data ? `Share “${data.file}”` : "Share"} sub={data && <>“{data.file}” in {data.team}</>} onClose={onClose}>
       <div className="share-body">
+        {canEdit && (
+          <form className="share-inline" onSubmit={invite}>
+            <input className="share-input" value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="Add people by email, separated by commas" aria-label="Invite people by email" autoComplete="off" autoFocus />
+            <button className="share-primary" disabled={sending || !emails.trim()}>{sending ? "Inviting…" : "Invite"}</button>
+          </form>
+        )}
         {error && <p className="share-error">{error}</p>}
         {!data ? (
           <p className="share-muted">Loading…</p>
@@ -447,8 +453,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
           label={<><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>Copy link</>}
         />
         <span className="share-buttons">
-          <button type="button" className="share-text-btn" onClick={onClose}>Done</button>
-          {canEdit && <button type="button" className="share-primary" onClick={() => setInviting(true)}>Invite</button>}
+          <button type="button" className="share-primary" onClick={onClose}>Done</button>
         </span>
       </footer>
     </Dialog>
