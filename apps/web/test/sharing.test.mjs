@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
 import {
   acceptInvite, cancelInvite, declineInvite, fileAccessList, inviteByToken, invitesFor, inviteToFile, inviteToTeam,
-  removeFromTeam, renewInviteLink, setFileRole, setLinkAccess, setTeamRole, teamPeople,
+  removeFromTeam, renameTeam, renewInviteLink, setFileRole, setLinkAccess, setTeamLinkAccess, setTeamRole, teamPeople,
 } from "../../../packages/server/src/sharing.js";
 import { checkCaptureToken, createCaptureToken } from "../../../packages/server/src/capture-tokens.js";
 import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "../../../packages/server/src/project-files.js";
@@ -157,4 +157,21 @@ test("link access: editors choose who the file's link is for", async () => {
   assert.deepEqual(await visible(db, dan), []);
   const [{ role }] = await db.q("select project_role_of($1, $2) as role", [project, dan]);
   assert.equal(role, null);
+});
+
+test("team settings: owners and admins rename the team and set new files' link access", async () => {
+  const { db, alice, bob, org, project } = await setup();
+  await rejects(tx(db, (q) => renameTeam(q, { orgId: org, userId: bob, name: "Mine" })), 403);
+  await rejects(tx(db, (q) => renameTeam(q, { orgId: org, userId: alice, name: "  " })), 400);
+  assert.equal(await tx(db, (q) => renameTeam(q, { orgId: org, userId: alice, name: " Product " })), "Product");
+  await rejects(tx(db, (q) => setTeamLinkAccess(q, { orgId: org, userId: bob, access: "view" })), 403);
+  await tx(db, (q) => setTeamLinkAccess(q, { orgId: org, userId: alice, access: "view" }));
+  const people = await tx(db, (q) => teamPeople(q, { orgId: org, userId: bob }));
+  assert.equal(people.team, "Product");
+  assert.equal(people.linkAccess, "view");
+  assert.ok("lastSeen" in people.members[0]);
+  // New files take the team's default; files made before keep theirs.
+  const [{ link_access: made }] = await db.q("insert into projects (org_id, name) values ($1, 'New') returning link_access", [org]);
+  assert.equal(made, "view");
+  assert.equal((await db.q("select link_access from projects where id = $1", [project]))[0].link_access, "invited");
 });

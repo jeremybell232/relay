@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, setFileRole, setTeamRole, teamPeople,
+  cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, renameTeam, setFileRole, setTeamLinkAccess, setTeamRole, teamPeople,
   type Invited, type Result,
 } from "@/app/sharing/actions";
 
@@ -68,7 +68,8 @@ const Avatar = ({ name, pending }: { name: string; pending?: boolean }) => (
 
 // A select whose options have a description under them, in a menu like macOS's.
 // "field" is the big white card of the invite step; "inline" sits at the end of a row.
-function Select({ options, value, onChange, variant = "inline", label, disabled }: { options: Option[]; value: string; onChange: (v: string) => void; variant?: "field" | "inline"; label: string; disabled?: boolean }) {
+// "dots" is a ⋯ button whose options are actions (pass value "").
+function Select({ options, value, onChange, variant = "inline", label, disabled }: { options: Option[]; value: string; onChange: (v: string) => void; variant?: "field" | "inline" | "dots"; label: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
@@ -137,15 +138,21 @@ function Select({ options, value, onChange, variant = "inline", label, disabled 
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => !open && (e.key === "ArrowDown" || e.key === "ArrowUp") && (e.preventDefault(), show())}
         disabled={disabled}
-        aria-haspopup="listbox"
+        aria-haspopup={variant === "dots" ? "menu" : "listbox"}
         aria-expanded={open}
         aria-label={label}
       >
-        <span className="share-select-text">
-          <span className="share-select-label">{current?.label}</span>
-          {variant === "field" && current?.desc && <span className="share-select-desc">{current.desc}</span>}
-        </span>
-        {!disabled && <Chevron />}
+        {variant === "dots" ? (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+        ) : (
+          <>
+            <span className="share-select-text">
+              <span className="share-select-label">{current?.label}</span>
+              {variant === "field" && current?.desc && <span className="share-select-desc">{current.desc}</span>}
+            </span>
+            {!disabled && <Chevron />}
+          </>
+        )}
       </button>
       {open && (
         <div
@@ -160,7 +167,7 @@ function Select({ options, value, onChange, variant = "inline", label, disabled 
               key={o.value}
               role="option"
               aria-selected={o.value === value}
-              className={`share-option${i === active ? " active" : ""}${o.danger ? " danger" : ""}${o.danger && i > 0 ? " sep" : ""}`}
+              className={`share-option${i === active ? " active" : ""}${o.danger ? " danger" : ""}${o.danger && i > 0 ? " sep" : ""}${variant === "dots" ? " plain" : ""}`}
               onPointerEnter={() => setActive(i)}
               onClick={() => pick(o)}
             >
@@ -544,5 +551,242 @@ export function MembersDialog({ orgId, onClose, inviteFirst }: { orgId: string; 
         </span>
       </footer>
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- a team's settings page
+
+const ago = (iso?: string | null) => {
+  if (!iso) return "Never";
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 3600) return "Just now";
+  if (s < 86400) return `${Math.floor(s / 3600)} ${Math.floor(s / 3600) === 1 ? "hour" : "hours"} ago`;
+  const d = Math.floor(s / 86400);
+  if (d < 30) return d === 1 ? "Yesterday" : `${d} days ago`;
+  const m = Math.floor(d / 30);
+  return m < 12 ? `${m} ${m === 1 ? "month" : "months"} ago` : `${Math.floor(m / 12)} ${Math.floor(m / 12) === 1 ? "year" : "years"} ago`;
+};
+
+const Globe = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
+);
+const Lock = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+);
+
+/** "{Team} settings", in the projects page's main area: Members (who's in it, their
+ *  roles, invites) and Settings (the team's name, and new files' link access). */
+export function TeamSettings({ orgId, onChanged }: { orgId: string; onChanged: () => void }) {
+  const [data, setData] = useState<{ team: string; role: Role; linkAccess: "invited" | "view"; members: (Person & { lastSeen?: string | null })[]; invites: (Invite & { created_at?: string })[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"members" | "settings">("members");
+  const [inviting, setInviting] = useState(false);
+  const [query, setQuery] = useState<string | null>(null); // null: the search is closed
+  const [name, setName] = useState("");
+  const [saved, setSaved] = useState(false);
+  const me = useMe();
+  const load = useCallback(async () => {
+    const r = await teamPeople(orgId);
+    if (!r.ok) return setError(r.error);
+    setData(r.value as any);
+    setName((r.value as any).team);
+  }, [orgId]);
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    setQuery(null);
+    load();
+  }, [load]);
+
+  if (!data) return <div className="tset">{error ? <p className="share-error">{error}</p> : <p className="share-muted">Loading…</p>}</div>;
+
+  const owner = data.role === "owner";
+  const manager = owner || data.role === "admin";
+  const canInvite = manager || data.role === "editor";
+  const grantable: Role[] = owner ? ["owner", "admin", "editor", "commenter"] : manager ? ["admin", "editor", "commenter"] : ["editor", "commenter"];
+  const q = (query || "").trim().toLowerCase();
+  const match = (s: string) => !q || s.toLowerCase().includes(q);
+  const members = data.members.filter((p) => match(p.name) || match(p.email));
+  const invites = data.invites.filter((i) => match(i.email));
+
+  const change = async (p: Person, value: string) => {
+    setError(null);
+    const you = p.email.toLowerCase() === me;
+    if (value === "remove") {
+      if (!confirm(you ? `Leave the ${data.team} team? You'll lose access to its files.` : `Remove ${p.name} from the ${data.team} team?`)) return;
+      const r = await removeFromTeam(orgId, p.id);
+      if (!r.ok) return setError(r.error);
+      if (you) return location.assign("/projects");
+    } else {
+      const r = await setTeamRole(orgId, p.id, value);
+      if (!r.ok) return setError(r.error);
+    }
+    load();
+  };
+  const saveName = async () => {
+    const clean = name.trim();
+    if (!clean || clean === data.team) return setName(data.team);
+    setError(null);
+    const r = await renameTeam(orgId, clean);
+    if (!r.ok) return (setError(r.error), setName(data.team));
+    setData({ ...data, team: r.value as string });
+    setName(r.value as string);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1600);
+    onChanged();
+  };
+
+  return (
+    <div className="tset">
+      <header className="tset-head">
+        <h1>{data.team} settings</h1>
+        <nav className="tset-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "members"} className={tab === "members" ? "on" : ""} onClick={() => setTab("members")}>Members</button>
+          <button role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>Settings</button>
+        </nav>
+      </header>
+      <div className="tset-body">
+        {error && <p className="share-error">{error}</p>}
+        {tab === "members" ? (
+          <>
+            <div className="tset-bar">
+              <span className="tset-count">{data.members.length} {data.members.length === 1 ? "member" : "members"}{data.invites.length > 0 && <span className="tset-muted"> · {data.invites.length} invited</span>}</span>
+              <span className="tset-bar-actions">
+                {query === null ? (
+                  <button className="tset-icon" aria-label="Search members" title="Search members" onClick={() => setQuery("")}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" /></svg>
+                  </button>
+                ) : (
+                  <input className="tset-search" autoFocus value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} onBlur={() => !query && setQuery(null)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setQuery(null))} />
+                )}
+                {canInvite && (
+                  <button className="tset-invite" onClick={() => setInviting(true)}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" /></svg>
+                    Invite members
+                  </button>
+                )}
+              </span>
+            </div>
+            <table className="tset-table">
+              <thead>
+                <tr><th>Member</th><th>Role</th><th>Last seen</th><th aria-label="Actions" /></tr>
+              </thead>
+              <tbody>
+                {members.map((p) => {
+                  const you = p.email.toLowerCase() === me;
+                  const manages = manager && (owner || p.role !== "owner");
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <span className="tset-who">
+                          <Avatar name={p.name} />
+                          <span className="share-who">
+                            <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
+                            <span className="share-email">{p.email}</span>
+                          </span>
+                        </span>
+                      </td>
+                      <td>{manages ? <Select label={`What ${p.name} can do`} options={options(grantable, TEAM_DESC)} value={p.role} onChange={(v) => change(p, v)} /> : <span className="tset-role">{LABEL[p.role]}</span>}</td>
+                      <td className="tset-muted">{you ? "Now" : ago(p.lastSeen)}</td>
+                      <td className="tset-more">
+                        {(manages || you) && (
+                          <Select variant="dots" label={`More for ${p.name}`} value="" onChange={(v) => change(p, v)}
+                            options={[{ value: "remove", label: you ? "Leave team" : "Remove from team", danger: true }]} />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {invites.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      <span className="tset-who">
+                        <Avatar name={i.email} pending />
+                        <span className="share-who">
+                          <span className="share-name">{i.email}</span>
+                          <span className="share-email">Invited</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td><span className="tset-role">{LABEL[i.role]}</span></td>
+                    <td className="tset-muted">{i.created_at ? `Invited ${ago(i.created_at).toLowerCase()}` : "Invited"}</td>
+                    <td className="tset-more">
+                      <Select variant="dots" label={`More for ${i.email}`} value=""
+                        options={[{ value: "copy", label: "Copy invite link" }, { value: "cancel", label: "Cancel invite", danger: true }]}
+                        onChange={async (v) => {
+                          setError(null);
+                          if (v === "copy") {
+                            const r = await inviteLink(i.id);
+                            if (!r.ok) return setError(r.error);
+                            await navigator.clipboard.writeText(r.value as string);
+                          } else {
+                            const r = await cancelInvite(i.id);
+                            if (!r.ok) return setError(r.error);
+                            load();
+                          }
+                        }} />
+                    </td>
+                  </tr>
+                ))}
+                {!members.length && !invites.length && (
+                  <tr><td colSpan={4} className="tset-muted tset-none">No one matches “{query}”.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <div className="tset-rows">
+            <div className="tset-row">
+              <label htmlFor="tset-name">Team name</label>
+              <span className="tset-field">
+                <input id="tset-name" className="tset-input" value={name} disabled={!manager} maxLength={80}
+                  onChange={(e) => setName(e.target.value)} onBlur={saveName}
+                  onKeyDown={(e) => (e.key === "Enter" ? e.currentTarget.blur() : e.key === "Escape" && (e.stopPropagation(), setName(data.team), setTimeout(() => e.currentTarget?.blur())))} />
+                {saved && <span className="tset-saved">Saved</span>}
+              </span>
+            </div>
+            <div className="tset-row">
+              <span>
+                <span className="tset-label">File access</span>
+                <span className="tset-desc">The default access level for new files in your team.</span>
+              </span>
+              <span className="tset-access">
+                {data.linkAccess === "view" ? <Globe /> : <Lock />}
+                <Select label="Default file access" disabled={!manager}
+                  options={[
+                    { value: "invited", label: "Only people invited", desc: "The team and people invited to the file" },
+                    { value: "view", label: "Anyone with the link can view", desc: "And see comments, no sign-in needed" },
+                  ]}
+                  value={data.linkAccess}
+                  onChange={async (v) => {
+                    const access = v as "invited" | "view";
+                    setData({ ...data, linkAccess: access });
+                    const r = await setTeamLinkAccess(orgId, access);
+                    if (!r.ok) (setError(r.error), load());
+                  }} />
+              </span>
+            </div>
+            {!manager && <p className="tset-muted">Only owners and admins can change these.</p>}
+          </div>
+        )}
+      </div>
+      {inviting && (
+        <InviteStep
+          title="Invite members"
+          sub={`Send an email invite to a coworker to join ${data.team}.`}
+          roles={grantable}
+          desc={TEAM_DESC}
+          initial="editor"
+          note={(r) =>
+            r === "owner" ? <>Owners have full control of {data.team}, including removing other owners.</>
+            : r === "admin" ? <>Admins can invite and remove members and delete files for good, but can't change owners.</>
+            : <>{LABEL[r]}s get access to every file in {data.team}. To share just one file, use Share on that file.</>
+          }
+          onInvite={(emails, role) => inviteToTeam(orgId, emails, role)}
+          onDone={() => (setInviting(false), load())}
+          onClose={() => (setInviting(false), load())}
+        />
+      )}
+    </div>
   );
 }

@@ -55,6 +55,10 @@ export const inviteToTeam = async (orgId: string, emails: string, role: string) 
 export const setTeamRole = async (orgId: string, memberId: string, role: string) => asUser((userId) => db.tx((q) => sharing.setTeamRole(q, { orgId, userId, memberId, role })));
 export const removeFromTeam = async (orgId: string, memberId: string) => asUser((userId) => db.tx((q) => sharing.removeFromTeam(q, { orgId, userId, memberId })));
 
+export const renameTeam = async (orgId: string, name: string) => asUser((userId) => db.tx((q) => sharing.renameTeam(q, { orgId, userId, name })));
+export const setTeamLinkAccess = async (orgId: string, access: "invited" | "view") =>
+  asUser((userId) => db.tx((q) => sharing.setTeamLinkAccess(q, { orgId, userId, access })));
+
 export const fileAccess = async (projectId: string) => asUser((userId) => db.tx((q) => sharing.fileAccessList(q, { projectId, userId })));
 export const inviteToFile = async (projectId: string, emails: string, role: string) =>
   asUser(async (userId) => {

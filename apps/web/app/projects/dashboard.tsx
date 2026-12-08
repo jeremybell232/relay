@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
-import { MembersDialog, ShareDialog } from "@/components/sharing";
+import { MembersDialog, ShareDialog, TeamSettings } from "@/components/sharing";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
@@ -31,6 +31,7 @@ const I = {
   user: <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />,
   minus: <path d="M5 12h14" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  settings: <><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>,
   puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
@@ -212,12 +213,20 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
     if (team && teams.some((t) => t.id === team)) (setView(team), setPicked(team));
     if (params.has("trash")) setView("trash");
     if (params.has("shared")) setView("shared");
+    const settings = params.get("settings");
+    if (settings && teams.some((t) => t.id === settings)) (setView("settings"), setPicked(settings));
     if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
   }, [teams]);
   const go = (v: string) => {
     setView(v);
     if (teams.some((t) => t.id === v)) pickTeam(v);
     history.replaceState(null, "", v === "recents" ? "/projects" : v === "trash" ? "/projects?trash" : v === "shared" ? "/projects?shared" : `/projects?team=${v}`);
+  };
+  // A team's settings page (members, name, file access), for the team in the sidebar.
+  const openSettings = (id: string) => {
+    pickTeam(id);
+    setView("settings");
+    history.replaceState(null, "", `/projects?settings=${id}`);
   };
   const pickLayout = (l: "grid" | "list") => {
     setLayout(l);
@@ -240,6 +249,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   const current = teams.find((t) => t.id === picked) ?? teams[0] ?? null;
   const inTrash = view === "trash";
   const inShared = view === "shared";
+  const inSettings = view === "settings";
   const anyShared = projects.some((p) => p.shared && !p.deletedAt);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -300,7 +310,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             </summary>
             <div className="dash-menu" role="menu">
               {teams.map((t) => (
-                <button key={t.id} role="menuitemradio" aria-checked={t.id === current?.id} onClick={() => (closeMenus(), go(t.id))}>
+                <button key={t.id} role="menuitemradio" aria-checked={t.id === current?.id} onClick={() => (closeMenus(), inSettings ? openSettings(t.id) : go(t.id))}>
                   <span className="dash-menu-check">{t.id === current?.id && <Icon name="check" size={14} />}</span>
                   <span className="dash-menu-label">{t.name}</span>
                   <span className="dash-menu-hint">{ROLE_NAME[t.role] ?? t.role}</span>
@@ -324,8 +334,8 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
               <button className={view === current.id ? "on" : ""} onClick={() => go(current.id)}>
                 <Icon name="files" /> Files
               </button>
-              <button onClick={() => setMembers(current.id)}>
-                <Icon name="users" /> Members
+              <button className={inSettings ? "on" : ""} onClick={() => openSettings(current.id)}>
+                <Icon name="settings" /> Settings
               </button>
             </nav>
           )}
@@ -360,6 +370,9 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       </aside>
 
       <main className="dash-main">
+        {inSettings && current ? (
+          <TeamSettings key={current.id} orgId={current.id} onChanged={() => router.refresh()} />
+        ) : (<>
         <header className="dash-head">
           <h1>{title}</h1>
           <div className="dash-actions">
@@ -437,6 +450,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             ))}
           </div>
         )}
+        </>)}
       </main>
 
       {menu && (

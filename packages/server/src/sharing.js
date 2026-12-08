@@ -72,8 +72,8 @@ async function invite(q, { orgId, projectId = null, emails, role, userId }) {
 export async function teamPeople(q, { orgId, userId }) {
   const me = await teamRole(q, orgId, userId);
   const members = await q(
-    `select m.user_id as id, coalesce(nullif(p.name, ''), split_part(p.email, '@', 1)) as name, p.email, m.role
-       from memberships m join profiles p on p.id = m.user_id
+    `select m.user_id as id, coalesce(nullif(p.name, ''), split_part(p.email, '@', 1)) as name, p.email, m.role, u.last_sign_in_at as "lastSeen"
+       from memberships m join profiles p on p.id = m.user_id left join auth.users u on u.id = m.user_id
       where m.org_id = $1
       order by array_position(array['owner','admin','editor','commenter']::org_role[], m.role), lower(coalesce(p.name, p.email))`,
     [orgId],
@@ -84,7 +84,26 @@ export async function teamPeople(q, { orgId, userId }) {
       order by created_at desc`,
     [orgId],
   );
-  return { team: me.name, role: me.role, members, invites: canEdit(me.role) ? invites : [] };
+  const [{ link_access: linkAccess }] = await q("select link_access from orgs where id = $1", [orgId]);
+  return { team: me.name, role: me.role, linkAccess, members, invites: canEdit(me.role) ? invites : [] };
+}
+
+/** Renames a team. Owners and admins can. */
+export async function renameTeam(q, { orgId, userId, name }) {
+  const me = await teamRole(q, orgId, userId);
+  if (!canManage(me.role)) throw fail(403, "Only owners and admins can rename the team");
+  const clean = String(name || "").trim().slice(0, 80);
+  if (!clean) throw fail(400, "Give the team a name");
+  await q("update orgs set name = $2 where id = $1", [orgId, clean]);
+  return clean;
+}
+
+/** The team's default for who a new file's link is for: "invited" or "view". Owners and admins decide. */
+export async function setTeamLinkAccess(q, { orgId, userId, access }) {
+  const me = await teamRole(q, orgId, userId);
+  if (access !== "invited" && access !== "view") throw fail(400, "Pick who links are for");
+  if (!canManage(me.role)) throw fail(403, "Only owners and admins can change the team's file access");
+  await q("update orgs set link_access = $2 where id = $1", [orgId, access]);
 }
 
 /** Invites people to a team. Anyone who can edit can, as far as their own role: editors invite editors and viewers, admins up to admins, owners anyone. */
