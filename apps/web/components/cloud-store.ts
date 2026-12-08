@@ -4,7 +4,9 @@
 // channel for everyone else's changes as they happen.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export function cloudStore(projectId: string, supabase: SupabaseClient, info: { name: string }) {
+// opts.readOnly: you can only view this project (the canvas is view-only); opts.share
+// opens the Share dialog (the canvas shows a Share button when there is one).
+export function cloudStore(projectId: string, supabase: SupabaseClient, info: { name: string }, opts: { readOnly?: boolean; share?: () => void } = {}) {
   const base = `/api/projects/${projectId}`;
   const json = async (res: Response) => (res.ok ? res.json() : null);
   const call = (path: string, method = "POST", body?: unknown, keepalive = false) =>
@@ -17,6 +19,8 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
 
   return {
     kind: "cloud",
+    readOnly: !!opts.readOnly,
+    share: opts.share,
     state: () => fetch(`${base}/state`).then((r) => r.json()),
     snapshots: () => fetch(`${base}/snapshots`).then((r) => r.json()),
     async submit(clientId: string, ops: unknown[], { keepalive = false } = {}) {

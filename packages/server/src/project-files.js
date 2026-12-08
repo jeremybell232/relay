@@ -5,16 +5,19 @@
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[0-9a-f-]{36}$/;
 
-/** The caller's role in the project's team, and whether it's in the trash. */
+/**
+ * The caller's role in the project's team (null for someone it was shared with on its
+ * own), their role in the file itself, and whether it's in the trash.
+ */
 async function fileRole(q, projectId, userId) {
   if (!ID.test(String(projectId))) throw fail(404, "No such project");
   const [row] = await q(
-    `select m.role, p.org_id, p.name, p.deleted_at
-       from projects p join memberships m on m.org_id = p.org_id and m.user_id = $2
+    `select m.role, project_role_of(p.id, $2) as file_role, p.org_id, p.name, p.deleted_at
+       from projects p left join memberships m on m.org_id = p.org_id and m.user_id = $2
       where p.id = $1`,
     [projectId, userId],
   );
-  if (!row) throw fail(404, "No such project"); // not a member reads the same as not there
+  if (!row?.file_role) throw fail(404, "No such project"); // no access reads the same as not there
   return row;
 }
 const canEdit = (role) => role === "owner" || role === "editor";
@@ -26,7 +29,7 @@ const canEdit = (role) => role === "owner" || role === "editor";
  */
 export async function duplicateProject(q, { projectId, userId }) {
   const p = await fileRole(q, projectId, userId);
-  if (!canEdit(p.role)) throw fail(403, "Only editors can duplicate files");
+  if (!canEdit(p.role)) throw fail(403, "Only the team's editors can duplicate files");
   if (p.deleted_at) throw fail(404, "No such project");
   const name = `${p.name} (copy)`.slice(0, 120);
   const [copy] = await q(
@@ -49,7 +52,7 @@ export async function renameProject(q, { projectId, userId, name }) {
   const clean = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   if (!clean) throw fail(400, "A file needs a name");
   const p = await fileRole(q, projectId, userId);
-  if (!canEdit(p.role)) throw fail(403, "Only editors can rename files");
+  if (!canEdit(p.file_role)) throw fail(403, "Only editors can rename files");
   if (p.deleted_at) throw fail(404, "No such project");
   await q("update projects set name = $2, updated_at = now() where id = $1", [projectId, clean]);
   return clean;
@@ -58,7 +61,7 @@ export async function renameProject(q, { projectId, userId, name }) {
 /** Moves a project to the trash (editors), or back out of it. */
 export async function trashProject(q, { projectId, userId, restore = false }) {
   const p = await fileRole(q, projectId, userId);
-  if (!canEdit(p.role)) throw fail(403, restore ? "Only editors can restore files" : "Only editors can delete files");
+  if (!canEdit(p.role)) throw fail(403, restore ? "Only the team's editors can restore files" : "Only the team's editors can delete files");
   await q(`update projects set deleted_at = ${restore ? "null" : "now()"} where id = $1`, [projectId]);
 }
 

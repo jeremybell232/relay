@@ -294,12 +294,9 @@ test("the exported canvas.html opens view-only from disk", { skip }, async () =>
   await file.close();
 });
 
-test("the canvas runs on any store (window.RELAY_STORE), not just the local server", { skip }, async () => {
-  await fresh();
-  const tab = await chrome.newPage();
-  // A store that keeps everything in the page: what the web app and desktop app do
-  // with their own stores.
-  await tab.beforeLoad(`
+// A store that keeps everything in the page: what the web app and desktop app do with
+// their own stores. `extra` adds properties to it.
+const memoryStore = (extra = "") => `
     (() => {
       const listeners = [];
       let seq = 0;
@@ -309,7 +306,7 @@ test("the canvas runs on any store (window.RELAY_STORE), not just the local serv
       const state = { version: 3, project: {}, pages: { pm: { id: "pm", name: "Memory page", sortKey: "V" } }, placements: { mem1: { id: "mem1", pageId: "pm", x: 0, y: 0 } }, snapshots: {}, annotations: {} };
       window.__memLog = log;
       window.RELAY_STORE = {
-        kind: "memory",
+        kind: "memory",${extra}
         state: async () => ({ state: structuredClone(state), prefs: { activePage: "pm", cameras: {} }, seq }),
         snapshots: async () => [meta],
         async submit(clientId, ops) {
@@ -328,7 +325,12 @@ test("the canvas runs on any store (window.RELAY_STORE), not just the local serv
         toolbarSnippet: () => "(memory store)",
       };
     })();
-  `);
+  `;
+
+test("the canvas runs on any store (window.RELAY_STORE), not just the local server", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore());
   await tab.goto(r.base + "/");
   await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
   const names = await tab.eval(() => [...document.querySelectorAll("#pages .row.page .name")].map((n) => n.textContent));
@@ -339,5 +341,28 @@ test("the canvas runs on any store (window.RELAY_STORE), not just the local serv
   await tab.waitFor(() => window.__memLog.some((e) => e.op.entity === "pages" && e.op.kind === "create"));
   assert.deepEqual(tab.errors, []);
   assert.equal((await serverIds()).length, 0, "nothing reached the local server");
+  await tab.close();
+});
+
+test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`readOnly: true, share: () => (window.__shared = (window.__shared || 0) + 1),`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
+  assert.equal(await tab.eval(() => document.body.classList.contains("is-view-only")), true);
+  assert.match(await tab.eval(() => document.querySelector("#view-only").textContent), /View only/);
+  assert.equal(await tab.eval(() => document.querySelector("#share").hidden), false);
+  await tab.eval(() => document.querySelector("#share").click());
+  assert.equal(await tab.eval(() => window.__shared), 1);
+  // Edits don't happen: dragging a frame sends nothing.
+  const box = await tab.eval(() => {
+    const r = document.querySelector('#cards .card[data-id="mem1"] .frame').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + 40 };
+  });
+  await tab.drag(box, { x: box.x + 120, y: box.y + 40 });
+  await new Promise((res) => setTimeout(res, 500));
+  assert.equal(await tab.eval(() => window.__memLog.length), 0);
+  assert.deepEqual(tab.errors, []);
   await tab.close();
 });

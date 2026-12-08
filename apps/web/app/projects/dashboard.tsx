@@ -2,11 +2,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
+import { MembersDialog, ShareDialog } from "@/components/sharing";
+import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
 
 export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
-export type DashProject = { id: string; name: string; teamId: string; team: string; updatedAt: string; deletedAt: string | null; thumb: Thumb | null };
+export type DashProject = {
+  id: string; name: string; teamId: string; team: string; updatedAt: string; deletedAt: string | null; thumb: Thumb | null;
+  role: "owner" | "editor" | "commenter"; // in this file: the more able of team and file role
+  shared: boolean; // shared with you on its own (you're not on its team)
+};
+export type DashInvite = { id: string; role: "owner" | "editor" | "commenter"; team: string; file: string | null; by: string | null };
 
 // Small line icons (Lucide's shapes), drawn at 16px.
 const I = {
@@ -18,6 +25,8 @@ const I = {
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   chevron: <path d="m6 9 6 6 6-6" />,
   trash: <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />,
+  share: <path d="M16 5.5 8.5 10m0 4 7.5 4.5M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />,
+  inbox: <path d="M22 12h-6l-2 3h-4l-2-3H2m3.45-6.89L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z" />,
   puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
@@ -45,7 +54,10 @@ const ago = (iso: string) => {
   return rtf.format(-Math.floor(s / (86400 * 365)), "year");
 };
 
-export function Dashboard({ user, teams, projects }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[] }) {
+export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
+  const [sharing, setSharing] = useState<string | null>(null); // a file's id
+  const [members, setMembers] = useState<string | null>(null); // a team's id
+  const [answered, setAnswered] = useState<string[]>([]);
   const [view, setView] = useState<string>("recents"); // "recents" or a team id
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -62,6 +74,19 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
     toastTimer.current = setTimeout(() => setToast(null), 6000);
   };
   const roleIn = (teamId: string) => teams.find((t) => t.id === teamId)?.role;
+  // Duplicating and deleting are the team's: someone a file was shared with can't.
+  const answer = async (i: DashInvite, yes: boolean) => {
+    setAnswered((a) => [...a, i.id]);
+    const r = yes ? await acceptInvite(i.id) : await declineInvite(i.id);
+    if (!r.ok) {
+      setAnswered((a) => a.filter((x) => x !== i.id));
+      return say(r.error);
+    }
+    if (yes && r.value && "projectId" in (r.value as any)) return location.assign(`/p/${(r.value as any).projectId}`);
+    router.refresh();
+    say(yes ? `Joined ${i.file ? `“${i.file}”` : `the ${i.team} team`}` : "Invite declined");
+  };
+  const teamEditor = (p: DashProject) => roleIn(p.teamId) === "owner" || roleIn(p.teamId) === "editor";
   const openMenu = (e: React.MouseEvent, p: DashProject) => {
     e.preventDefault();
     setMenu({ x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 200), p });
@@ -150,11 +175,12 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
     const team = params.get("team");
     if (team && teams.some((t) => t.id === team)) setView(team);
     if (params.has("trash")) setView("trash");
+    if (params.has("shared")) setView("shared");
     if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
   }, [teams]);
   const go = (v: string) => {
     setView(v);
-    history.replaceState(null, "", v === "recents" ? "/projects" : v === "trash" ? "/projects?trash" : `/projects?team=${v}`);
+    history.replaceState(null, "", v === "recents" ? "/projects" : v === "trash" ? "/projects?trash" : v === "shared" ? "/projects?shared" : `/projects?team=${v}`);
   };
   const pickLayout = (l: "grid" | "list") => {
     setLayout(l);
@@ -174,16 +200,18 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
 
   const team = teams.find((t) => t.id === view);
   const inTrash = view === "trash";
+  const inShared = view === "shared";
+  const anyShared = projects.some((p) => p.shared && !p.deletedAt);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return projects
       .filter((p) => (inTrash ? !!p.deletedAt : !p.deletedAt))
-      .filter((p) => (!team || p.teamId === team.id) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)))
+      .filter((p) => (!inShared || p.shared) && (!team || p.teamId === team.id) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)))
       .sort((a, b) => (inTrash ? Date.parse(b.deletedAt!) - Date.parse(a.deletedAt!) : 0));
-  }, [projects, team, query, inTrash]);
+  }, [projects, team, query, inTrash, inShared]);
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
-  const target = inTrash ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
-  const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : team ? team.name : "Recents";
+  const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
+  const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : inShared ? "Shared with me" : team ? team.name : "Recents";
   const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
   return (
@@ -214,6 +242,11 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
           <button className={view === "recents" ? "on" : ""} onClick={() => go("recents")}>
             <Icon name="clock" /> Recents
           </button>
+          {anyShared && (
+            <button className={inShared ? "on" : ""} onClick={() => go("shared")}>
+              <Icon name="inbox" /> Shared with me
+            </button>
+          )}
         </nav>
 
         {teams.map((t) => (
@@ -224,6 +257,9 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             </div>
             <button className={view === t.id ? "on" : ""} onClick={() => go(t.id)}>
               <Icon name="files" /> Files
+            </button>
+            <button onClick={() => setMembers(t.id)}>
+              <Icon name="users" /> Members
             </button>
           </nav>
         ))}
@@ -270,9 +306,19 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             </div>
           </div>
         </header>
+        {invites.filter((i) => !answered.includes(i.id)).map((i) => (
+          <div className="dash-invite" key={i.id}>
+            <span className="dash-invite-text">
+              <strong>{i.by || "Someone"}</strong> invited you to {i.file ? <strong>“{i.file}”</strong> : <>the <strong>{i.team}</strong> team</>}
+              <span className="dash-invite-role"> · {i.role === "owner" ? "owner" : i.role === "editor" ? "can edit" : "can view"}</span>
+            </span>
+            <button className="dash-invite-no" onClick={() => answer(i, false)}>Decline</button>
+            <button className="dash-invite-yes" onClick={() => answer(i, true)}>Accept</button>
+          </div>
+        ))}
         {inTrash && !!shown.length && <p className="dash-note">Files in the trash are deleted for good 30 days after they're moved here.</p>}
 
-        {!teams.length ? (
+        {!teams.length && !anyShared ? (
           <div className="dash-empty">
             <h2>Create your first team</h2>
             <p>Projects live in a team. You can invite people to it later.</p>
@@ -283,7 +329,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
           </div>
         ) : !shown.length ? (
           <div className="dash-empty">
-            <p>{query.trim() ? "No files match your search." : inTrash ? "The trash is empty. Files you delete wait here for 30 days, then they're deleted for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
+            <p>{query.trim() ? "No files match your search." : inShared ? "Nothing is shared with you yet." : inTrash ? "The trash is empty. Files you delete wait here for 30 days, then they're deleted for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
           </div>
         ) : layout === "grid" ? (
           <div className="dash-grid">
@@ -342,19 +388,26 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
                 Open in new tab
               </button>
               <hr />
-              <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => (setRenaming(menu.p.id), setMenu(null))}>
+              <button role="menuitem" onClick={() => (setSharing(menu.p.id), setMenu(null))}>
+                Share…
+              </button>
+              <hr />
+              <button role="menuitem" disabled={menu.p.role === "commenter"} onClick={() => (setRenaming(menu.p.id), setMenu(null))}>
                 Rename
               </button>
-              <button role="menuitem" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => duplicate(menu.p)}>
+              <button role="menuitem" disabled={!teamEditor(menu.p)} onClick={() => duplicate(menu.p)}>
                 Duplicate
               </button>
-              <button role="menuitem" className="danger" disabled={roleIn(menu.p.teamId) === "commenter"} onClick={() => remove(menu.p)}>
+              <button role="menuitem" className="danger" disabled={!teamEditor(menu.p)} onClick={() => remove(menu.p)}>
                 Delete
               </button>
             </>
           )}
         </div>
       )}
+
+      {sharing && <ShareDialog projectId={sharing} onClose={() => setSharing(null)} onLeft={() => (setSharing(null), router.refresh())} />}
+      {members && <MembersDialog orgId={members} onClose={() => (setMembers(null), router.refresh())} />}
 
       {toast && (
         <div className="dash-toast" role="status">

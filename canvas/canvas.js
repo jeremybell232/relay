@@ -4,7 +4,7 @@ import { screenToWorld, panBy, zoomAt, worldTransform, zoomToBox, normalizeWheel
 // the server isn't there: everything comes from data baked into the file and the
 // canvas is view-only.
 const STATIC = window.RELAY_STATIC || null;
-const VIEW_ONLY = !!STATIC;
+const VIEW_ONLY = !!STATIC || !!window.RELAY_STORE?.readOnly; // the exported file, or a project you can only view
 
 // Name this tab so the toolbar's Canvas button switches to it instead of opening another.
 // The toolbar switches to this tab by name instead of opening another (client/relay.js):
@@ -3346,7 +3346,14 @@ if (VIEW_ONLY) {
   document.body.classList.add("is-view-only");
   const bar = $("#view-only");
   bar.hidden = false;
-  bar.querySelector("code").textContent = STATIC.command || `cd "${STATIC.root}" && relay`;
+  if (STATIC) bar.querySelector("code").textContent = STATIC.command || `cd "${STATIC.root}" && relay`;
+  else bar.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "View only" }), " — ask someone who can edit this file for edit access.");
+}
+// Share (the cloud): who can open this file. The store shows its own dialog.
+if (store?.share) {
+  const share = $("#share");
+  share.hidden = false;
+  share.addEventListener("click", () => store.share());
 }
 setTool("select");
 applyTheme();

@@ -78,9 +78,8 @@ export async function checkCaptureToken(q, { token, origin }) {
   const [row] = await q(
     `update capture_tokens t set last_used_at = now()
        from projects p
-       join memberships m on m.org_id = p.org_id
       where t.token_hash = $1 and t.revoked_at is null and t.expires_at > now()
-        and p.id = t.project_id and p.deleted_at is null and m.user_id = t.user_id and m.role in ('owner', 'editor')
+        and p.id = t.project_id and p.deleted_at is null and project_role_of(p.id, t.user_id) in ('owner', 'editor')
       returning t.user_id, t.project_id, t.origin, p.org_id`,
     [sha256hex(token)],
   );

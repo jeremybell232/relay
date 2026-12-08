@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { cleanOrigin, isExtension } from "@relay/server/capture-tokens.js";
 import { thumbsFor } from "@/lib/project-thumb";
+import { db } from "@/lib/db";
 import { ConnectForm } from "./connect-form";
 
 export const metadata = { title: "Connect relay" };
@@ -27,13 +28,17 @@ export default async function Connect({ searchParams }: Props) {
     const here = `/capture/connect?${new URLSearchParams({ origin, ...(wanted ? { project: wanted } : {}) })}`;
     redirect(`/login?next=${encodeURIComponent(here)}`);
   }
-  // Row-level security: only your teams. Snapping needs editor or owner.
-  const { data: orgs } = await supabase.from("orgs").select("id, name, memberships!inner(role)").eq("memberships.user_id", auth.user.id);
-  const editable = new Map((orgs || []).filter((o: any) => o.memberships[0]?.role !== "commenter").map((o: any) => [o.id, o.name]));
+  // Files you can snap into: your teams' (as an editor or owner) and files shared with
+  // you to edit. Row-level security shows only what you can open; the role decides.
   const { data: rows } = await supabase.from("projects").select("id, name, org_id, state").is("deleted_at", null).order("updated_at", { ascending: false });
-  const mine = (rows || []).filter((p) => editable.has(p.org_id));
+  const roles = new Map<string, string>(
+    (await db.q("select id, project_role_of(id, $2) as role from projects where id = any($1::uuid[])", [(rows || []).map((p) => p.id), auth.user.id])).map((r: any) => [r.id, r.role]),
+  );
+  const { data: orgs } = await supabase.from("orgs").select("id, name");
+  const teamName = new Map((orgs || []).map((o) => [o.id, o.name]));
+  const mine = (rows || []).filter((p) => roles.get(p.id) === "owner" || roles.get(p.id) === "editor");
   const thumbs = await thumbsFor(supabase, mine);
-  const projects = mine.map((p) => ({ id: p.id, name: p.name, team: editable.get(p.org_id) as string, thumb: thumbs.get(p.id) ?? null }));
+  const projects = mine.map((p) => ({ id: p.id, name: p.name, team: teamName.get(p.org_id) || "", thumb: thumbs.get(p.id) ?? null }));
 
   return (
     <main className="shell" style={{ maxWidth: 440, padding: "32px 24px" }}>

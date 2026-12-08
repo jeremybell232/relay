@@ -35,10 +35,10 @@ export async function caller(req: Request): Promise<Caller> {
 export async function projectRole(projectId: string, userId: string): Promise<{ role: Role; orgId: string }> {
   if (!/^[0-9a-f-]{36}$/.test(projectId)) throw new HttpError(404, "No such project");
   const [row] = await db.q(
-    "select m.role, p.org_id from projects p join memberships m on m.org_id = p.org_id and m.user_id = $2 where p.id = $1 and p.deleted_at is null",
+    "select project_role_of(p.id, $2) as role, p.org_id from projects p where p.id = $1 and p.deleted_at is null",
     [projectId, userId],
   );
-  if (!row) throw new HttpError(404, "No such project"); // not a member (or in the trash) reads the same as not there
+  if (!row?.role) throw new HttpError(404, "No such project"); // no access (or in the trash) reads the same as not there
   return { role: row.role, orgId: row.org_id };
 }
 
