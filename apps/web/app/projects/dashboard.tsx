@@ -28,6 +28,8 @@ const I = {
   trash: <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />,
   share: <path d="M16 5.5 8.5 10m0 4 7.5 4.5M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />,
   inbox: <path d="M22 12h-6l-2 3h-4l-2-3H2m3.45-6.89L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z" />,
+  user: <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />,
+  minus: <path d="M5 12h14" />,
   puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
@@ -58,6 +60,10 @@ const ago = (iso: string) => {
 export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
   const [sharing, setSharing] = useState<string | null>(null); // a file's id
   const [members, setMembers] = useState<string | null>(null); // a team's id
+  const [inviteTo, setInviteTo] = useState<string | null>(null); // a team's id, straight to inviting
+  // The sidebar's "Add members" card, until you hide it (kept per browser).
+  const [inviteCard, setInviteCard] = useState(false);
+  useEffect(() => setInviteCard(localStorage.getItem("relay.inviteCard") !== "hidden"), []);
   const [answered, setAnswered] = useState<string[]>([]);
   const [view, setView] = useState<string>("recents"); // "recents" or a team id
   const [query, setQuery] = useState("");
@@ -213,6 +219,8 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   }, [projects, team, query, inTrash, inShared]);
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
   const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
+  // Who "Invite members" invites to: the team you're looking at, or your first team, if you can invite there.
+  const inviteTeam = [team, ...teams].find((t) => t && t.role !== "commenter") ?? null;
   const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : inShared ? "Shared with me" : team ? team.name : "Recents";
   const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
@@ -283,6 +291,21 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             <button>Create</button>
           </form>
         </details>
+
+        {inviteCard && inviteTeam && (
+          <section className="dash-invitecard" aria-label="Add members to your team">
+            <header>
+              <h2>Add members to your team</h2>
+              <button aria-label="Hide" title="Hide" onClick={() => (localStorage.setItem("relay.inviteCard", "hidden"), setInviteCard(false))}>
+                <Icon name="minus" />
+              </button>
+            </header>
+            <p>relay is better with others. Invite your colleagues to {inviteTeam.name}.</p>
+            <button className="dash-invitecard-btn" onClick={() => setInviteTo(inviteTeam.id)}>
+              <Icon name="user" /> Invite members
+            </button>
+          </section>
+        )}
 
         <a className="dash-tip" href="https://chromewebstore.google.com/detail/hminfifaglcghcbgfkobbpibpkelnfne" target="_blank" rel="noopener">
           <Icon name="puzzle" /> Get the Chrome extension
@@ -409,6 +432,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       )}
 
       {sharing && <ShareDialog projectId={sharing} onClose={() => setSharing(null)} onLeft={() => (setSharing(null), router.refresh())} />}
+      {inviteTo && <MembersDialog orgId={inviteTo} inviteFirst onClose={() => (setInviteTo(null), router.refresh())} />}
       {members && <MembersDialog orgId={members} onClose={() => (setMembers(null), router.refresh())} />}
 
       {toast && (

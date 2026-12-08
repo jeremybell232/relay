@@ -456,10 +456,11 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
 
 // ---------------------------------------------------------------- a team
 
-export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () => void }) {
+// inviteFirst: open on the invite step (the sidebar's "Invite members"); leaving it closes the dialog.
+export function MembersDialog({ orgId, onClose, inviteFirst }: { orgId: string; onClose: () => void; inviteFirst?: boolean }) {
   const [data, setData] = useState<{ team: string; role: Role; members: Person[]; invites: Invite[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState(!!inviteFirst);
   const me = useMe();
   const load = useCallback(async () => {
     const r = await teamPeople(orgId);
@@ -500,7 +501,7 @@ export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () =
           : <>{LABEL[r]}s get access to every file in {data.team}. To share just one file, use Share on that file.</>
         }
         onInvite={(emails, role) => inviteToTeam(orgId, emails, role)}
-        onDone={() => (setInviting(false), load())}
+        onDone={() => (inviteFirst ? onClose() : (setInviting(false), load()))}
         onClose={onClose}
       />
     );

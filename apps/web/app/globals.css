@@ -143,6 +143,16 @@ body:has(.dash) { background: var(--card); }
   background: var(--card); color: var(--muted); text-decoration: none; transition: color 140ms, border-color 140ms;
 }
 .dash-tip:hover { color: var(--fg); border-color: #cfcfcf; }
+/* "Add members to your team": a quiet card at the sidebar's foot, above the extension tip. */
+.dash-invitecard { margin-top: auto; margin-bottom: 4px; padding: 12px 12px 12px 14px; border-radius: 10px; background: #efefef; box-shadow: inset 0 0 0 1px #0000000d; }
+.dash-invitecard + .dash-tip { margin-top: 4px; }
+.dash-invitecard header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dash-invitecard h2 { margin: 0; font-size: 13px; font-weight: 500; letter-spacing: -0.005em; color: var(--fg); text-transform: none; }
+.dash-invitecard header button { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.dash-invitecard header button:hover { background: #0000000d; color: var(--fg); }
+.dash-invitecard p { margin: 4px 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.dash .dash-invitecard-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 34px; border: 0; border-radius: 8px; background: #fbfbfb; color: var(--fg); font-weight: 500; box-shadow: 0 0 0 0.5px #00000021, 0 1px 2px #0000000f; transition: background 120ms; }
+.dash .dash-invitecard-btn:hover { background: #fff; }
 
 .dash-main { flex: 1; min-width: 0; padding: 32px 48px 64px; }
 .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }
