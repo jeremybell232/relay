@@ -320,10 +320,14 @@ const PersonRow = ({ p, you, children }: { p: Person; you: boolean; children: Re
   </li>
 );
 
+// Who you are, asked once per page load and shared by every dialog.
+let meOnce: Promise<string | null> | null = null;
+let meKnown: string | null = null;
 function useMe() {
-  const [me, setMe] = useState<string | null>(null);
+  const [me, setMe] = useState<string | null>(meKnown);
   useEffect(() => {
-    fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
+    meOnce ??= fetch("/api/me").then((r) => r.json()).then((m) => (meKnown = m.email?.toLowerCase() || null), () => ((meOnce = null), null));
+    meOnce.then(setMe);
   }, []);
   return me;
 }
@@ -566,27 +570,49 @@ const Lock = () => (
 
 /** "{Team} settings", in the projects page's main area: Members (who's in it, their
  *  roles, invites) and Settings (the team's name, and new files' link access). */
-export function TeamSettings({ orgId, onChanged }: { orgId: string; onChanged: () => void }) {
-  const [data, setData] = useState<{ team: string; role: Role; linkAccess: "invited" | "view"; members: (Person & { lastSeen?: string | null })[]; invites: (Invite & { created_at?: string })[] } | null>(null);
+type TeamData = { team: string; role: Role; linkAccess: "invited" | "view"; members: (Person & { lastSeen?: string | null })[]; invites: (Invite & { created_at?: string })[] };
+// Teams' settings data, kept for the page's life: the settings page shows what it had at
+// once and refreshes quietly. prefetchTeam warms it (the projects page calls it on load
+// and when you hover Settings), and a request already on its way is shared.
+const teamCache = new Map<string, TeamData>();
+const teamLoading = new Map<string, Promise<Result<TeamData>>>();
+function fetchTeam(orgId: string): Promise<Result<TeamData>> {
+  let p = teamLoading.get(orgId);
+  if (!p) {
+    p = (teamPeople(orgId) as Promise<Result<TeamData>>).then((r) => {
+      if (r.ok) teamCache.set(orgId, r.value);
+      return r;
+    }).finally(() => teamLoading.delete(orgId));
+    teamLoading.set(orgId, p);
+  }
+  return p;
+}
+export function prefetchTeam(orgId: string) {
+  if (!teamCache.has(orgId)) fetchTeam(orgId).catch(() => {});
+}
+
+export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; teamName?: string; onChanged: () => void }) {
+  const [data, setData] = useState<TeamData | null>(() => teamCache.get(orgId) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"members" | "settings">("members");
   const [inviting, setInviting] = useState(false);
   const [query, setQuery] = useState<string | null>(null); // null: the search is closed
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => teamCache.get(orgId)?.team ?? teamName ?? "");
   const [saved, setSaved] = useState(false);
   const me = useMe();
   const load = useCallback(async () => {
-    const r = await teamPeople(orgId);
+    teamLoading.delete(orgId); // after a change, ask again rather than share an older request
+    const r = await fetchTeam(orgId);
     if (!r.ok) return setError(r.error);
-    setData(r.value as any);
-    setName((r.value as any).team);
+    setData(r.value);
+    setName(r.value.team);
   }, [orgId]);
   useEffect(() => {
-    setData(null);
-    setError(null);
-    setQuery(null);
-    load();
-  }, [load]);
+    // Shown from the cache already, if it had this team; either way, ask for the latest.
+    fetchTeam(orgId).then((r) => (r.ok ? (setData(r.value), setName(r.value.team)) : setError(r.error)));
+  }, [orgId]);
+  // Changes made here (a rename, file access) stay in the cache for next time.
+  useEffect(() => void (data && teamCache.set(orgId, data)), [orgId, data]);
   // Invites sent from elsewhere (the sidebar's "Invite members") show up here too.
   useEffect(() => {
     const reload = () => void load();
@@ -594,7 +620,35 @@ export function TeamSettings({ orgId, onChanged }: { orgId: string; onChanged: (
     return () => removeEventListener(INVITED, reload);
   }, [load]);
 
-  if (!data) return <div className="tset">{error ? <p className="share-error">{error}</p> : <p className="share-muted">Loading…</p>}</div>;
+  if (!data)
+    return (
+      <div className="tset" aria-busy="true">
+        <header className="tset-head">
+          <h1>{teamName ? `${teamName} settings` : "Team settings"}</h1>
+          <nav className="tset-tabs" role="tablist">
+            <button role="tab" aria-selected className="on">Members</button>
+            <button role="tab" aria-selected={false} disabled>Settings</button>
+          </nav>
+        </header>
+        <div className="tset-body">
+          {error ? (
+            <p className="share-error">{error}</p>
+          ) : (
+            <div className="tset-skeleton" aria-hidden>
+              <div className="tset-bar"><span className="sk" style={{ width: 90 }} /><span className="sk" style={{ width: 132, height: 34, borderRadius: 7 }} /></div>
+              {[0, 1, 2].map((i) => (
+                <div className="tset-sk-row" key={i}>
+                  <span className="sk" style={{ width: 40, height: 40, borderRadius: "50%" }} />
+                  <span className="tset-sk-who"><span className="sk" style={{ width: 120 }} /><span className="sk" style={{ width: 180, height: 10 }} /></span>
+                  <span className="sk" style={{ width: 56 }} />
+                  <span className="sk" style={{ width: 70 }} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
 
   const owner = data.role === "owner";
   const manager = owner || data.role === "admin";

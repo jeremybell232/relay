@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
-import { MembersDialog, ShareDialog, TeamSettings } from "@/components/sharing";
+import { MembersDialog, ShareDialog, TeamSettings, prefetchTeam } from "@/components/sharing";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
@@ -262,6 +262,13 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : [current, ...teams].find((t) => t && t.role !== "commenter");
   // Who "Invite members" invites to: the team you're looking at, or your first team, if you can invite there.
   const inviteTeam = current && current.role !== "commenter" ? current : null;
+  // Warm the team's settings once the page is idle, so opening Settings is instant.
+  useEffect(() => {
+    if (!current) return;
+    const id = current.id;
+    const t = setTimeout(() => prefetchTeam(id), 1200);
+    return () => clearTimeout(t);
+  }, [current?.id]);
   const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : inShared ? "Shared with me" : team ? team.name : "Recents";
   const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
@@ -334,7 +341,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
               <button className={view === current.id ? "on" : ""} onClick={() => go(current.id)}>
                 <Icon name="files" /> Files
               </button>
-              <button className={inSettings ? "on" : ""} onClick={() => openSettings(current.id)}>
+              <button className={inSettings ? "on" : ""} onPointerEnter={() => prefetchTeam(current.id)} onFocus={() => prefetchTeam(current.id)} onClick={() => openSettings(current.id)}>
                 <Icon name="settings" /> Settings
               </button>
             </nav>
@@ -371,7 +378,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
 
       <main className="dash-main">
         {inSettings && current ? (
-          <TeamSettings key={current.id} orgId={current.id} onChanged={() => router.refresh()} />
+          <TeamSettings key={current.id} orgId={current.id} teamName={current.name} onChanged={() => router.refresh()} />
         ) : (<>
         <header className="dash-head">
           <h1>{title}</h1>
