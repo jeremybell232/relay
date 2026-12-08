@@ -5,6 +5,7 @@ import { Preview } from "@/components/project-preview";
 import { MembersDialog, ShareDialog, TeamSettings, prefetchTeam } from "@/components/sharing";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
+import { avatarColor } from "@/lib/avatar-color";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
@@ -271,7 +272,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       <aside className="dash-side">
         <details className="dash-account">
           <summary>
-            <span className="dash-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+            <span className="dash-avatar" style={{ background: avatarColor(user.email || user.name) }}>{user.name.slice(0, 1).toUpperCase()}</span>
             <span className="dash-account-name">{user.name}</span>
             <Icon name="chevron" size={14} />
           </summary>

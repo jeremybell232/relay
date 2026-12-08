@@ -5,6 +5,7 @@ import {
   type Invited, type Result,
 } from "@/app/sharing/actions";
 import { snackbar } from "./snackbar";
+import { avatarColor } from "@/lib/avatar-color";
 
 // Sharing dialogs, like Figma's in what they do and Paper's in how they look: who has
 // access and what they can do, then "Invite" opens its own step (email, role, a note,
@@ -61,8 +62,9 @@ function Dialog({ title, sub, label, onClose, children }: { title: React.ReactNo
   );
 }
 
-const Avatar = ({ name, pending }: { name: string; pending?: boolean }) => (
-  <span className={`share-avatar${pending ? " pending" : ""}`} aria-hidden>
+// "who" picks the colour (an email), so each person keeps theirs; pending invites stay grey.
+const Avatar = ({ name, who, pending }: { name: string; who?: string; pending?: boolean }) => (
+  <span className={`share-avatar${pending ? " pending" : ""}`} style={pending ? undefined : { background: avatarColor(who || name) }} aria-hidden>
     {pending ? "@" : name.slice(0, 1).toUpperCase()}
   </span>
 );
@@ -311,7 +313,7 @@ function PendingInvites({ invites, canManage, onChange, setError }: { invites: I
 
 const PersonRow = ({ p, you, children }: { p: Person; you: boolean; children: React.ReactNode }) => (
   <li className="share-person">
-    <Avatar name={p.name} />
+    <Avatar name={p.name} who={p.email} />
     <span className="share-who">
       <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
       <span className="share-email">{p.email}</span>
@@ -734,7 +736,7 @@ export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; te
                     <tr key={p.id}>
                       <td>
                         <span className="tset-who">
-                          <Avatar name={p.name} />
+                          <Avatar name={p.name} who={p.email} />
                           <span className="share-who">
                             <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
                             <span className="share-email">{p.email}</span>
