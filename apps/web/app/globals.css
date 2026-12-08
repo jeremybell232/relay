@@ -93,19 +93,23 @@ body:has(.dash) { background: var(--card); }
 .dash-side summary { list-style: none; cursor: pointer; }
 .dash-side summary::-webkit-details-marker { display: none; }
 
-.dash-account { position: relative; margin-bottom: 8px; }
-.dash-account summary { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px; border-radius: 6px; font-weight: 500; }
-.dash-account summary:hover { background: #ececec; }
-.dash-account summary svg { color: var(--muted); }
+.dash-account { position: relative; margin-bottom: 10px; }
+.dash-account summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; height: 34px; padding: 0 8px 0 5px; border-radius: 8px; font-size: 13.5px; font-weight: 500; letter-spacing: -0.005em; transition: background 120ms; }
+.dash-account summary:hover, .dash-account[open] summary { background: #ebebeb; }
+.dash-account summary svg { flex: none; color: var(--muted); transition: transform 150ms; }
+.dash-account[open] summary svg { transform: rotate(180deg); }
 .dash-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #0f5c4a; color: #fff; font-size: 12px; font-weight: 600; }
+.dash-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #0f5c4a; color: #fff; font-size: 11.5px; font-weight: 600; }
 .dash-menu {
-  position: absolute; z-index: 10; top: 40px; left: 0; width: 240px; padding: 6px; background: var(--card);
-  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px #0000001f; display: grid;
+  position: absolute; z-index: 10; top: 40px; left: 0; min-width: 220px; max-width: 280px; padding: 4px; background: var(--card);
+  border: 1px solid #0000000f; border-radius: 10px; display: grid;
+  box-shadow: 0 1px 2px #0000000a, 0 8px 28px -6px #00000024;
+  animation: dash-pop 120ms ease-out;
 }
-.dash-menu-email { padding: 6px 8px 8px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
-.dash-menu a, .dash-menu button { display: block; width: 100%; text-align: left; padding: 7px 8px; border: 0; border-radius: 4px; background: none; text-decoration: none; font-size: 13px; }
-.dash-menu a:hover, .dash-menu button:hover { background: var(--bg); }
+@keyframes dash-pop { from { opacity: 0; transform: translateY(-3px) scale(0.98); } }
+.dash-menu-email { padding: 8px 10px 9px; color: var(--muted); font-size: 12px; border-bottom: 1px solid #0000000d; margin: 0 -4px 4px; padding-inline: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-menu a, .dash-menu button { display: flex; align-items: center; width: 100%; height: 30px; text-align: left; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
+.dash-menu a:hover, .dash-menu button:hover { background: #f3f3f3; }
 
 .dash-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; background: #ececec; color: var(--muted); margin-bottom: 12px; }
 .dash-search:focus-within { background: var(--card); box-shadow: 0 0 0 1px var(--border), 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); }
@@ -124,11 +128,15 @@ body:has(.dash) { background: var(--card); }
 .dash-badge { margin-left: auto; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 400; text-transform: capitalize; }
 
 .dash-newteam { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.dash-newteam summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
-.dash-newteam summary:hover { background: #ececec; color: var(--fg); }
-.dash-newteam form { display: flex; gap: 6px; padding: 6px 4px 0; }
-.dash-newteam input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
-.dash-newteam button { height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font-size: 13px; }
+.dash-newteam summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); transition: background 120ms, color 120ms; }
+.dash-newteam summary:hover, .dash-newteam[open] summary { background: #ececec; color: var(--fg); }
+/* One quiet field with its button inside, like the search box. */
+.dash-newteam form { display: flex; align-items: center; gap: 4px; margin: 6px 0 0; height: 34px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--border); transition: box-shadow 120ms; }
+.dash-newteam form:focus-within { box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
+.dash-newteam input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--fg); font-size: 13px; }
+.dash-newteam input::placeholder { color: #a3a3a3; }
+.dash-newteam button { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 120ms; }
+.dash-newteam form:has(input:placeholder-shown) button { opacity: 0.35; pointer-events: none; }
 
 .dash-tip {
   margin-top: auto; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;

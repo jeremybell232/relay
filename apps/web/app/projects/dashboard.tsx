@@ -228,7 +228,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
           </nav>
         )}
 
-        <details className="dash-newteam">
+        <details className="dash-newteam" onToggle={(e) => e.currentTarget.open && e.currentTarget.querySelector("input")?.focus()}>
           <summary>
             <Icon name="plus" /> New team
           </summary>
