@@ -200,3 +200,24 @@ test("theme is each person's own: in their prefs, never a change to the project"
   // Their document going back as ops never touches the project.
   assert.deepEqual(diff(state, fromV2Over(state, theirs)), []);
 });
+
+test("project links: the live prototype and repo round-trip, become one op, and must be web addresses", () => {
+  const base = fromV2({ pages: [{ id: "p1", name: "Page 1", layout: {} }] }).state;
+  const doc = toV2(base, {});
+  assert.equal(doc.links, undefined, "no links, no field (older documents look the same)");
+  doc.links = { prototype: "https://proto.example.com/", repo: "https://github.com/me/proto" };
+  const ops = diff(base, fromV2Over(base, doc), "t");
+  assert.deepEqual(ops.map((o) => [o.kind, o.entity, o.fields]), [["patch", "project", { prototypeUrl: "https://proto.example.com/", repoUrl: "https://github.com/me/proto" }]]);
+  for (const op of ops) assert.equal(validateOp(op), null);
+  const after = structuredClone(base);
+  applyOps(after, ops);
+  assert.deepEqual(toV2(after, {}).links, doc.links);
+  // A document without links (older canvases) leaves them alone; clearing one unsets it.
+  assert.deepEqual(diff(after, fromV2Over(after, { ...toV2(after, {}), links: undefined }), "t"), []);
+  const cleared = diff(after, fromV2Over(after, { ...toV2(after, {}), links: { prototype: null, repo: "https://github.com/me/proto" } }), "t");
+  assert.deepEqual(cleared.map((o) => o.fields), [{ prototypeUrl: null }]);
+  // Never script or other schemes, from a client or anywhere else.
+  for (const bad of ["javascript:alert(1)", "data:text/html,hi", "ftp://x", "https://has space", "x".repeat(3000)])
+    assert.match(validateOp({ opId: "o", kind: "patch", entity: "project", id: "project", fields: { prototypeUrl: bad } }), /bad link/);
+  assert.deepEqual(fromV2Over(base, { ...toV2(base, {}), links: { prototype: "javascript:alert(1)" } }).project, {});
+});

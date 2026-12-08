@@ -3,7 +3,8 @@
 //
 // state = {
 //   version: 3,
-//   project:     { theme },                       // project-wide settings (one row)
+//   project:     { theme, prototypeUrl, repoUrl }, // project-wide settings (one row): the
+//                                                 // theme, and links to the live prototype and its repo
 //   pages:       { [id]: { id, name, sortKey, deleted? } },
 //   placements:  { [snapshotId]: { id, pageId, x, y, sortKey, deleted? } },
 //   snapshots:   { [id]: { id, label, deleted? } }, // the mutable part; content is immutable
@@ -21,12 +22,16 @@
 export const VERSION = 3;
 
 export const ENTITIES = {
-  project: { fields: ["theme"], singleton: true },
+  project: { fields: ["theme", "prototypeUrl", "repoUrl"], singleton: true },
   pages: { fields: ["name", "sortKey"] },
   placements: { fields: ["pageId", "x", "y", "sortKey"] },
   snapshots: { fields: ["label"] },
   annotations: { fields: ["pageId", "type", "at", "from", "to", "w", "h", "text"] },
 };
+
+// The project's links (shown on the canvas, opened in a new tab): web addresses only.
+export const LINK_FIELDS = ["prototypeUrl", "repoUrl"];
+export const isWebUrl = (v) => typeof v === "string" && v.length <= 2048 && /^https?:\/\/[^\s]+$/i.test(v);
 
 export const emptyState = () => ({ version: VERSION, project: {}, pages: {}, placements: {}, snapshots: {}, annotations: {} });
 

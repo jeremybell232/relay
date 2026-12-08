@@ -12,7 +12,7 @@
 // - restore: clears the mark, and puts back fields given with it.
 // Later operations win, field by field.
 
-import { ENTITIES, emptyState } from "./model.js";
+import { ENTITIES, LINK_FIELDS, emptyState, isWebUrl } from "./model.js";
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 let counter = 0;
@@ -33,6 +33,8 @@ export function validateOp(op) {
   }
   if ((op.kind === "create" || op.kind === "patch") && !op.fields) return "missing fields";
   if (def.singleton && op.kind !== "patch") return "only patch applies to project";
+  if (op.entity === "project")
+    for (const k of LINK_FIELDS) if (op.fields[k] != null && !isWebUrl(op.fields[k])) return `bad link ${k}`;
   return null;
 }
 

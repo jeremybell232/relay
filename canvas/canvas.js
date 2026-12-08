@@ -2801,6 +2801,129 @@ function renameFrame(id) {
 
 const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+// ------------------------------------------------------------------ prototype links
+//
+// The project's live prototype and its repo, at the top of the sidebar: shared with
+// everyone on the file (doc.links → the project's prototypeUrl and repoUrl, see
+// packages/core), opened in a new tab. Editors add, change or clear them; everyone
+// else sees just the ones that are set.
+
+const ICON_GLOBE = icon('<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />');
+const ICON_REPO = icon('<circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" />');
+const ICON_PENCIL = icon('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />');
+const LINKS = [
+  { key: "prototype", label: "Live prototype", empty: "Add live prototype", icon: ICON_GLOBE, placeholder: "https://your-prototype.vercel.app" },
+  { key: "repo", label: "Repo", empty: "Add repo", icon: ICON_REPO, placeholder: "https://github.com/you/prototype" },
+];
+let editingLink = null;
+const linksEl = $("#links");
+
+// A web address only (never javascript: and the like); "example.com" gets https://.
+function cleanUrl(text) {
+  let v = String(text || "").trim();
+  if (!v) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = `https://${v}`;
+  try {
+    const u = new URL(v);
+    return /^https?:$/.test(u.protocol) && u.host && v.length <= 2048 ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+// How a link reads in the list: GitHub (and GitLab) repos as owner/repo, the rest as host and path.
+function shortUrl(href) {
+  try {
+    const u = new URL(href);
+    const path = u.pathname.replace(/\/+$/, "").replace(/\.git$/, "");
+    if (/^(www\.)?(github|gitlab)\.com$/.test(u.host)) return path.slice(1) || u.host;
+    return u.host.replace(/^www\./, "") + (path && path !== "/" ? path : "");
+  } catch {
+    return href;
+  }
+}
+
+function renderLinks() {
+  const links = doc.links || {};
+  const shown = LINKS.filter((l) => links[l.key] || !NO_EDIT);
+  $("#links-section").hidden = $("#links-rule").hidden = !shown.length;
+  if (editingLink && linksEl.querySelector("input")) return; // don't wipe what's being typed
+  linksEl.replaceChildren(
+    ...shown.map((l) => {
+      const href = links[l.key];
+      const row = document.createElement("li");
+      row.className = `row link${href ? "" : " empty"}`;
+      row.dataset.link = l.key;
+      if (l.key === editingLink) {
+        row.innerHTML = l.icon;
+        const input = Object.assign(document.createElement("input"), { value: href || "", placeholder: l.placeholder, spellcheck: false, type: "url", "aria-label": l.label });
+        row.append(input);
+        return row;
+      }
+      // A real link, so it opens in a new tab (and middle-click, copy address, … work).
+      const a = document.createElement(href ? "a" : "button");
+      a.className = "link-open";
+      if (href) Object.assign(a, { href, target: "_blank", rel: "noopener noreferrer", title: `${l.label}: ${href}` });
+      else Object.assign(a, { type: "button", title: l.empty });
+      a.innerHTML = `${l.icon}<span class="name"></span>`;
+      a.querySelector(".name").textContent = href ? shortUrl(href) : l.empty;
+      row.append(a);
+      if (href && !NO_EDIT) {
+        const edit = Object.assign(document.createElement("button"), { type: "button", className: "link-edit", title: `Change ${l.label.toLowerCase()}` });
+        edit.setAttribute("aria-label", `Change ${l.label.toLowerCase()}`);
+        edit.innerHTML = ICON_PENCIL;
+        row.append(edit);
+      }
+      return row;
+    }),
+  );
+}
+
+function editLink(key) {
+  if (NO_EDIT) return;
+  editingLink = key;
+  renderLinks();
+  const input = linksEl.querySelector("input");
+  if (!input) return;
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    if (keep) {
+      const v = cleanUrl(input.value);
+      if (v === undefined) {
+        input.setCustomValidity("Enter a web address, like example.com");
+        input.reportValidity();
+        return;
+      }
+      const cur = doc.links?.[key] ?? null;
+      if (v !== cur) {
+        doc.links = { ...(doc.links || {}), [key]: v };
+        save();
+      }
+    }
+    done = true;
+    editingLink = null;
+    renderLinks();
+  };
+  input.addEventListener("input", () => input.setCustomValidity(""));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+    e.stopPropagation();
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+linksEl.addEventListener("click", (e) => {
+  const row = e.target.closest(".row.link");
+  if (!row || e.target.closest("input")) return;
+  if (e.target.closest(".link-edit") || (row.classList.contains("empty") && e.target.closest(".link-open"))) {
+    e.preventDefault();
+    editLink(row.dataset.link);
+  }
+});
 const ICON_FILE = icon('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" />');
 const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5" />');
 const ICON_FRAME = icon('<line x1="22" x2="2" y1="6" y2="6" /><line x1="22" x2="2" y1="18" y2="18" /><line x1="6" x2="6" y1="2" y2="22" /><line x1="18" x2="18" y1="2" y2="22" />');
@@ -2858,6 +2981,7 @@ function framesInOrder() {
 }
 
 function renderSidebar() {
+  renderLinks();
   if ((renamingPage || renamingFrame) && sidebar.querySelector(".rows input")) return; // don't wipe the name being typed
   const frames = framesInOrder();
   const selected = selectedSnaps; // a set
@@ -3289,6 +3413,7 @@ function normalise(saved) {
   const d = {
     version: 2,
     theme: saved.theme || null,
+    links: saved.links && typeof saved.links === "object" ? { prototype: saved.links.prototype || null, repo: saved.links.repo || null } : undefined,
     activePage: saved.activePage,
     deletedPages: Array.isArray(saved.deletedPages) ? saved.deletedPages.filter((id) => typeof id === "string") : [],
     pages: pages

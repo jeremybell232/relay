@@ -4,11 +4,22 @@
 // v2: { version: 2, theme, activePage, deletedPages: [id],
 //       pages: [{ id, name, camera, layout: { snapId: {x, y} }, annotations: [...], order?: [snapId] }] }
 
-import { emptyState, ENTITIES, pagesInOrder, placementsOn, annotationsOn } from "./model.js";
+import { emptyState, ENTITIES, LINK_FIELDS, isWebUrl, pagesInOrder, placementsOn, annotationsOn } from "./model.js";
 import { keyBetween, keysBetween } from "./fractional.js";
 import { newOpId } from "./ops.js";
 
 const ANN_FIELDS = ENTITIES.annotations.fields.filter((f) => f !== "pageId");
+
+// The document's links ({ prototype, repo }) onto the project; leaves them alone if the
+// document has none (older documents), drops ones that aren't web addresses.
+function setLinks(project, links) {
+  if (!links || typeof links !== "object") return;
+  const from = { prototypeUrl: links.prototype, repoUrl: links.repo };
+  for (const k of LINK_FIELDS) {
+    if (isWebUrl(from[k])) project[k] = from[k];
+    else delete project[k];
+  }
+}
 
 // v1 (one layout, no pages) or v2 → v3 state, plus this user's view preferences
 // (which page they were on and each page's camera), which v3 keeps out of the shared state.
@@ -19,6 +30,7 @@ export function fromV2(doc) {
     : [{ id: "p1", name: "Page 1", camera: doc.camera || null, layout: doc.layout || {}, annotations: doc.annotations || [] }];
   const state = emptyState();
   if (doc.theme) state.project.theme = doc.theme;
+  setLinks(state.project, doc.links);
   // Locally there's one person, so a saved theme is theirs (see toV2).
   const prefs = { activePage: doc.activePage || null, cameras: {}, ...(doc.theme === "dark" || doc.theme === "light" ? { theme: doc.theme } : {}) };
   const keys = keysBetween(null, null, pages.length);
@@ -108,6 +120,7 @@ export function toV2(state, prefs = {}) {
   return {
     version: 2,
     theme: prefs.theme ?? state.project.theme ?? null, // yours if you've picked one
+    ...(state.project.prototypeUrl || state.project.repoUrl ? { links: { prototype: state.project.prototypeUrl ?? null, repo: state.project.repoUrl ?? null } } : {}),
     activePage: prefs.activePage && ids.has(prefs.activePage) ? prefs.activePage : pages[0]?.id,
     deletedPages,
     pages,
@@ -158,8 +171,10 @@ export function diff(a, b, clientId = "local") {
 // tombstones `base` already had so the diff against it is minimal.
 export function fromV2Over(base, doc) {
   const { state } = fromV2(doc);
-  // A document's theme is the viewer's own (prefs), not a change to the project.
+  // A document's theme is the viewer's own (prefs), not a change to the project; its
+  // links are the project's.
   state.project = structuredClone(base.project);
+  setLinks(state.project, doc.links);
   for (const [id, p] of Object.entries(state.pages)) if (base.pages[id] && !p.deleted) p.sortKey = base.pages[id].sortKey;
   // Pages in the document's order: keep keys that still fit, re-key the rest.
   const pageIds = (doc.pages || []).map((p) => p.id).filter((id) => state.pages[id] && !state.pages[id].deleted);
