@@ -1636,6 +1636,66 @@ const writeClip = (c) => {
   } catch {}
 };
 
+// Annotations have their own clipboard: right-click one for Cut or Copy (or ⌘X / ⌘C
+// with it selected), then right-click an element, on the canvas or in a frame's HTML
+// in the sidebar, for Paste annotation. The copy attaches to that element: a note
+// points at it, a box outlines it, an arrow points at it at the same angle and length.
+const ANN_CLIP_KEY = `relay-annotation-clipboard-${location.port || "80"}`;
+let annClipboard = null; // { annotation, vec? } (vec: an arrow's from → to, in world units)
+const readAnnClip = () => {
+  try {
+    return JSON.parse(localStorage.getItem(ANN_CLIP_KEY)) || annClipboard;
+  } catch {
+    return annClipboard;
+  }
+};
+function copyAnnotation(id, cut = false) {
+  if (VIEW_ONLY) return false;
+  const a = doc.annotations.find((x) => x.id === id);
+  if (!a) return false;
+  const c = { annotation: JSON.parse(JSON.stringify(a)) };
+  if (a.type === "arrow") {
+    const f = resolve(a.from);
+    const t = resolve(a.to);
+    c.vec = { x: t.x - f.x, y: t.y - f.y };
+  }
+  annClipboard = c;
+  try {
+    localStorage.setItem(ANN_CLIP_KEY, JSON.stringify(c));
+  } catch {}
+  const what = a.type === "note" ? "note" : a.type === "box" ? "box" : "arrow";
+  showToast(`${cut ? "Cut" : "Copied"} ${what}`);
+  if (cut) deleteAnnotation(id);
+  return true;
+}
+// Pastes the clipboard's annotation onto an element ({ snap, path, el }).
+function pasteAnnotation(target) {
+  const c = readAnnClip();
+  if (!c?.annotation || VIEW_ONLY || !target) return;
+  const b = locate(target.snap, target.path);
+  const at = doc.layout[target.snap];
+  if (!b || !at) return showToast("That element isn't loaded yet");
+  const label = describe(target.el);
+  const point = (dx, dy) => ({ snap: target.snap, path: target.path, dx, dy, label, rel: { x: b.x + dx - at.x, y: b.y + dy - at.y } });
+  const src = c.annotation;
+  let a;
+  if (src.type === "note") a = { id: uid(), type: "note", at: point(b.w / 2, b.h / 2), text: src.text || "" };
+  else if (src.type === "box") {
+    const PAD = 4;
+    a = { id: uid(), type: "box", at: { snap: target.snap, path: target.path, dx: -PAD, dy: -PAD, label }, w: b.w + PAD * 2, h: b.h + PAD * 2 };
+  } else {
+    const vec = c.vec || { x: -80, y: -80 };
+    const to = point(b.w / 2, b.h / 2);
+    a = { id: uid(), type: "arrow", from: anchorAt({ x: b.x + b.w / 2 - vec.x, y: b.y + b.h / 2 - vec.y }), to };
+  }
+  pushHistory();
+  doc.annotations.push(a);
+  setTool("select");
+  select({ kind: "ann", id: a.id });
+  render();
+  save();
+}
+
 // The selected snapshots and the annotations that belong entirely to them.
 function selectionClip(mode) {
   const ids = [...selectedSnaps].filter((id) => snaps.has(id) && doc.layout[id]);
@@ -1796,14 +1856,22 @@ async function deleteSnapshot(id) {
 // Right-click an annotation or a snapshot for a small menu with Delete.
 const menu = $("#menu");
 // kind: "snap" | "ann" on the canvas, "page" | "frame" in the sidebar.
-function openMenu(x, y, kind, id) {
+// kind "el": an element (in a frame's HTML in the sidebar), which only takes a paste.
+// pasteAt: the element a pasted annotation would attach to, if there's one to paste.
+let menuPasteAt = null;
+function openMenu(x, y, kind, id, pasteAt = null) {
   menu.dataset.kind = kind;
   menu.dataset.id = id;
+  menuPasteAt = pasteAt && readAnnClip()?.annotation ? pasteAt : null;
   const rename = menu.querySelector('[data-action="rename"]');
   const del = menu.querySelector('[data-action="delete"]');
-  rename.hidden = kind === "ann";
-  menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann";
-  for (const a of ["cut", "copy", "duplicate"]) menu.querySelector(`[data-action="${a}"]`).hidden = kind !== "snap" && kind !== "frame";
+  const editable = kind !== "el" && !(NO_EDIT && kind !== "ann"); // commenters: annotations only
+  menu.querySelector('[data-action="paste-ann"]').hidden = !menuPasteAt;
+  rename.hidden = kind === "ann" || !editable;
+  menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann" || !editable;
+  for (const a of ["cut", "copy"]) menu.querySelector(`[data-action="${a}"]`).hidden = !editable || (kind !== "snap" && kind !== "frame" && kind !== "ann");
+  menu.querySelector('[data-action="duplicate"]').hidden = !editable || (kind !== "snap" && kind !== "frame");
+  del.hidden = !editable;
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
@@ -1844,21 +1912,25 @@ function deleteAnnotation(id) {
 }
 viewport.addEventListener("contextmenu", (e) => {
   if (VIEW_ONLY) return;
-  if (COMMENT_ONLY && !e.target.closest('[data-kind="ann"], [data-handle="pin"]')) return; // only annotations have a menu
   if (tool === "hand") return e.preventDefault(); // the Hand tool only drags the canvas
   if (e.target.closest("[contenteditable=true], header a")) return;
   const hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
   if (!hit) return;
-  e.preventDefault();
   const kind = hit.classList.contains("card") ? "snap" : "ann";
-  if (!(kind === "snap" && selectedSnaps.has(hit.dataset.id))) select({ kind, id: hit.dataset.id });
-  openMenu(e.clientX, e.clientY, kind, hit.dataset.id);
+  // On a snapshot, the element under the pointer takes a pasted annotation.
+  const pasteAt = kind === "snap" && readAnnClip()?.annotation ? elementAt(toWorld(e)) : null;
+  if (COMMENT_ONLY && kind === "snap" && !pasteAt) return; // commenters: annotations only
+  e.preventDefault();
+  if (!(kind === "snap" && selectedSnaps.has(hit.dataset.id)) && !(COMMENT_ONLY && kind === "snap")) select({ kind, id: hit.dataset.id });
+  openMenu(e.clientX, e.clientY, COMMENT_ONLY && kind === "snap" ? "el" : kind, hit.dataset.id, pasteAt);
 });
 menu.addEventListener("click", (e) => {
   const action = e.target.closest("[data-action]:not(:disabled)")?.dataset.action;
   const { kind, id } = menu.dataset;
   if (!action) return;
   closeMenu();
+  if (action === "paste-ann") return pasteAnnotation(menuPasteAt);
+  if (kind === "ann" && (action === "cut" || action === "copy")) return copyAnnotation(id, action === "cut");
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
   if (action === "duplicate") {
     if (!selectedSnaps.has(id)) select({ kind: "snap", id });
@@ -2098,6 +2170,10 @@ addEventListener("keydown", (e) => {
     return e.shiftKey ? redo() : undo();
   }
   if (mod && e.key.toLowerCase() === "y") return redo();
+  if (mod && !e.shiftKey && !e.altKey && ["c", "x"].includes(e.key.toLowerCase()) && selection?.kind === "ann" && !selectedSnaps.size) {
+    if (copyAnnotation(selection.id, e.key.toLowerCase() === "x")) e.preventDefault();
+    return;
+  }
   if (COMMENT_ONLY && mod && ["d", "c", "x", "v"].includes(e.key.toLowerCase())) return; // frames only
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
     e.preventDefault(); // not the browser's bookmark
@@ -3110,6 +3186,12 @@ framesEl.addEventListener("dblclick", (e) => {
 $("#add-page").addEventListener("click", addPage);
 // Right-click a page or a frame for Rename and Delete.
 sidebar.addEventListener("contextmenu", (e) => {
+  const line = e.target.closest(".el-row");
+  if (line) {
+    if (VIEW_ONLY || !line._el || !readAnnClip()?.annotation) return;
+    e.preventDefault();
+    return openMenu(e.clientX, e.clientY, "el", line._snap, { snap: line._snap, path: pathOfElement(line._el), el: line._el });
+  }
   const row = e.target.closest(".row");
   if (!row || NO_EDIT || e.target.closest("input")) return;
   e.preventDefault();
