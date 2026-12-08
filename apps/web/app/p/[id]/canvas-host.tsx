@@ -12,14 +12,20 @@ declare global {
 
 // Renders the canvas's markup, hands it a cloud store, then starts canvas.js (once:
 // the canvas owns this part of the page from then on).
-export function CanvasHost(props: { projectId: string; name: string; markup: string; supabaseUrl: string; anonKey: string; readOnly: boolean }) {
+export function CanvasHost(props: { projectId: string; name: string; markup: string; supabaseUrl: string; anonKey: string; access: "edit" | "comment" | "link-comment" | "link-view" }) {
   const started = useRef(false);
   const [sharing, setSharing] = useState(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     const supabase = supabaseBrowser(props.supabaseUrl, props.anonKey);
-    window.RELAY_STORE = cloudStore(props.projectId, supabase, { name: props.name }, { readOnly: props.readOnly, share: () => setSharing(true) });
+    window.RELAY_STORE = cloudStore(props.projectId, supabase, { name: props.name }, {
+      readOnly: props.access === "link-view",
+      commentOnly: props.access === "comment" || props.access === "link-comment",
+      poll: props.access.startsWith("link-"),
+      // Sharing is for people with access; through the link you can only copy it.
+      share: props.access.startsWith("link-") ? undefined : () => setSharing(true),
+    });
     const script = document.createElement("script");
     script.type = "module";
     script.src = "/canvas.js";

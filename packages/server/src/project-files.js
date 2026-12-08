@@ -20,7 +20,7 @@ async function fileRole(q, projectId, userId) {
   if (!row?.file_role) throw fail(404, "No such project"); // no access reads the same as not there
   return row;
 }
-const canEdit = (role) => role === "owner" || role === "editor";
+const canEdit = (role) => role === "owner" || role === "admin" || role === "editor";
 
 /**
  * A copy of a project in the same team: its pages, layout and annotations, and its
@@ -65,10 +65,10 @@ export async function trashProject(q, { projectId, userId, restore = false }) {
   await q(`update projects set deleted_at = ${restore ? "null" : "now()"} where id = $1`, [projectId]);
 }
 
-/** Deletes a project in the trash for good, with its snapshots and history (owners). */
+/** Deletes a project in the trash for good, with its snapshots and history (owners and admins). */
 export async function deleteProjectForever(q, { projectId, userId }) {
   const p = await fileRole(q, projectId, userId);
-  if (p.role !== "owner") throw fail(403, "Only the team's owners can delete files for good");
+  if (p.role !== "owner" && p.role !== "admin") throw fail(403, "Only the team's owners and admins can delete files for good");
   if (!p.deleted_at) throw fail(409, "Move it to the trash first");
   await q("delete from projects where id = $1", [projectId]);
 }

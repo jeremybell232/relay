@@ -1,12 +1,13 @@
 -- Sharing, like Figma: invite people to a team, or to one file (project) without the
 -- rest of the team. Your role in a file is the higher of your team role and your role
--- on that file. "commenter" is shown as "can view".
+-- on that file. Roles, most able first: owner, admin, editor, commenter ("can view",
+-- and comment).
 
--- People invited to one file. Never owners: a file's owners are its team's.
+-- People invited to one file: editors or viewers. Owners and admins are the team's.
 create table public.project_members (
   project_id uuid not null references public.projects (id) on delete cascade,
   user_id uuid not null references auth.users (id) on delete cascade,
-  role public.org_role not null default 'editor' check (role <> 'owner'),
+  role public.org_role not null default 'editor' check (role in ('editor', 'commenter')),
   invited_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   primary key (project_id, user_id)
@@ -16,7 +17,7 @@ create index project_members_user on public.project_members (user_id);
 -- Invites: to a team (project_id null) or to one of its files.
 alter table public.invites add column project_id uuid references public.projects (id) on delete cascade;
 alter table public.invites add column declined_at timestamptz;
-alter table public.invites add constraint invites_project_role check (project_id is null or role <> 'owner');
+alter table public.invites add constraint invites_project_role check (project_id is null or role in ('editor', 'commenter'));
 create index invites_email on public.invites (lower(email)) where accepted_at is null and declined_at is null;
 -- One open invite per person per team or file.
 create unique index invites_open on public.invites (org_id, coalesce(project_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(email))
@@ -53,3 +54,15 @@ create policy "guests see the teams of files shared with them" on public.orgs fo
 alter table public.project_members enable row level security;
 create policy "people on a file see who else is" on public.project_members for select using (public.role_in_project(project_id) is not null);
 -- Writes to project_members and invites go through the web app (packages/server/src/sharing.js).
+
+-- Admins do what owners do in a team's own tables (members and invites go through the web app).
+drop policy "owners rename teams" on public.orgs;
+create policy "owners and admins rename teams" on public.orgs for update using (public.role_in_org(id) in ('owner', 'admin'));
+drop policy "owners see invites" on public.invites;
+create policy "owners and admins see invites" on public.invites for select using (public.role_in_org(org_id) in ('owner', 'admin'));
+drop policy "editors create projects" on public.projects;
+create policy "editors create projects" on public.projects for insert with check (public.role_in_org(org_id) in ('owner', 'admin', 'editor'));
+drop policy "editors rename projects" on public.projects;
+create policy "editors rename projects" on public.projects for update using (public.role_in_org(org_id) in ('owner', 'admin', 'editor'));
+drop policy "owners delete projects" on public.projects;
+create policy "owners and admins delete projects" on public.projects for delete using (public.role_in_org(org_id) in ('owner', 'admin'));

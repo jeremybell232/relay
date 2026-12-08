@@ -344,6 +344,31 @@ test("the canvas runs on any store (window.RELAY_STORE), not just the local serv
   await tab.close();
 });
 
+test("a store for someone who can view and comment: frames and pages stay put", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`commentOnly: true,`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
+  assert.equal(await tab.eval(() => document.body.classList.contains("is-comment-only")), true);
+  assert.equal(await tab.eval(() => getComputedStyle(document.querySelector("#add-page")).display), "none");
+  assert.equal(await tab.eval(() => getComputedStyle(document.querySelector('[data-tool="note"]')).display) !== "none", true, "Annotate is there");
+  const box = await tab.eval(() => {
+    const r = document.querySelector('#cards .card[data-id="mem1"] .frame').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + 40 };
+  });
+  const before = await tab.eval(() => document.querySelector('#cards .card[data-id="mem1"]').style.transform);
+  await tab.drag(box, { x: box.x + 120, y: box.y + 40 }); // pans instead
+  await tab.eval(() => document.querySelector("#add-page").click());
+  await tab.key("Backspace");
+  await new Promise((res) => setTimeout(res, 600));
+  assert.equal(await tab.eval(() => window.__memLog.length), 0, "nothing but annotations is sent");
+  assert.equal(await tab.eval(() => document.querySelector('#cards .card[data-id="mem1"]').style.transform), before);
+  assert.equal(await tab.eval(() => document.querySelectorAll("#pages .row.page").length), 1);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();
@@ -351,7 +376,7 @@ test("a store you can only view: the canvas is view-only, and Share asks the sto
   await tab.goto(r.base + "/");
   await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
   assert.equal(await tab.eval(() => document.body.classList.contains("is-view-only")), true);
-  assert.match(await tab.eval(() => document.querySelector("#view-only").textContent), /View only/);
+  assert.match(await tab.eval(() => document.querySelector("#view-only").textContent), /View only — Sign in to add comments/);
   assert.equal(await tab.eval(() => document.querySelector("#share").hidden), false);
   await tab.eval(() => document.querySelector("#share").click());
   assert.equal(await tab.eval(() => window.__shared), 1);

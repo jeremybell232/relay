@@ -4,9 +4,12 @@
 // channel for everyone else's changes as they happen.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// opts.readOnly: you can only view this project (the canvas is view-only); opts.share
-// opens the Share dialog (the canvas shows a Share button when there is one).
-export function cloudStore(projectId: string, supabase: SupabaseClient, info: { name: string }, opts: { readOnly?: boolean; share?: () => void } = {}) {
+// opts.readOnly: view only (opened through its link, signed out); opts.commentOnly: can
+// view and add annotations; opts.poll: no live channel (you're here through the link),
+// so check for changes every so often; opts.share opens the Share dialog (the canvas
+// shows a Share button when there is one).
+type Opts = { readOnly?: boolean; commentOnly?: boolean; poll?: boolean; share?: () => void };
+export function cloudStore(projectId: string, supabase: SupabaseClient, info: { name: string }, opts: Opts = {}) {
   const base = `/api/projects/${projectId}`;
   const json = async (res: Response) => (res.ok ? res.json() : null);
   const call = (path: string, method = "POST", body?: unknown, keepalive = false) =>
@@ -17,9 +20,35 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
       keepalive,
     });
 
+  function poll(handlers: Record<string, (data?: any) => void>) {
+    let known: Map<string, string> | null = null;
+    const key = (m: any) => JSON.stringify([m.label, m.preview?.v, m.title]);
+    const tick = async () => {
+      if (document.hidden) return;
+      const list = await fetch(`${base}/snapshots`).then((r) => (r.ok ? r.json() : null), () => null);
+      if (!Array.isArray(list)) return;
+      const next = new Map(list.map((m: any) => [m.id, key(m)]));
+      if (known) {
+        for (const m of list) {
+          if (!known.has(m.id)) handlers.restored?.(m);
+          else if (known.get(m.id) !== key(m)) handlers.updated?.(m);
+        }
+        for (const id of known.keys()) if (!next.has(id)) handlers.deleted?.({ id });
+      }
+      known = next;
+      handlers.reconnect?.();
+    };
+    tick();
+    const timer = setInterval(tick, 10000);
+    const onShow = () => !document.hidden && tick();
+    document.addEventListener("visibilitychange", onShow);
+    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", onShow));
+  }
+
   return {
     kind: "cloud",
     readOnly: !!opts.readOnly,
+    commentOnly: !!opts.commentOnly,
     share: opts.share,
     state: () => fetch(`${base}/state`).then((r) => r.json()),
     snapshots: () => fetch(`${base}/snapshots`).then((r) => r.json()),
@@ -38,6 +67,7 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     },
     savePrefs: (prefs: unknown) => call("/prefs", "PUT", prefs, true).catch(() => {}),
     subscribe(handlers: Record<string, (data?: any) => void>) {
+      if (opts.poll) return poll(handlers);
       const channel = supabase.channel(`project:${projectId}`, { config: { private: true } });
       for (const name of ["ops", "snapshot", "restored", "updated", "deleted"])
         channel.on("broadcast", { event: name }, (msg) => handlers[name]?.(msg.payload));
@@ -55,6 +85,8 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
       );
       return () => supabase.removeChannel(channel);
     },
+    // Changes without the live channel: new, renamed and removed snapshots, then the
+    // ops since last time (the canvas's catch-up), every 10 seconds while the tab shows.
     trash: (id: string, why = "delete", { keepalive = false } = {}) => call(`/snapshots/${encodeURIComponent(id)}`, "DELETE", undefined, keepalive).catch(() => {}),
     restore: (id: string) => call(`/snapshots/${encodeURIComponent(id)}/restore`).then(json, () => null),
     duplicate: (id: string) => call(`/snapshots/${encodeURIComponent(id)}/duplicate`).then(json, () => null),

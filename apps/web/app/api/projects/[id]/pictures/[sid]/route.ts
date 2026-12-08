@@ -1,4 +1,4 @@
-import { caller, projectRole, route } from "@/lib/access";
+import { readAccess, route } from "@/lib/access";
 import { db } from "@/lib/db";
 import { readPicture } from "@/lib/snapshots";
 
@@ -10,8 +10,7 @@ type Ctx = { params: Promise<{ id: string; sid: string }> };
 // view (or shown again when zooming out) draws at once instead of white for a second.
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const { id, sid } = await params;
-  const { userId } = await caller(req);
-  const { orgId } = await projectRole(id, userId);
+  const { orgId } = await readAccess(req, id); // also for anyone, when the file's link is
   const [row] = await db.q("select picture_sha from snapshots where project_id = $1 and id = $2", [id, sid]);
   if (!row?.picture_sha) return new Response("Not found", { status: 404 });
   const v = new URL(req.url).searchParams.get("v");

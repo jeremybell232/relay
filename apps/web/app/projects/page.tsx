@@ -27,7 +27,7 @@ export default async function Projects() {
   const teamName = new Map((allTeams || []).map((t) => [t.id, t.name]));
   const teamRole = new Map(teams.map((t) => [t.id, t.role]));
   const fileRole = new Map((shares || []).map((s) => [s.project_id, s.role]));
-  const ORDER = ["owner", "editor", "commenter"];
+  const ORDER = ["owner", "admin", "editor", "commenter"];
   const better = (a?: string, b?: string) => (!a ? b : !b ? a : ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
   const list: DashProject[] = (projects || []).map((p) => ({
     id: p.id,

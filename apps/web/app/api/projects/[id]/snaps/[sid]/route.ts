@@ -1,4 +1,4 @@
-import { caller, projectRole, route } from "@/lib/access";
+import { readAccess, route } from "@/lib/access";
 import { db } from "@/lib/db";
 import { readHtml } from "@/lib/snapshots";
 
@@ -8,8 +8,7 @@ type Ctx = { params: Promise<{ id: string; sid: string }> };
 // frames to pin annotations to elements). Nothing in it can run: no scripts, no plugins.
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const { id, sid } = await params;
-  const { userId } = await caller(req);
-  const { orgId } = await projectRole(id, userId);
+  const { orgId } = await readAccess(req, id); // also for anyone, when the file's link is
   const [row] = await db.q("select html_sha from snapshots where project_id = $1 and id = $2", [id, sid]);
   if (!row) return new Response("Not found", { status: 404 });
   const html = await readHtml(orgId, row.html_sha);

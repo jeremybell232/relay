@@ -36,7 +36,7 @@ export default async function Connect({ searchParams }: Props) {
   );
   const { data: orgs } = await supabase.from("orgs").select("id, name");
   const teamName = new Map((orgs || []).map((o) => [o.id, o.name]));
-  const mine = (rows || []).filter((p) => roles.get(p.id) === "owner" || roles.get(p.id) === "editor");
+  const mine = (rows || []).filter((p) => ["owner", "admin", "editor"].includes(roles.get(p.id) || ""));
   const thumbs = await thumbsFor(supabase, mine);
   const projects = mine.map((p) => ({ id: p.id, name: p.name, team: teamName.get(p.org_id) || "", thumb: thumbs.get(p.id) ?? null }));
 

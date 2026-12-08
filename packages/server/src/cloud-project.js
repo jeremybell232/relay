@@ -10,12 +10,12 @@
 
 import { validateOp, applyOp } from "../../core/src/index.js";
 
-export const ROLES = ["commenter", "editor", "owner"];
+export const ROLES = ["commenter", "editor", "admin", "owner"];
 
-// Editors and owners change anything. Commenters only add and edit annotations
+// Editors, admins and owners change anything. Commenters only add and edit annotations
 // (comments); comment threads with authors come with publishing (P2).
 export function allowed(role, op) {
-  if (role === "owner" || role === "editor") return true;
+  if (role === "owner" || role === "admin" || role === "editor") return true;
   if (role === "commenter") return op.entity === "annotations";
   return false;
 }

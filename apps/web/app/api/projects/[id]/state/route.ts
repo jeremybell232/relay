@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { caller, projectRole, route } from "@/lib/access";
+import { readAccess, route } from "@/lib/access";
 import { db } from "@/lib/db";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -8,10 +8,9 @@ type Ctx = { params: Promise<{ id: string }> };
 // follows the project's live channel.
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  const { userId } = await caller(req);
-  const { role } = await projectRole(id, userId);
+  const { role, userId } = await readAccess(req, id); // also for anyone, when the file's link is
   const [project] = await db.q("select name, state, seq from projects where id = $1", [id]);
-  const [prefs] = await db.q("select active_page, cameras, theme from user_project_prefs where user_id = $1 and project_id = $2", [userId, id]);
+  const [prefs] = userId ? await db.q("select active_page, cameras, theme from user_project_prefs where user_id = $1 and project_id = $2", [userId, id]) : [];
   return NextResponse.json({
     name: project.name,
     role,

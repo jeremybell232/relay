@@ -4,7 +4,10 @@ import { screenToWorld, panBy, zoomAt, worldTransform, zoomToBox, normalizeWheel
 // the server isn't there: everything comes from data baked into the file and the
 // canvas is view-only.
 const STATIC = window.RELAY_STATIC || null;
-const VIEW_ONLY = !!STATIC || !!window.RELAY_STORE?.readOnly; // the exported file, or a project you can only view
+const VIEW_ONLY = !!STATIC || !!window.RELAY_STORE?.readOnly; // the exported file, or a project opened through its link, signed out
+// Can view (and comment): annotations and notes can be added and changed, nothing else.
+const COMMENT_ONLY = !VIEW_ONLY && !!window.RELAY_STORE?.commentOnly;
+const NO_EDIT = VIEW_ONLY || COMMENT_ONLY; // frames, pages and the project can't be changed
 
 // Name this tab so the toolbar's Canvas button switches to it instead of opening another.
 // The toolbar switches to this tab by name instead of opening another (client/relay.js):
@@ -112,7 +115,8 @@ function save() {
 // Turns what changed in `doc` into ops, now. Returns them.
 function commit() {
   if (!loaded || VIEW_ONLY || !core) return [];
-  const ops = core.diff(docBase, core.fromV2Over(docBase, doc), TAB_ID);
+  let ops = core.diff(docBase, core.fromV2Over(docBase, doc), TAB_ID);
+  if (COMMENT_ONLY) ops = ops.filter((op) => op.entity === "annotations"); // all a viewer may change
   if (!ops.length) return ops;
   const inv = core.invert(ops, docBase, TAB_ID);
   core.applyOps(docBase, ops);
@@ -494,7 +498,7 @@ function cardFor(meta) {
   el.innerHTML = `
     <header>
       <span class="label"></span><span class="path"></span><span class="time"></span>
-      ${VIEW_ONLY ? "" : `<a href="${store.snapshotUrl(meta.id)}" target="_blank" title="Open this snapshot in a new tab">Preview ↗</a>`}
+      ${STATIC ? "" : `<a href="${store.snapshotUrl(meta.id)}" target="_blank" title="Open this snapshot in a new tab">Preview ↗</a>`}
     </header>
     <div class="frame" style="height:${ph}px"><div class="shield"></div></div>
     <div class="dims" aria-hidden="true"></div>`;
@@ -1347,7 +1351,8 @@ viewport.addEventListener("pointerdown", (e) => {
 
   // Pan: the Hand tool, space-drag or the middle button (and anything when view only).
   const hit = e.target.closest("[data-id]");
-  if (spaceDown || e.button === 1 || tool === "hand" || VIEW_ONLY) {
+  // Viewers who comment can't move frames: dragging one pans instead.
+  if (spaceDown || e.button === 1 || tool === "hand" || VIEW_ONLY || (COMMENT_ONLY && tool === "select" && hit?.dataset.kind === "snap")) {
     gesture = { type: "pan", last: screen };
     viewport.classList.add("panning");
     parkLive();
@@ -1531,7 +1536,7 @@ function endGesture() {
   marquee.hidden = true;
   // Clicking (not dragging) one of several selected snapshots selects just that one.
   if (g.type === "move" && g.kind === "snap" && !g.moved && g.narrow && selectedSnaps.size > 1) select({ kind: "snap", id: g.id });
-  if (g.type === "move" && g.kind === "snap" && g.moved && g.alt && !VIEW_ONLY) return dropDuplicates(g);
+  if (g.type === "move" && g.kind === "snap" && g.moved && g.alt && !NO_EDIT) return dropDuplicates(g);
   removeDupGhosts(g);
   if (g.type === "draw") {
     const { start, end } = g;
@@ -1601,7 +1606,7 @@ viewport.addEventListener("dblclick", (e) => {
   if (note) return VIEW_ONLY ? undefined : editNote(note.dataset.id);
   const card = target.closest(".card");
   // Double-click the name above a snapshot to rename it in place.
-  if (card && target.closest("header") && !target.closest("a")) return VIEW_ONLY ? undefined : renameOnCanvas(card.dataset.id);
+  if (card && target.closest("header") && !target.closest("a")) return NO_EDIT ? undefined : renameOnCanvas(card.dataset.id);
   if (card && !target.closest("header")) setLive(card.dataset.id);
 });
 
@@ -1634,7 +1639,7 @@ const writeClip = (c) => {
 // The selected snapshots and the annotations that belong entirely to them.
 function selectionClip(mode) {
   const ids = [...selectedSnaps].filter((id) => snaps.has(id) && doc.layout[id]);
-  if (!ids.length || VIEW_ONLY) return null;
+  if (!ids.length || NO_EDIT) return null;
   const set = new Set(ids);
   const items = ids.map((id) => ({ id, ...doc.layout[id], ...sizeOf(snaps.get(id)) }));
   const annotations = doc.annotations.filter((a) => {
@@ -1647,8 +1652,8 @@ function selectionClip(mode) {
 // ⌥-drag (Alt-drag on Windows): stand-ins for the originals stay where they started
 // while the dragged ones move; on drop the originals go back and copies land there.
 function syncDupGhosts(g) {
-  const on = g.alt && g.moved && !VIEW_ONLY;
-  viewport.classList.toggle("copying", g.alt && !VIEW_ONLY);
+  const on = g.alt && g.moved && !NO_EDIT;
+  viewport.classList.toggle("copying", g.alt && !NO_EDIT);
   if (!on) return removeDupGhosts(g);
   if (g.ghosts) return;
   g.ghosts = [];
@@ -1712,7 +1717,7 @@ let lastPasteView = null;
 let pasteRepeats = 0;
 async function pasteSnapshots(from = null, offset = null) {
   const c = from || readClip();
-  if (!c?.items?.length || VIEW_ONLY) return;
+  if (!c?.items?.length || NO_EDIT) return;
   const left = Math.min(...c.items.map((it) => it.x));
   const right = Math.max(...c.items.map((it) => it.x + it.w));
   const top = Math.min(...c.items.map((it) => it.y));
@@ -1839,6 +1844,7 @@ function deleteAnnotation(id) {
 }
 viewport.addEventListener("contextmenu", (e) => {
   if (VIEW_ONLY) return;
+  if (COMMENT_ONLY && !e.target.closest('[data-kind="ann"], [data-handle="pin"]')) return; // only annotations have a menu
   if (tool === "hand") return e.preventDefault(); // the Hand tool only drags the canvas
   if (e.target.closest("[contenteditable=true], header a")) return;
   const hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
@@ -2092,6 +2098,7 @@ addEventListener("keydown", (e) => {
     return e.shiftKey ? redo() : undo();
   }
   if (mod && e.key.toLowerCase() === "y") return redo();
+  if (COMMENT_ONLY && mod && ["d", "c", "x", "v"].includes(e.key.toLowerCase())) return; // frames only
   if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") {
     e.preventDefault(); // not the browser's bookmark
     return duplicateSnapshots();
@@ -2106,7 +2113,7 @@ addEventListener("keydown", (e) => {
     if (selectedSnaps.size && copySnapshots(k === "x")) e.preventDefault();
     return;
   }
-  if (e.ctrlKey && e.altKey && e.code === "KeyT") {
+  if (e.ctrlKey && e.altKey && e.code === "KeyT" && !NO_EDIT) {
     e.preventDefault();
     return tidyUp(); // ⌃⌥T, as in Figma
   }
@@ -2134,7 +2141,7 @@ addEventListener("keydown", (e) => {
       doc.annotations = doc.annotations.filter((a) => a.id !== selection.id);
       select(null);
       save();
-    } else {
+    } else if (!NO_EDIT) {
       deleteSnapshots([...selectedSnaps]);
     }
   }
@@ -2550,7 +2557,7 @@ for (const el of document.querySelectorAll(".side-head [data-tip]")) {
   document.title = `${name} · relay`;
   $("#project").textContent = name;
   $("#project").title = root || name;
-  if (store?.renameProject && !STATIC && !VIEW_ONLY) {
+  if (store?.renameProject && !STATIC && !NO_EDIT) {
     $("#project").classList.add("renamable");
     $("#project").title = "Rename";
     $("#project").addEventListener("click", renameProject);
@@ -2622,6 +2629,7 @@ function showPage(id, { keep = false, push = false } = {}) {
 }
 
 function addPage() {
+  if (NO_EDIT) return;
   const taken = new Set(doc.pages.map((p) => p.name));
   let n = doc.pages.length + 1;
   while (taken.has(`Page ${n}`)) n++;
@@ -2634,7 +2642,7 @@ function addPage() {
 }
 
 function renamePage(id) {
-  if (VIEW_ONLY) return;
+  if (NO_EDIT) return;
   renamingPage = id;
   renderSidebar();
   const input = pagesEl.querySelector("input");
@@ -2666,7 +2674,7 @@ function renamePage(id) {
 // go with it. Undo brings all of it back. The last page can't be deleted.
 async function deletePage(id) {
   const page = doc.pages.find((p) => p.id === id);
-  if (VIEW_ONLY || !page || doc.pages.length < 2) return;
+  if (NO_EDIT || !page || doc.pages.length < 2) return;
   pushHistory();
   if (doc.activePage === id) {
     const i = doc.pages.indexOf(page);
@@ -2762,7 +2770,7 @@ function renameOnCanvas(id) {
 
 let renamingFrame = null;
 function renameFrame(id) {
-  if (VIEW_ONLY || !snaps.has(id)) return;
+  if (NO_EDIT || !snaps.has(id)) return;
   if (document.body.classList.contains("sidebar-closed")) setSidebar(true); // renamed from the canvas
   renamingFrame = id;
   renderSidebar();
@@ -2979,7 +2987,7 @@ $("#add-page").addEventListener("click", addPage);
 // Right-click a page or a frame for Rename and Delete.
 sidebar.addEventListener("contextmenu", (e) => {
   const row = e.target.closest(".row");
-  if (!row || VIEW_ONLY || e.target.closest("input")) return;
+  if (!row || NO_EDIT || e.target.closest("input")) return;
   e.preventDefault();
   if (row.dataset.snap) {
     select({ kind: "snap", id: row.dataset.snap });
@@ -3019,7 +3027,7 @@ function glideRows(list, key, before) {
 
 function makeReorderable(list, key, apply) {
   list.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || VIEW_ONLY) return;
+    if (e.button !== 0 || NO_EDIT) return;
     const row = e.target.closest(`.row[data-${key}]`);
     if (!row || e.target.closest("input, button, .el-tree")) return;
     const startY = e.clientY;
@@ -3347,8 +3355,13 @@ if (VIEW_ONLY) {
   const bar = $("#view-only");
   bar.hidden = false;
   if (STATIC) bar.querySelector("code").textContent = STATIC.command || `cd "${STATIC.root}" && relay`;
-  else bar.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "View only" }), " — ask someone who can edit this file for edit access.");
+  else {
+    // Opened through its link, signed out: sign in to comment.
+    const signIn = Object.assign(document.createElement("a"), { href: `/login?next=${encodeURIComponent(location.pathname)}`, textContent: "Sign in" });
+    bar.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "View only" }), " — ", signIn, " to add comments.");
+  }
 }
+if (COMMENT_ONLY) document.body.classList.add("is-comment-only");
 // Share (the cloud): who can open this file. The store shows its own dialog.
 if (store?.share) {
   const share = $("#share");

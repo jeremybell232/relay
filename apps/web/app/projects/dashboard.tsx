@@ -7,13 +7,14 @@ import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
 
-export type DashTeam = { id: string; name: string; role: "owner" | "editor" | "commenter" };
+export type Role = "owner" | "admin" | "editor" | "commenter";
+export type DashTeam = { id: string; name: string; role: Role };
 export type DashProject = {
   id: string; name: string; teamId: string; team: string; updatedAt: string; deletedAt: string | null; thumb: Thumb | null;
-  role: "owner" | "editor" | "commenter"; // in this file: the more able of team and file role
+  role: Role; // in this file: the more able of team and file role
   shared: boolean; // shared with you on its own (you're not on its team)
 };
-export type DashInvite = { id: string; role: "owner" | "editor" | "commenter"; team: string; file: string | null; by: string | null };
+export type DashInvite = { id: string; role: Role; team: string; file: string | null; by: string | null };
 
 // Small line icons (Lucide's shapes), drawn at 16px.
 const I = {
@@ -86,7 +87,8 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
     router.refresh();
     say(yes ? `Joined ${i.file ? `“${i.file}”` : `the ${i.team} team`}` : "Invite declined");
   };
-  const teamEditor = (p: DashProject) => roleIn(p.teamId) === "owner" || roleIn(p.teamId) === "editor";
+  const canPurge = (p: DashProject) => roleIn(p.teamId) === "owner" || roleIn(p.teamId) === "admin";
+  const teamEditor = (p: DashProject) => ["owner", "admin", "editor"].includes(roleIn(p.teamId) || "");
   const openMenu = (e: React.MouseEvent, p: DashProject) => {
     e.preventDefault();
     setMenu({ x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 200), p });
@@ -310,7 +312,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
           <div className="dash-invite" key={i.id}>
             <span className="dash-invite-text">
               <strong>{i.by || "Someone"}</strong> invited you to {i.file ? <strong>“{i.file}”</strong> : <>the <strong>{i.team}</strong> team</>}
-              <span className="dash-invite-role"> · {i.role === "owner" ? "owner" : i.role === "editor" ? "can edit" : "can view"}</span>
+              <span className="dash-invite-role"> · {i.role === "owner" ? "owner" : i.role === "admin" ? "admin" : i.role === "editor" ? "can edit" : "can view"}</span>
             </span>
             <button className="dash-invite-no" onClick={() => answer(i, false)}>Decline</button>
             <button className="dash-invite-yes" onClick={() => answer(i, true)}>Accept</button>
@@ -375,7 +377,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
                 Restore
               </button>
               <hr />
-              <button role="menuitem" className="danger" disabled={roleIn(menu.p.teamId) !== "owner"} title={roleIn(menu.p.teamId) !== "owner" ? "Only the team's owners can" : undefined} onClick={() => removeForever(menu.p)}>
+              <button role="menuitem" className="danger" disabled={!canPurge(menu.p)} title={!canPurge(menu.p) ? "Only the team's owners and admins can" : undefined} onClick={() => removeForever(menu.p)}>
                 Delete for good
               </button>
             </>

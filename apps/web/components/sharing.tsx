@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  cancelInvite, fileAccess, inviteLink, inviteToFile, inviteToTeam, removeFromTeam, setFileRole, setTeamRole, teamPeople,
+  cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, setFileRole, setTeamRole, teamPeople,
   type Invited, type Result,
 } from "@/app/sharing/actions";
 
@@ -9,11 +9,11 @@ import {
 // access, change or remove it, and copy links. ShareDialog is for one file (from the
 // projects page or the canvas), MembersDialog for a team.
 
-type Role = "owner" | "editor" | "commenter";
+type Role = "owner" | "admin" | "editor" | "commenter";
 type Person = { id: string; name: string; email: string; role: Role; via?: "team" | "file"; teamRole?: Role | null };
 type Invite = { id: string; email: string; role: Role };
 
-const LABEL: Record<Role, string> = { owner: "Owner", editor: "Can edit", commenter: "Can view" };
+const LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", editor: "Can edit", commenter: "Can view" };
 
 function Dialog({ title, sub, onClose, children }: { title: React.ReactNode; sub?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -172,7 +172,7 @@ function PendingInvites({ invites, roleOf, canManage, onChange, setError }: { in
 // ---------------------------------------------------------------- one file
 
 export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string; onClose: () => void; onLeft?: () => void }) {
-  const [data, setData] = useState<{ file: string; team: string; role: Role; people: Person[]; invites: Invite[] } | null>(null);
+  const [data, setData] = useState<{ file: string; team: string; role: Role; linkAccess: "invited" | "view"; people: Person[]; invites: Invite[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -184,7 +184,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
     load();
     fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
   }, [load]);
-  const canEdit = data?.role === "owner" || data?.role === "editor";
+  const canEdit = data?.role === "owner" || data?.role === "admin" || data?.role === "editor";
   const change = async (p: Person, value: string) => {
     setError(null);
     const leaving = value === "remove" && p.email.toLowerCase() === me;
@@ -232,7 +232,39 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
         </ul>
       )}
       <footer className="share-foot">
-        <span className="share-muted">Only people with access can open this file.</span>
+        {data ? (
+          <span className="share-general">
+            <span className={`share-general-icon${data.linkAccess === "view" ? " open" : ""}`} aria-hidden>
+              {data.linkAccess === "view" ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" /></svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+              )}
+            </span>
+            {canEdit ? (
+              <span className="share-role share-general-pick">
+                <select
+                  value={data.linkAccess}
+                  aria-label="Who the link is for"
+                  onChange={async (e) => {
+                    const access = e.target.value as "invited" | "view";
+                    setData({ ...data, linkAccess: access });
+                    const r = await setLinkAccess(projectId, access);
+                    if (!r.ok) (setError(r.error), load());
+                  }}
+                >
+                  <option value="invited">Only people invited</option>
+                  <option value="view">Anyone with the link can view</option>
+                </select>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
+              </span>
+            ) : (
+              <span className="share-muted">{data.linkAccess === "view" ? "Anyone with the link can view" : "Only people invited"}</span>
+            )}
+          </span>
+        ) : (
+          <span />
+        )}
         <CopyButton text={typeof location !== "undefined" ? `${location.origin}/p/${projectId}` : ""} label="Copy link" />
       </footer>
     </Dialog>
@@ -255,7 +287,9 @@ export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () =
     fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.email?.toLowerCase() || null), () => {});
   }, [load]);
   const owner = data?.role === "owner";
-  const canInvite = owner || data?.role === "editor";
+  const manager = owner || data?.role === "admin"; // owners and admins manage members; only owners touch owners
+  const canInvite = manager || data?.role === "editor";
+  const grantable: Role[] = owner ? ["owner", "admin", "editor", "commenter"] : manager ? ["admin", "editor", "commenter"] : ["editor", "commenter"];
   const change = async (p: Person, value: string) => {
     setError(null);
     const you = p.email.toLowerCase() === me;
@@ -273,7 +307,7 @@ export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () =
   return (
     <Dialog title={data ? `${data.team} members` : "Members"} sub={data && `${data.members.length} ${data.members.length === 1 ? "member" : "members"}`} onClose={onClose}>
       {canInvite && (
-        <InviteForm roles={owner ? ["editor", "commenter", "owner"] : ["editor", "commenter"]} initial="editor" onInvite={(emails, role) => inviteToTeam(orgId, emails, role).then((r) => (r.ok && load(), r))} />
+        <InviteForm roles={grantable} initial="editor" onInvite={(emails, role) => inviteToTeam(orgId, emails, role).then((r) => (r.ok && load(), r))} />
       )}
       {error && <p className="share-error">{error}</p>}
       <h3 className="share-sub">Members</h3>
@@ -290,9 +324,9 @@ export function MembersDialog({ orgId, onClose }: { orgId: string; onClose: () =
                   <span className="share-name">{p.name}{you && <span className="share-you"> (you)</span>}</span>
                   <span className="share-email">{p.email}</span>
                 </span>
-                {owner || you ? (
+                {(manager && (owner || p.role !== "owner")) || you ? (
                   <RolePicker
-                    roles={owner ? ["owner", "editor", "commenter"] : [p.role]}
+                    roles={manager && (owner || p.role !== "owner") ? grantable : [p.role]}
                     value={p.role}
                     onChange={(v) => change(p, v)}
                     extra={[{ value: "remove", label: you ? "Leave team" : "Remove" }]}

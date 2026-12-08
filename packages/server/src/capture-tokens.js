@@ -79,7 +79,7 @@ export async function checkCaptureToken(q, { token, origin }) {
     `update capture_tokens t set last_used_at = now()
        from projects p
       where t.token_hash = $1 and t.revoked_at is null and t.expires_at > now()
-        and p.id = t.project_id and p.deleted_at is null and project_role_of(p.id, t.user_id) in ('owner', 'editor')
+        and p.id = t.project_id and p.deleted_at is null and project_role_of(p.id, t.user_id) in ('owner', 'admin', 'editor')
       returning t.user_id, t.project_id, t.origin, p.org_id`,
     [sha256hex(token)],
   );

@@ -225,7 +225,7 @@ body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:firs
 .toolbar button:hover { background: var(--tb-hover); }
 .toolbar button[aria-pressed="true"], .toolbar button[aria-pressed="true"]:hover { background: var(--figma-blue); color: #fff; }
 .toolbar button:disabled, .toolbar button:disabled:hover { opacity: 0.35; background: transparent; cursor: default; } /* Tidy, until 2+ are selected */
-body.is-view-only .toolbar .tidy { display: none; }
+body.is-view-only .toolbar .tidy, body.is-comment-only .toolbar .tidy { display: none; }
 .toolbar .divider { align-self: stretch; width: 1px; height: auto; margin: -6px 6px; background: var(--tb-rule); }
 .toolbar .zoom {
   min-width: 52px; height: 38px; display: grid; place-items: center; padding: 0 8px; border-radius: 8px;
@@ -394,7 +394,7 @@ body.sidebar-closed .sidebar-open:active { transform: scale(0.92); }
 }
 
 /* Empty state: only before the first snapshot, explaining how to add the toolbar. */
-body.is-view-only #add-page { display: none; }
+body.is-view-only #add-page, body.is-comment-only #add-page { display: none; }
 
 /* The gliding hover highlight: sits behind the rows and follows the pointer between them. */
 .hover-pill {

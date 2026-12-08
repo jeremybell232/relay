@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { canEdit, caller, HttpError, projectRole, route } from "@/lib/access";
+import { canEdit, caller, HttpError, projectRole, readAccess, route } from "@/lib/access";
 import { broadcast, listSnapshots } from "@/lib/project";
 import { insertSnapshot, verifyHtml } from "@/lib/snapshots";
 import { queuePicture } from "@/lib/pictures";
@@ -8,8 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  const { userId } = await caller(req);
-  await projectRole(id, userId);
+  await readAccess(req, id);
   return NextResponse.json(await listSnapshots(id));
 });
 

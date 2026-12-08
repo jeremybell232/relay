@@ -64,6 +64,8 @@ export const inviteToFile = async (projectId: string, emails: string, role: stri
 export const setFileRole = async (projectId: string, memberId: string, role: string | null) =>
   asUser((userId) => db.tx((q) => sharing.setFileRole(q, { projectId, userId, memberId, role })));
 
+export const setLinkAccess = async (projectId: string, access: "invited" | "view") =>
+  asUser((userId) => db.tx((q) => sharing.setLinkAccess(q, { projectId, userId, access })));
 export const cancelInvite = async (inviteId: string) => asUser((userId) => db.tx((q) => sharing.cancelInvite(q, { inviteId, userId })));
 export const inviteLink = async (inviteId: string) =>
   asUser(async (userId) => {

@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
 import {
   acceptInvite, cancelInvite, declineInvite, fileAccessList, inviteByToken, invitesFor, inviteToFile, inviteToTeam,
-  removeFromTeam, renewInviteLink, setFileRole, setTeamRole, teamPeople,
+  removeFromTeam, renewInviteLink, setFileRole, setLinkAccess, setTeamRole, teamPeople,
 } from "../../../packages/server/src/sharing.js";
 import { checkCaptureToken, createCaptureToken } from "../../../packages/server/src/capture-tokens.js";
-import { duplicateProject, renameProject, trashProject } from "../../../packages/server/src/project-files.js";
+import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "../../../packages/server/src/project-files.js";
 
 async function setup() {
   const db = await freshDb();
@@ -117,4 +117,44 @@ test("file invites: one file only, as editor or viewer; team members aren't invi
   assert.deepEqual(await visible(db, dan), []);
   await rejects(tx(db, (q) => fileAccessList(q, { projectId: project, userId: dan })), 404);
   void org;
+});
+
+test("admins: manage members and invites, delete files for good, but never touch owners", async () => {
+  const { db, alice, bob, carol, dan, org, project } = await setup();
+  await tx(db, (q) => setTeamRole(q, { orgId: org, userId: alice, memberId: bob, role: "admin" }));
+  // Bob, an admin, runs the team...
+  const { results } = await tx(db, (q) => inviteToTeam(q, { orgId: org, userId: bob, emails: "dan@example.com", role: "admin" }));
+  await tx(db, (q) => acceptInvite(q, { inviteId: results[0].inviteId, userId: dan }));
+  await tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: carol, role: "editor" }));
+  await tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: dan, role: "commenter" }));
+  await tx(db, (q) => removeFromTeam(q, { orgId: org, userId: bob, memberId: dan }));
+  await tx(db, (q) => trashProject(q, { projectId: project, userId: bob }));
+  await tx(db, (q) => deleteProjectForever(q, { projectId: project, userId: bob }));
+  // ...but owners are the owners'.
+  await rejects(tx(db, (q) => inviteToTeam(q, { orgId: org, userId: bob, emails: "x@example.com", role: "owner" })), 403);
+  await rejects(tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: carol, role: "owner" })), 403);
+  await rejects(tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: alice, role: "editor" })), 403);
+  await rejects(tx(db, (q) => removeFromTeam(q, { orgId: org, userId: bob, memberId: alice })), 403);
+  // Editors can't invite admins or manage people.
+  await rejects(tx(db, (q) => inviteToTeam(q, { orgId: org, userId: carol, emails: "x@example.com", role: "admin" })), 403);
+  await rejects(tx(db, (q) => setTeamRole(q, { orgId: org, userId: carol, memberId: bob, role: "editor" })), 403);
+  // Admin sits between owner and editor.
+  const [{ role }] = await db.q("select least('admin'::org_role, 'editor'::org_role) as role");
+  assert.equal(role, "admin");
+  const { members } = await tx(db, (q) => teamPeople(q, { orgId: org, userId: bob }));
+  assert.deepEqual(members.map((m) => m.role), ["owner", "admin", "editor"]);
+});
+
+test("link access: editors choose who the file's link is for", async () => {
+  const { db, bob, carol, dan, project } = await setup();
+  assert.equal((await tx(db, (q) => fileAccessList(q, { projectId: project, userId: bob }))).linkAccess, "invited");
+  await rejects(tx(db, (q) => setLinkAccess(q, { projectId: project, userId: carol, access: "view" })), 403);
+  await rejects(tx(db, (q) => setLinkAccess(q, { projectId: project, userId: dan, access: "view" })), 404);
+  await rejects(tx(db, (q) => setLinkAccess(q, { projectId: project, userId: bob, access: "edit" })), 400);
+  await tx(db, (q) => setLinkAccess(q, { projectId: project, userId: bob, access: "view" }));
+  assert.equal((await tx(db, (q) => fileAccessList(q, { projectId: project, userId: carol }))).linkAccess, "view");
+  // The link doesn't make it show up for anyone, or give them a role.
+  assert.deepEqual(await visible(db, dan), []);
+  const [{ role }] = await db.q("select project_role_of($1, $2) as role", [project, dan]);
+  assert.equal(role, null);
 });

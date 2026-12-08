@@ -2,7 +2,8 @@
 // do, remove them, and accept or decline invites. Each function takes a query function
 // (one transaction) and checks the caller's role itself, like the rest of the server code.
 //
-// Roles: owner, editor ("can edit"), commenter ("can view"). Your role in a file is the
+// Roles, most able first: owner, admin (all an owner can do but make, change or remove
+// owners), editor ("can edit"), commenter ("can view", and comment). Your role in a file is the
 // more able of your team role and your role on that file (project_role_of in the
 // sharing migration).
 
@@ -10,9 +11,10 @@ import { createHash, randomBytes } from "node:crypto";
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[0-9a-f-]{36}$/;
-const ROLES = ["owner", "editor", "commenter"];
+const ROLES = ["owner", "admin", "editor", "commenter"];
 const rank = (r) => (r ? ROLES.indexOf(r) : 99); // smaller is more able
-const canEdit = (role) => role === "owner" || role === "editor";
+const canEdit = (role) => role === "owner" || role === "admin" || role === "editor";
+const canManage = (role) => role === "owner" || role === "admin"; // members, their roles, removing them
 const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,7 +38,7 @@ async function teamRole(q, orgId, userId) {
 async function fileAccess(q, projectId, userId) {
   if (!ID.test(String(projectId))) throw fail(404, "No such file");
   const [row] = await q(
-    `select project_role_of(p.id, $2) as role, p.org_id, p.name, o.name as team
+    `select project_role_of(p.id, $2) as role, p.org_id, p.name, p.link_access, o.name as team
        from projects p join orgs o on o.id = p.org_id
       where p.id = $1 and p.deleted_at is null`,
     [projectId, userId],
@@ -73,7 +75,7 @@ export async function teamPeople(q, { orgId, userId }) {
     `select m.user_id as id, coalesce(nullif(p.name, ''), split_part(p.email, '@', 1)) as name, p.email, m.role
        from memberships m join profiles p on p.id = m.user_id
       where m.org_id = $1
-      order by array_position(array['owner','editor','commenter']::org_role[], m.role), lower(coalesce(p.name, p.email))`,
+      order by array_position(array['owner','admin','editor','commenter']::org_role[], m.role), lower(coalesce(p.name, p.email))`,
     [orgId],
   );
   const invites = await q(
@@ -85,12 +87,12 @@ export async function teamPeople(q, { orgId, userId }) {
   return { team: me.name, role: me.role, members, invites: canEdit(me.role) ? invites : [] };
 }
 
-/** Invites people to a team. Owners and editors can; only owners can invite owners. */
+/** Invites people to a team. Anyone who can edit can, as far as their own role: editors invite editors and viewers, admins up to admins, owners anyone. */
 export async function inviteToTeam(q, { orgId, userId, emails, role }) {
   const me = await teamRole(q, orgId, userId);
   if (!ROLES.includes(role)) throw fail(400, "Pick what they can do");
   if (!canEdit(me.role)) throw fail(403, "Only people who can edit can invite others");
-  if (role === "owner" && me.role !== "owner") throw fail(403, "Only owners can invite owners");
+  if (rank(role) < rank(me.role)) throw fail(403, me.role === "admin" ? "Only owners can invite owners" : "Only owners and admins can invite admins");
   const list = parseEmails(emails);
   const members = new Set((await q("select lower(p.email) as email from memberships m join profiles p on p.id = m.user_id where m.org_id = $1", [orgId])).map((r) => r.email));
   const already = list.filter((e) => members.has(e)).map((email) => ({ email, status: "member" }));
@@ -98,23 +100,25 @@ export async function inviteToTeam(q, { orgId, userId, emails, role }) {
   return { team: me.name, results: [...already, ...sent] };
 }
 
-/** Changes a member's role (owners only); a team always keeps an owner. */
+/** Changes a member's role (owners and admins; only owners touch owners); a team always keeps an owner. */
 export async function setTeamRole(q, { orgId, userId, memberId, role }) {
   const me = await teamRole(q, orgId, userId);
-  if (me.role !== "owner") throw fail(403, "Only owners can change what people can do");
+  if (!canManage(me.role)) throw fail(403, "Only owners and admins can change what people can do");
   if (!ROLES.includes(role)) throw fail(400, "Pick what they can do");
   const [them] = await q("select role from memberships where org_id = $1 and user_id = $2 for update", [orgId, memberId]);
   if (!them) throw fail(404, "They aren't on this team");
+  if (me.role !== "owner" && (them.role === "owner" || role === "owner")) throw fail(403, "Only owners can make, change or remove owners");
   if (them.role === "owner" && role !== "owner") await keepAnOwner(q, orgId);
   await q("update memberships set role = $3 where org_id = $1 and user_id = $2", [orgId, memberId, role]);
 }
 
-/** Removes someone from a team (owners), or leaves it (anyone). */
+/** Removes someone from a team (owners and admins; only owners remove owners), or leaves it (anyone). */
 export async function removeFromTeam(q, { orgId, userId, memberId }) {
   const me = await teamRole(q, orgId, userId);
-  if (memberId !== userId && me.role !== "owner") throw fail(403, "Only owners can remove people");
+  if (memberId !== userId && !canManage(me.role)) throw fail(403, "Only owners and admins can remove people");
   const [them] = await q("select role from memberships where org_id = $1 and user_id = $2 for update", [orgId, memberId]);
   if (!them) throw fail(404, "They aren't on this team");
+  if (memberId !== userId && them.role === "owner" && me.role !== "owner") throw fail(403, "Only owners can make, change or remove owners");
   if (them.role === "owner") await keepAnOwner(q, orgId);
   await q("delete from memberships where org_id = $1 and user_id = $2", [orgId, memberId]);
 }
@@ -155,7 +159,15 @@ export async function fileAccessList(q, { projectId, userId }) {
       )
     : [];
   const list = [...people.values()].sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
-  return { file: f.name, team: f.team, orgId: f.org_id, role: f.role, people: list, invites };
+  return { file: f.name, team: f.team, orgId: f.org_id, role: f.role, linkAccess: f.link_access, people: list, invites };
+}
+
+/** Who the file's link opens it for: "invited" (people with access) or "view" (anyone, to view). Editors decide. */
+export async function setLinkAccess(q, { projectId, userId, access }) {
+  const f = await fileAccess(q, projectId, userId);
+  if (access !== "invited" && access !== "view") throw fail(400, "Pick who the link is for");
+  if (!canEdit(f.role)) throw fail(403, "Only people who can edit this file can change who its link is for");
+  await q("update projects set link_access = $2 where id = $1", [projectId, access]);
 }
 
 /** Invites people to one file, as editors or viewers. Anyone who can edit it can. */
