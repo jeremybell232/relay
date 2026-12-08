@@ -119,12 +119,14 @@
     <div id="tip" class="tip" role="tooltip" hidden></div>
     <div id="toast" class="toast" role="status" hidden></div>
 
-    <div id="menu" class="menu" role="menu" hidden>
+    <div id="menu" class="menu" role="menu" tabindex="-1" hidden>
       <button data-action="rename" role="menuitem">Rename</button>
+      <hr />
       <button data-action="cut" role="menuitem">Cut <kbd>⌘X</kbd></button>
       <button data-action="copy" role="menuitem">Copy <kbd>⌘C</kbd></button>
       <button data-action="duplicate" role="menuitem">Duplicate <kbd>⌘D</kbd></button>
       <button data-action="copy-link" role="menuitem">Copy link</button>
+      <hr />
       <button data-action="delete" class="danger" role="menuitem">Delete <kbd>⌫</kbd></button>
     </div>
 

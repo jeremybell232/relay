@@ -1802,13 +1802,29 @@ function openMenu(x, y, kind, id) {
   del.disabled = kind === "page" && doc.pages.length < 2; // there's always a page
   del.title = del.disabled ? "The only page can't be deleted" : "";
   del.querySelector("kbd").hidden = kind === "page"; // ⌫ deletes selected frames and annotations, not pages
+  // A divider only between two groups that both show something.
+  let seen = false;
+  let rule = null;
+  for (const el of menu.children) {
+    if (el.localName === "hr") {
+      el.hidden = true;
+      if (seen) rule = el;
+      seen = false;
+    } else if (!el.hidden) {
+      if (rule) rule.hidden = false;
+      rule = null;
+      seen = true;
+    }
+  }
   menu.hidden = false;
   // Keep the menu on screen near the edges.
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
   menu.style.left = `${Math.min(x, innerWidth - w - 8)}px`;
   menu.style.top = `${Math.min(y, innerHeight - h - 8)}px`;
-  menu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
+  // The menu itself takes focus (for Escape and Tab), not its first item, which would
+  // look picked before the pointer reaches it.
+  menu.focus({ preventScroll: true });
 }
 function closeMenu() {
   menu.hidden = true;

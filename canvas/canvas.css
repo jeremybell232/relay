@@ -183,20 +183,24 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
 body.is-view-only .toolbar [data-tool], body.is-view-only .toolbar .divider:first-of-type { display: none; }
 
 /* ---- context menu */
+/* Dark, like the projects page's right-click menu (apps/web .dash-ctx). */
 .menu {
-  position: fixed; z-index: 10; min-width: 160px; padding: 4px; border-radius: var(--radius);
-  background: var(--card); border: 1px solid var(--border); box-shadow: 0 8px 24px #0000001f;
+  position: fixed; z-index: 10; min-width: 200px; padding: 4px; border-radius: 8px; outline: none;
+  background: #1e1e1e; color: #fff; box-shadow: 0 8px 24px #0000003d, 0 0 0 0.5px #00000080;
 }
 .menu[hidden] { display: none; }
 .menu button {
-  width: 100%; height: 32px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between;
-  border: 0; border-radius: 6px; background: none; color: var(--foreground); font: 500 13px var(--font-sans);
-  cursor: pointer; text-align: left; transition: background var(--dur-fast);
+  width: 100%; height: 28px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  border: 0; border-radius: 4px; background: none; color: inherit; font: 400 13px var(--font-sans);
+  cursor: default; text-align: left;
 }
-.menu button:hover, .menu button:focus-visible { background: var(--accent); outline: none; }
-.menu button.danger { color: #dc2626; }
-.menu button[hidden], .menu kbd[hidden] { display: none; }
-.menu button:disabled { opacity: 0.4; cursor: default; background: none; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: #0d99ff; outline: none; }
+.menu button.danger:hover:not(:disabled), .menu button.danger:focus-visible { background: #d92d20; }
+.menu button kbd { font: inherit; color: #ffffff80; }
+.menu button:hover kbd, .menu button:focus-visible kbd { color: #ffffffcc; }
+.menu button[hidden], .menu kbd[hidden], .menu hr[hidden] { display: none; }
+.menu button:disabled { opacity: 0.4; }
+.menu hr { margin: 4px 6px; border: 0; border-top: 1px solid #ffffff24; }
 
 /* ---- chrome: Figma-flavoured. A floating tool bar bottom centre, dark tooltips
    with the shortcut. */
