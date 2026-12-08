@@ -8,14 +8,16 @@ import { deleteProjectForever, duplicateProject, renameProject, trashProject } f
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
 
-export async function createTeam(form: FormData) {
+// Returns the new team's id, so the page can switch to it.
+export async function createTeam(form: FormData): Promise<string | null> {
   const name = String(form.get("name") || "").trim().slice(0, 80);
-  if (!name) return;
+  if (!name) return null;
   const supabase = await supabaseForUser();
   const suffix = Math.random().toString(36).slice(2, 6);
-  const { error } = await supabase.rpc("create_org", { org_name: name, org_slug: `${slugify(name)}-${suffix}` });
+  const { data, error } = await supabase.rpc("create_org", { org_name: name, org_slug: `${slugify(name)}-${suffix}` });
   if (error) throw new Error(error.message);
   revalidatePath("/projects");
+  return (data as any)?.id ?? null;
 }
 
 // Returns the new project's id; the page then opens it with a full page load. (A

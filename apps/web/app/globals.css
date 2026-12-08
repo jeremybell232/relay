@@ -122,21 +122,27 @@ body:has(.dash) { background: var(--card); }
 .dash-nav button.on { background: #e6e6e6; font-weight: 500; }
 .dash-nav button svg { color: var(--muted); }
 .dash-team { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.dash-team-name { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; font-weight: 500; }
-.dash-team-name svg { color: var(--muted); flex: none; }
-.dash-team-name span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The team picker: like the account menu, one team at a time, with + New team. */
+.dash-teampick { position: relative; margin-bottom: 2px; }
+.dash-teampick summary { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px 0 10px; border-radius: 6px; font-weight: 500; letter-spacing: -0.005em; transition: background 120ms; }
+.dash-teampick summary:hover, .dash-teampick[open] summary { background: #ebebeb; }
+.dash-teampick summary svg { flex: none; color: var(--muted); }
+.dash-teampick summary svg:last-child { transition: transform 150ms; }
+.dash-teampick[open] summary svg:last-child { transform: rotate(180deg); }
+.dash-teampick .dash-menu { top: 36px; min-width: 240px; }
+.dash-menu button.dash-menu-sep { margin-top: 9px; position: relative; }
+.dash-menu button.dash-menu-sep::before { content: ""; position: absolute; top: -5px; left: -4px; right: -4px; height: 1px; background: #0000000d; }
+.dash-menu-check { flex: none; display: grid; place-items: center; width: 16px; margin-right: 8px; color: var(--muted); }
+.dash-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-menu-hint { flex: none; margin-left: 12px; color: var(--muted); font-size: 12px; }
+.dash-menu .dash-menu-form { display: flex; align-items: center; gap: 4px; height: 34px; margin: 9px 0 0; padding: 0 3px 0 10px; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); position: relative; }
+.dash-menu .dash-menu-form::before { content: ""; position: absolute; top: -5px; left: -4px; right: -4px; height: 1px; background: #0000000d; }
+.dash-menu .dash-menu-form input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--fg); font-size: 13px; }
+.dash-menu .dash-menu-form button { flex: none; width: auto; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--fg); color: #fff; font-size: 12px; font-weight: 500; justify-content: center; }
+.dash-menu .dash-menu-form button:hover { background: #000; }
+.dash-menu .dash-menu-form:has(input:placeholder-shown) button { opacity: 0.35; pointer-events: none; }
 .dash-badge { margin-left: auto; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 400; text-transform: capitalize; }
 
-.dash-newteam { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.dash-newteam summary { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; color: var(--muted); transition: background 120ms, color 120ms; }
-.dash-newteam summary:hover, .dash-newteam[open] summary { background: #ececec; color: var(--fg); }
-/* One quiet field with its button inside, like the search box. */
-.dash-newteam form { display: flex; align-items: center; gap: 4px; margin: 6px 0 0; height: 34px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--card); box-shadow: 0 0 0 1px var(--border); transition: box-shadow 120ms; }
-.dash-newteam form:focus-within { box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, var(--border)), 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
-.dash-newteam input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--fg); font-size: 13px; }
-.dash-newteam input::placeholder { color: #a3a3a3; }
-.dash-newteam button { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 120ms; }
-.dash-newteam form:has(input:placeholder-shown) button { opacity: 0.35; pointer-events: none; }
 
 .dash-tip {
   margin-top: auto; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;

@@ -30,6 +30,7 @@ const I = {
   inbox: <path d="M22 12h-6l-2 3h-4l-2-3H2m3.45-6.89L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z" />,
   user: <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />,
   minus: <path d="M5 12h14" />,
+  check: <path d="M20 6 9 17l-5-5" />,
   puzzle: <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />,
 };
 const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
@@ -57,9 +58,36 @@ const ago = (iso: string) => {
   return rtf.format(-Math.floor(s / (86400 * 365)), "year");
 };
 
+const ROLE_NAME: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };
+
 export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
   const [sharing, setSharing] = useState<string | null>(null); // a file's id
   const [members, setMembers] = useState<string | null>(null); // a team's id
+  // The sidebar shows one team at a time; which one is remembered on this device.
+  const [picked, setPicked] = useState<string | null>(null);
+  const pickTeam = (id: string) => (setPicked(id), localStorage.setItem("relay:team", id));
+  useEffect(() => setPicked((p) => p ?? localStorage.getItem("relay:team")), []);
+  const [addingTeam, setAddingTeam] = useState(false);
+  const teamPick = useRef<HTMLDetailsElement>(null);
+  const closeMenus = () => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => (d.open = false));
+  // The sidebar's menus close when you click elsewhere or press Escape.
+  useEffect(() => {
+    const away = (e: PointerEvent) => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => !d.contains(e.target as Node) && (d.open = false));
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeMenus();
+    addEventListener("pointerdown", away);
+    addEventListener("keydown", esc);
+    return () => (removeEventListener("pointerdown", away), removeEventListener("keydown", esc));
+  }, []);
+  const addTeam = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const id = await createTeam(new FormData(e.currentTarget));
+    closeMenus();
+    if (!id) return;
+    router.refresh();
+    pickTeam(id);
+    setView(id);
+    history.replaceState(null, "", `/projects?team=${id}`);
+  };
   const [inviteTo, setInviteTo] = useState<string | null>(null); // a team's id, straight to inviting
   // The sidebar's "Add members" card, until you hide it (kept per browser).
   const [inviteCard, setInviteCard] = useState(false);
@@ -181,13 +209,14 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const team = params.get("team");
-    if (team && teams.some((t) => t.id === team)) setView(team);
+    if (team && teams.some((t) => t.id === team)) (setView(team), setPicked(team));
     if (params.has("trash")) setView("trash");
     if (params.has("shared")) setView("shared");
     if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
   }, [teams]);
   const go = (v: string) => {
     setView(v);
+    if (teams.some((t) => t.id === v)) pickTeam(v);
     history.replaceState(null, "", v === "recents" ? "/projects" : v === "trash" ? "/projects?trash" : v === "shared" ? "/projects?shared" : `/projects?team=${v}`);
   };
   const pickLayout = (l: "grid" | "list") => {
@@ -207,6 +236,8 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   }, []);
 
   const team = teams.find((t) => t.id === view);
+  // The team in the sidebar: the one you're looking at, else the last one you picked here.
+  const current = teams.find((t) => t.id === picked) ?? teams[0] ?? null;
   const inTrash = view === "trash";
   const inShared = view === "shared";
   const anyShared = projects.some((p) => p.shared && !p.deletedAt);
@@ -218,9 +249,9 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       .sort((a, b) => (inTrash ? Date.parse(b.deletedAt!) - Date.parse(a.deletedAt!) : 0));
   }, [projects, team, query, inTrash, inShared]);
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
-  const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
+  const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : [current, ...teams].find((t) => t && t.role !== "commenter");
   // Who "Invite members" invites to: the team you're looking at, or your first team, if you can invite there.
-  const inviteTeam = [team, ...teams].find((t) => t && t.role !== "commenter") ?? null;
+  const inviteTeam = current && current.role !== "commenter" ? current : null;
   const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : inShared ? "Shared with me" : team ? team.name : "Recents";
   const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
@@ -259,20 +290,46 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
           )}
         </nav>
 
-        {teams.map((t) => (
-          <nav className="dash-nav dash-team" key={t.id}>
-            <div className="dash-team-name">
-              <Icon name="users" /> <span>{t.name}</span>
-              <span className="dash-badge">{t.role}</span>
+        {/* One team at a time: pick it here, like the account menu, or make a new one. */}
+        <div className="dash-team">
+          <details className="dash-teampick" ref={teamPick} onToggle={(e) => !e.currentTarget.open && setAddingTeam(false)}>
+            <summary>
+              <Icon name="users" />
+              <span className="dash-account-name">{current ? current.name : "Make a team"}</span>
+              <Icon name="chevron" size={14} />
+            </summary>
+            <div className="dash-menu" role="menu">
+              {teams.map((t) => (
+                <button key={t.id} role="menuitemradio" aria-checked={t.id === current?.id} onClick={() => (closeMenus(), go(t.id))}>
+                  <span className="dash-menu-check">{t.id === current?.id && <Icon name="check" size={14} />}</span>
+                  <span className="dash-menu-label">{t.name}</span>
+                  <span className="dash-menu-hint">{ROLE_NAME[t.role] ?? t.role}</span>
+                </button>
+              ))}
+              {addingTeam ? (
+                <form className="dash-menu-form" onSubmit={addTeam}>
+                  <input name="name" placeholder="Team name" required aria-label="Team name" autoFocus autoComplete="off" />
+                  <button>Create</button>
+                </form>
+              ) : (
+                <button className={teams.length ? "dash-menu-sep" : ""} onClick={() => setAddingTeam(true)}>
+                  <span className="dash-menu-check"><Icon name="plus" size={14} /></span>
+                  <span className="dash-menu-label">New team</span>
+                </button>
+              )}
             </div>
-            <button className={view === t.id ? "on" : ""} onClick={() => go(t.id)}>
-              <Icon name="files" /> Files
-            </button>
-            <button onClick={() => setMembers(t.id)}>
-              <Icon name="users" /> Members
-            </button>
-          </nav>
-        ))}
+          </details>
+          {current && (
+            <nav className="dash-nav">
+              <button className={view === current.id ? "on" : ""} onClick={() => go(current.id)}>
+                <Icon name="files" /> Files
+              </button>
+              <button onClick={() => setMembers(current.id)}>
+                <Icon name="users" /> Members
+              </button>
+            </nav>
+          )}
+        </div>
 
         {!!teams.length && (
           <nav className="dash-nav dash-trash">
@@ -281,16 +338,6 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             </button>
           </nav>
         )}
-
-        <details className="dash-newteam" onToggle={(e) => e.currentTarget.open && e.currentTarget.querySelector("input")?.focus()}>
-          <summary>
-            <Icon name="plus" /> New team
-          </summary>
-          <form action={createTeam}>
-            <input name="name" placeholder="Team name" required aria-label="Team name" />
-            <button>Create</button>
-          </form>
-        </details>
 
         {inviteCard && inviteTeam && (
           <section className="dash-invitecard" aria-label="Add members to your team">
@@ -347,7 +394,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
           <div className="dash-empty">
             <h2>Create your first team</h2>
             <p>Projects live in a team. You can invite people to it later.</p>
-            <form action={createTeam}>
+            <form onSubmit={addTeam}>
               <input name="name" placeholder="Team name" required aria-label="Team name" />
               <button className="dash-new">Create team</button>
             </form>
