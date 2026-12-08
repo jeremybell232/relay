@@ -214,6 +214,7 @@ function CopyButton({ text, label, get, className = "share-text-btn" }: { text?:
 // The invite step: email, role, a note on what that role means, Cancel / Send invite.
 // Sending closes it, and a snackbar confirms; when an email couldn't go out, the
 // snackbar offers the invite link to send yourself.
+const INVITED = "relay:invited";
 function confirmInvites(results: Invited[]) {
   const emailed = results.filter((s) => s.status === "invited" && s.emailed);
   const unsent = results.filter((s) => s.status === "invited" && !s.emailed);
@@ -246,9 +247,11 @@ function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, 
     const r = await onInvite(emails, role);
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    // Done: close, and say what happened in a snackbar.
+    // Done: close, say what happened in a snackbar, and tell open pages (a team's
+    // settings) to show the new invites, wherever this was sent from.
     onDone();
     confirmInvites(r.value);
+    dispatchEvent(new CustomEvent(INVITED));
   };
 
   return (
@@ -583,6 +586,12 @@ export function TeamSettings({ orgId, onChanged }: { orgId: string; onChanged: (
     setError(null);
     setQuery(null);
     load();
+  }, [load]);
+  // Invites sent from elsewhere (the sidebar's "Invite members") show up here too.
+  useEffect(() => {
+    const reload = () => void load();
+    addEventListener(INVITED, reload);
+    return () => removeEventListener(INVITED, reload);
   }, [load]);
 
   if (!data) return <div className="tset">{error ? <p className="share-error">{error}</p> : <p className="share-muted">Loading…</p>}</div>;
