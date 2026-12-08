@@ -19,13 +19,13 @@ const LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", editor: "E
 const TEAM_DESC: Record<Role, string> = {
   owner: "Full control of the team, including its owners",
   admin: "Can manage members, files and team settings",
-  editor: "Can create and edit files",
+  editor: "Can create, edit, comment on and annotate files",
   commenter: "Can only view and comment on files",
 };
 const FILE_DESC: Record<Role, string> = {
   owner: TEAM_DESC.owner,
   admin: TEAM_DESC.admin,
-  editor: "Can edit this file",
+  editor: "Can edit, comment on and annotate this file",
   commenter: "Can only view and comment on this file",
 };
 const options = (roles: Role[], desc: Record<Role, string>): Option[] => roles.map((r) => ({ value: r, label: LABEL[r], desc: desc[r] }));
@@ -273,7 +273,7 @@ function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, 
         </label>
         <div className="share-label">
           <span>Role</span>
-          <Select variant="field" label="Role" options={options(roles, desc)} value={role} onChange={(v) => setRole(v as Role)} />
+          <Select variant="field" label="Role" options={options(roles, desc)} value={role} onChange={(v) => setRole(v as Role)} disabled={roles.length === 1} />
         </div>
         <Info>{note(role)}</Info>
         {error && <p className="share-error">{error}</p>}
@@ -367,7 +367,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
       <InviteStep
         title="Invite to this file"
         sub={`Send an email invite to open “${data.file}”.`}
-        roles={["editor", "commenter"]}
+        roles={["editor"]}
         desc={FILE_DESC}
         initial="editor"
         note={() => <>They'll see only this file, not the rest of {data.team}. To give someone every file, invite them to the team instead.</>}
@@ -395,7 +395,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
                       {p.via === "file" && (canEdit || you) ? (
                         <Select
                           label={`What ${p.name} can do`}
-                          options={[...options(canEdit ? ["editor", "commenter"] : [p.role], FILE_DESC), { value: "remove", label: you ? "Leave file" : "Remove", danger: true }]}
+                          options={[...options(["editor"], FILE_DESC), { value: "remove", label: you ? "Leave file" : "Remove", danger: true }]}
                           value={p.role}
                           onChange={(v) => change(p, v)}
                         />
@@ -478,7 +478,7 @@ export function MembersDialog({ orgId, onClose, inviteFirst }: { orgId: string; 
   const owner = data?.role === "owner";
   const manager = owner || data?.role === "admin"; // owners and admins manage members; only owners touch owners
   const canInvite = manager || data?.role === "editor";
-  const grantable: Role[] = owner ? ["owner", "admin", "editor", "commenter"] : manager ? ["admin", "editor", "commenter"] : ["editor", "commenter"];
+  const grantable: Role[] = owner ? ["owner", "admin", "editor"] : manager ? ["admin", "editor"] : ["editor"];
   const change = async (p: Person, value: string) => {
     setError(null);
     const you = p.email.toLowerCase() === me;
@@ -603,7 +603,7 @@ export function TeamSettings({ orgId, onChanged }: { orgId: string; onChanged: (
   const owner = data.role === "owner";
   const manager = owner || data.role === "admin";
   const canInvite = manager || data.role === "editor";
-  const grantable: Role[] = owner ? ["owner", "admin", "editor", "commenter"] : manager ? ["admin", "editor", "commenter"] : ["editor", "commenter"];
+  const grantable: Role[] = owner ? ["owner", "admin", "editor"] : manager ? ["admin", "editor"] : ["editor"];
   const q = (query || "").trim().toLowerCase();
   const match = (s: string) => !q || s.toLowerCase().includes(q);
   const members = data.members.filter((p) => match(p.name) || match(p.email));

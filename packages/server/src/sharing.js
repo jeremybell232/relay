@@ -3,7 +3,9 @@
 // (one transaction) and checks the caller's role itself, like the rest of the server code.
 //
 // Roles, most able first: owner, admin (all an owner can do but make, change or remove
-// owners), editor ("can edit"), commenter ("can view", and comment). Your role in a file is the
+// owners), editor (edits, comments and annotates). Commenter ("can view") is no longer given:
+// the one-member-role migration made those people editors; the canvas still has a
+// comment-only mode for people who open a file by its link. Your role in a file is the
 // more able of your team role and your role on that file (project_role_of in the
 // sharing migration).
 
@@ -12,6 +14,7 @@ import { createHash, randomBytes } from "node:crypto";
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[0-9a-f-]{36}$/;
 const ROLES = ["owner", "admin", "editor", "commenter"];
+const GRANTABLE = ["owner", "admin", "editor"]; // what invites and role changes can give
 const rank = (r) => (r ? ROLES.indexOf(r) : 99); // smaller is more able
 const canEdit = (role) => role === "owner" || role === "admin" || role === "editor";
 const canManage = (role) => role === "owner" || role === "admin"; // members, their roles, removing them
@@ -109,7 +112,7 @@ export async function setTeamLinkAccess(q, { orgId, userId, access }) {
 /** Invites people to a team. Anyone who can edit can, as far as their own role: editors invite editors and viewers, admins up to admins, owners anyone. */
 export async function inviteToTeam(q, { orgId, userId, emails, role }) {
   const me = await teamRole(q, orgId, userId);
-  if (!ROLES.includes(role)) throw fail(400, "Pick what they can do");
+  if (!GRANTABLE.includes(role)) throw fail(400, "Pick what they can do");
   if (!canEdit(me.role)) throw fail(403, "Only people who can edit can invite others");
   if (rank(role) < rank(me.role)) throw fail(403, me.role === "admin" ? "Only owners can invite owners" : "Only owners and admins can invite admins");
   const list = parseEmails(emails);
@@ -123,7 +126,7 @@ export async function inviteToTeam(q, { orgId, userId, emails, role }) {
 export async function setTeamRole(q, { orgId, userId, memberId, role }) {
   const me = await teamRole(q, orgId, userId);
   if (!canManage(me.role)) throw fail(403, "Only owners and admins can change what people can do");
-  if (!ROLES.includes(role)) throw fail(400, "Pick what they can do");
+  if (!GRANTABLE.includes(role)) throw fail(400, "Pick what they can do");
   const [them] = await q("select role from memberships where org_id = $1 and user_id = $2 for update", [orgId, memberId]);
   if (!them) throw fail(404, "They aren't on this team");
   if (me.role !== "owner" && (them.role === "owner" || role === "owner")) throw fail(403, "Only owners can make, change or remove owners");
@@ -192,7 +195,7 @@ export async function setLinkAccess(q, { projectId, userId, access }) {
 /** Invites people to one file, as editors or viewers. Anyone who can edit it can. */
 export async function inviteToFile(q, { projectId, userId, emails, role }) {
   const f = await fileAccess(q, projectId, userId);
-  if (role !== "editor" && role !== "commenter") throw fail(400, "Pick what they can do");
+  if (role !== "editor") throw fail(400, "Pick what they can do");
   if (!canEdit(f.role)) throw fail(403, "Only people who can edit this file can share it");
   const list = parseEmails(emails);
   const able = await q(
@@ -212,7 +215,7 @@ export async function inviteToFile(q, { projectId, userId, emails, role }) {
  */
 export async function setFileRole(q, { projectId, userId, memberId, role }) {
   const f = await fileAccess(q, projectId, userId);
-  if (role != null && role !== "editor" && role !== "commenter") throw fail(400, "Pick what they can do");
+  if (role != null && role !== "editor") throw fail(400, "Pick what they can do");
   if (!(memberId === userId && role == null) && !canEdit(f.role)) throw fail(403, "Only people who can edit this file can change who it's shared with");
   const [row] = await q("select role from project_members where project_id = $1 and user_id = $2", [projectId, memberId]);
   if (!row) throw fail(404, "Their access comes from the team. Change it in the team's members.");

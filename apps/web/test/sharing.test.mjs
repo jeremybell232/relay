@@ -49,7 +49,7 @@ test("team invites: editors invite, only owners invite owners; accepting joins t
 
 test("inviting again renews the link; invites can be taken back or declined", async () => {
   const { db, alice, carol, dan, org } = await setup();
-  const first = (await tx(db, (q) => inviteToTeam(q, { orgId: org, userId: alice, emails: "dan@example.com", role: "commenter" }))).results[0];
+  const first = (await tx(db, (q) => inviteToTeam(q, { orgId: org, userId: alice, emails: "dan@example.com", role: "admin" }))).results[0];
   const again = (await tx(db, (q) => inviteToTeam(q, { orgId: org, userId: alice, emails: "dan@example.com", role: "editor" }))).results[0];
   assert.equal(again.inviteId, first.inviteId, "one open invite per person");
   assert.equal(await inviteByToken(db.q, first.token), null, "the old link stops working");
@@ -80,9 +80,10 @@ test("roles: owners change them and remove people; anyone can leave; a team keep
   await tx(db, (q) => setTeamRole(q, { orgId: org, userId: alice, memberId: alice, role: "owner" }));
 });
 
-test("file invites: one file only, as editor or viewer; team members aren't invited twice", async () => {
+test("file invites: one file only, as editor; team members aren't invited twice", async () => {
   const { db, alice, bob, carol, dan, org, project, other } = await setup();
-  await rejects(tx(db, (q) => inviteToFile(q, { projectId: project, userId: carol, emails: "dan@example.com", role: "commenter" })), 403);
+  await rejects(tx(db, (q) => inviteToFile(q, { projectId: project, userId: carol, emails: "dan@example.com", role: "editor" })), 403);
+  await rejects(tx(db, (q) => inviteToFile(q, { projectId: project, userId: bob, emails: "dan@example.com", role: "commenter" })), 400);
   await rejects(tx(db, (q) => inviteToFile(q, { projectId: project, userId: bob, emails: "dan@example.com", role: "owner" })), 400);
   const { results } = await tx(db, (q) => inviteToFile(q, { projectId: project, userId: bob, emails: "dan@example.com alice@example.com carol@example.com", role: "editor" }));
   assert.deepEqual(results.map((r) => [r.email, r.status]), [["alice@example.com", "member"], ["dan@example.com", "invited"], ["carol@example.com", "invited"]]);
@@ -109,11 +110,11 @@ test("file invites: one file only, as editor or viewer; team members aren't invi
   assert.equal(await tx(db, (q) => renameProject(q, { projectId: project, userId: dan, name: "Checkout 2" })), "Checkout 2");
   await rejects(tx(db, (q) => trashProject(q, { projectId: project, userId: dan })), 403);
   await rejects(tx(db, (q) => duplicateProject(q, { projectId: project, userId: dan })), 403);
-  // Down to viewer, then removed; and people can remove themselves.
-  await tx(db, (q) => setFileRole(q, { projectId: project, userId: bob, memberId: dan, role: "commenter" }));
-  await rejects(checkCaptureToken(db.q, { token, origin: "https://example.com" }), 401);
-  await rejects(tx(db, (q) => setFileRole(q, { projectId: project, userId: bob, memberId: alice, role: "commenter" })), 404);
+  // No viewer role to give; people can remove themselves, and their capture tokens stop.
+  await rejects(tx(db, (q) => setFileRole(q, { projectId: project, userId: bob, memberId: dan, role: "commenter" })), 400);
+  await rejects(tx(db, (q) => setFileRole(q, { projectId: project, userId: bob, memberId: alice, role: "editor" })), 404);
   await tx(db, (q) => setFileRole(q, { projectId: project, userId: dan, memberId: dan, role: null }));
+  await rejects(checkCaptureToken(db.q, { token, origin: "https://example.com" }), 401);
   assert.deepEqual(await visible(db, dan), []);
   await rejects(tx(db, (q) => fileAccessList(q, { projectId: project, userId: dan })), 404);
   void org;
@@ -126,7 +127,9 @@ test("admins: manage members and invites, delete files for good, but never touch
   const { results } = await tx(db, (q) => inviteToTeam(q, { orgId: org, userId: bob, emails: "dan@example.com", role: "admin" }));
   await tx(db, (q) => acceptInvite(q, { inviteId: results[0].inviteId, userId: dan }));
   await tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: carol, role: "editor" }));
-  await tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: dan, role: "commenter" }));
+  await rejects(tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: dan, role: "commenter" })), 400);
+  await rejects(tx(db, (q) => inviteToTeam(q, { orgId: org, userId: bob, emails: "y@example.com", role: "commenter" })), 400);
+  await tx(db, (q) => setTeamRole(q, { orgId: org, userId: bob, memberId: dan, role: "editor" }));
   await tx(db, (q) => removeFromTeam(q, { orgId: org, userId: bob, memberId: dan }));
   await tx(db, (q) => trashProject(q, { projectId: project, userId: bob }));
   await tx(db, (q) => deleteProjectForever(q, { projectId: project, userId: bob }));

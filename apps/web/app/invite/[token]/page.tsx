@@ -6,7 +6,7 @@ import { InviteAnswer } from "./invite-answer";
 
 export const metadata = { title: "Invite · relay" };
 
-const ROLE_TEXT: Record<string, string> = { owner: "as an owner", editor: "with edit access", commenter: "with view access" };
+const ROLE_TEXT: Record<string, string> = { owner: "as an owner", admin: "as an admin", editor: "with edit access", commenter: "with view access" };
 
 // The link in an invite: sign in (or up) with the address it was sent to, then accept.
 export default async function Invite({ params }: { params: Promise<{ token: string }> }) {
