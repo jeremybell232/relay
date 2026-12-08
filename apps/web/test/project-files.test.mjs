@@ -70,3 +70,19 @@ test("rename: editors only, tidied, never empty", async () => {
   await assert.rejects(db.tx((q) => renameProject(q, { projectId: project, userId: carol, name: "X" })), { status: 403 });
   await assert.rejects(db.tx((q) => renameProject(q, { projectId: project, userId: eve, name: "X" })), { status: 404 });
 });
+
+test("the trash empties itself after 30 days", async () => {
+  const db = await freshDb();
+  const u = await addUser(db, "purge@example.com");
+  const org = (await db.as(u, (q) => q("select * from create_org('Trash team', 'trash-team')"))).at(0).id;
+  const mk = async (name, trashed) =>
+    (await db.q("insert into projects (org_id, name, deleted_at) values ($1, $2, $3) returning id", [org, name, trashed])).at(0).id;
+  const old = await mk("old", new Date(Date.now() - 31 * 86400e3));
+  const recent = await mk("recent", new Date(Date.now() - 29 * 86400e3));
+  const live = await mk("live", null);
+  const [{ purge_trash: n }] = await db.q("select public.purge_trash()");
+  assert.equal(n, 1);
+  const left = (await db.q("select id from projects")).map((r) => r.id).sort();
+  assert.deepEqual(left, [recent, live].sort());
+  assert.ok(!left.includes(old));
+});

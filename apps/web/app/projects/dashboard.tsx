@@ -26,6 +26,14 @@ const Icon = ({ name, size = 16 }: { name: keyof typeof I; size?: number }) => (
   </svg>
 );
 
+// The trash empties itself 30 days after a file went in (supabase/migrations/*_trash_purge.sql,
+// nightly), so a file can outlast its 30th day by up to a day.
+const TRASH_DAYS = 30;
+const leftOf = (iso: string) => {
+  const days = Math.ceil(TRASH_DAYS - (Date.now() - Date.parse(iso)) / 86400e3);
+  return days > 1 ? `${days} days left` : "deleted within a day";
+};
+
 const ago = (iso: string) => {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -176,7 +184,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
   const target = inTrash ? null : team ? (team.role !== "commenter" ? team : null) : teams.find((t) => t.role !== "commenter");
   const title = query.trim() ? `Results for “${query.trim()}”` : inTrash ? "Trash" : team ? team.name : "Recents";
-  const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
+  const when = (p: DashProject) => (p.deletedAt ? `Deleted ${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : `Edited ${ago(p.updatedAt)}`);
 
   return (
     <div className="dash">
@@ -262,6 +270,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
             </div>
           </div>
         </header>
+        {inTrash && !!shown.length && <p className="dash-note">Files in the trash are deleted for good 30 days after they're moved here.</p>}
 
         {!teams.length ? (
           <div className="dash-empty">
@@ -274,7 +283,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
           </div>
         ) : !shown.length ? (
           <div className="dash-empty">
-            <p>{query.trim() ? "No files match your search." : inTrash ? "The trash is empty. Files you delete wait here until you delete them for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
+            <p>{query.trim() ? "No files match your search." : inTrash ? "The trash is empty. Files you delete wait here for 30 days, then they're deleted for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
           </div>
         ) : layout === "grid" ? (
           <div className="dash-grid">
@@ -305,7 +314,7 @@ export function Dashboard({ user, teams, projects }: { user: { name: string; ema
                   {renaming === p.id ? nameField(p) : nameOf(p)}
                 </span>
                 <span role="cell">{p.team}</span>
-                <span role="cell" suppressHydrationWarning>{ago(p.deletedAt || p.updatedAt)}</span>
+                <span role="cell" suppressHydrationWarning>{p.deletedAt ? `${ago(p.deletedAt)} · ${leftOf(p.deletedAt)}` : ago(p.updatedAt)}</span>
               </a>
             ))}
           </div>

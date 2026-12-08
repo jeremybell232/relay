@@ -146,6 +146,7 @@ body:has(.dash) { background: var(--card); }
 
 .dash-main { flex: 1; min-width: 0; padding: 32px 48px 64px; }
 .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 40px; }
+.dash-note { margin: -28px 0 28px; color: var(--muted); font-size: 13px; }
 .dash-head h1 { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-actions { display: flex; align-items: center; gap: 12px; }
 .dash-new { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--fg); color: #fff !important; font-weight: 500; }
