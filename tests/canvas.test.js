@@ -160,6 +160,45 @@ test("moving a frame, then undo, keeps another tab's change made meanwhile", { s
   assert.deepEqual(page.errors, []);
 });
 
+test("⌥-drag (Alt-drag) leaves the frame in place and drops a copy; undo removes it", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Altdrag", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  await settle();
+  const before = (await savedDoc()).pages[0].layout[a.id];
+  const from = await cardBox(a.id);
+  // Mid-drag: a stand-in stays behind while ⌥ is held, and goes when it's let go.
+  const ghosts = () => page.eval(() => document.querySelectorAll("#cards .dup-ghost").length);
+  await page.mouse("mouseMoved", from.x, from.y, { buttons: 0, modifiers: 1 });
+  await page.mouse("mousePressed", from.x, from.y, { modifiers: 1 });
+  await page.mouse("mouseMoved", from.x + 30, from.y + 10, { modifiers: 1 });
+  assert.equal(await ghosts(), 1);
+  await page.mouse("mouseMoved", from.x + 40, from.y + 10, { modifiers: 0 });
+  assert.equal(await ghosts(), 0);
+  await page.mouse("mouseMoved", from.x + 30, from.y + 10, { modifiers: 1 });
+  await page.mouse("mouseReleased", from.x + 30, from.y + 10, { modifiers: 0 });
+  await page.waitFor(() => document.querySelectorAll("#cards .card:not(.leaving):not(.dup-ghost)").length === 2);
+  await page.key("z", { meta: true });
+  await page.waitFor(() => document.querySelectorAll("#cards .card:not(.leaving)").length === 1);
+  await settle();
+  // A whole ⌥-drag.
+  await page.drag(from, { x: from.x + 150, y: from.y + 40 }, 8, 1);
+  await page.waitFor(() => document.querySelectorAll("#cards .card:not(.leaving):not(.dup-ghost)").length === 2);
+  await settle();
+  const doc = (await savedDoc()).pages[0].layout;
+  assert.deepEqual(doc[a.id], before, "the original stays where it was");
+  const copy = (await serverIds()).find((id) => id !== a.id);
+  assert.ok(copy && doc[copy], "the copy is placed");
+  const [o, c] = [await cardBox(a.id), await cardBox(copy)];
+  assert.ok(Math.abs(c.x - o.x - 150) < 3 && Math.abs(c.y - o.y - 40) < 3, `the copy is where it was dropped (${c.x - o.x}, ${c.y - o.y})`);
+  assert.equal(await page.eval(() => document.querySelectorAll(".dup-ghost").length), 0, "no stand-ins left over");
+  await page.key("z", { meta: true });
+  await page.waitFor(() => document.querySelectorAll("#cards .card:not(.leaving)").length === 1);
+  await settle();
+  assert.deepEqual(await serverIds(), [a.id]);
+  assert.deepEqual(page.errors, []);
+});
+
 test("a move in one tab shows in the other", { skip }, async () => {
   await fresh();
   const a = await r.snap({ label: "Shared", page: "p1" });

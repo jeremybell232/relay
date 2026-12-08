@@ -481,3 +481,8 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 @keyframes canvas-loading-in { to { opacity: 1; } }
 @keyframes canvas-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .canvas-loading .spinner { animation-duration: 2s; } }
+
+/* ⌥-drag (Alt-drag) to copy: the originals' stand-ins stay put while the copies move. */
+#viewport.copying, #viewport.copying * { cursor: copy !important; }
+.card.dup-ghost { pointer-events: none; }
+.card.dup-ghost header a, .card.dup-ghost .dims { display: none !important; }

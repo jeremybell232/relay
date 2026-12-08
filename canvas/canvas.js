@@ -792,7 +792,7 @@ function renderCards() {
   }
   scheduleDetail();
   for (const el of [...cardsEl.children]) {
-    if (seen.has(el.dataset.id) || el.classList.contains("leaving")) continue;
+    if (seen.has(el.dataset.id) || el.classList.contains("leaving") || el.classList.contains("dup-ghost")) continue;
     if (snaps.has(el.dataset.id)) {
       el.remove(); // still exists, just not on this page (switching pages): no animation
       continue;
@@ -1403,7 +1403,10 @@ viewport.addEventListener("pointerdown", (e) => {
       next.add(id);
       selectSnaps(next);
     } else if (!already) select({ kind, id });
-    gesture = { type: "move", kind, id, ids: [...selectedSnaps], last: start, before: snapshotState(), moved: false, narrow: already && !e.shiftKey && !e.metaKey && !e.ctrlKey };
+    const ids = [...selectedSnaps];
+    // ⌥ (Alt on Windows) while dragging leaves the originals where they were and drops copies.
+    const origin = Object.fromEntries(ids.filter((sid) => doc.layout[sid]).map((sid) => [sid, { ...doc.layout[sid] }]));
+    gesture = { type: "move", kind, id, ids, origin, alt: e.altKey, last: start, before: snapshotState(), moved: false, narrow: already && !e.shiftKey && !e.metaKey && !e.ctrlKey };
     return;
   }
   select({ kind, id });
@@ -1490,12 +1493,17 @@ viewport.addEventListener("pointermove", (e) => {
     return;
   }
   if (gesture.type === "move") {
+    if (gesture.kind === "snap" && gesture.alt !== e.altKey) {
+      gesture.alt = e.altKey;
+      syncDupGhosts(gesture);
+    }
     const dx = p.x - gesture.last.x;
     const dy = p.y - gesture.last.y;
     gesture.last = p;
     if (!dx && !dy) return;
     gesture.moved = true;
     if (gesture.kind === "snap") {
+      if (gesture.alt && !gesture.ghosts) syncDupGhosts(gesture);
       for (const id of gesture.ids) {
         const at = doc.layout[id];
         if (!at) continue;
@@ -1523,6 +1531,8 @@ function endGesture() {
   marquee.hidden = true;
   // Clicking (not dragging) one of several selected snapshots selects just that one.
   if (g.type === "move" && g.kind === "snap" && !g.moved && g.narrow && selectedSnaps.size > 1) select({ kind: "snap", id: g.id });
+  if (g.type === "move" && g.kind === "snap" && g.moved && g.alt && !VIEW_ONLY) return dropDuplicates(g);
+  removeDupGhosts(g);
   if (g.type === "draw") {
     const { start, end } = g;
     const big = Math.hypot(end.x - start.x, end.y - start.y) > 8 / camera.z;
@@ -1570,7 +1580,18 @@ notesEl.addEventListener("pointerleave", () => {
   hoveredNote = null;
   renderInk();
 });
-viewport.addEventListener("pointercancel", endGesture);
+viewport.addEventListener("pointercancel", () => {
+  if (gesture?.type === "move") gesture.alt = false; // a cancelled drag never makes copies
+  endGesture();
+});
+// Pressing or letting go of ⌥ (Alt) mid-drag switches between moving and copying.
+for (const type of ["keydown", "keyup"])
+  addEventListener(type, (e) => {
+    if (e.key !== "Alt" || gesture?.type !== "move" || gesture.kind !== "snap") return;
+    e.preventDefault(); // (Windows would otherwise focus the browser's menu)
+    gesture.alt = type === "keydown";
+    syncDupGhosts(gesture);
+  }, true);
 
 viewport.addEventListener("dblclick", (e) => {
   if (tool === "hand") return; // the Hand tool only drags the canvas
@@ -1623,6 +1644,53 @@ function selectionClip(mode) {
   return { mode, items, annotations: JSON.parse(JSON.stringify(annotations)), pastes: 0 };
 }
 
+// ⌥-drag (Alt-drag on Windows): stand-ins for the originals stay where they started
+// while the dragged ones move; on drop the originals go back and copies land there.
+function syncDupGhosts(g) {
+  const on = g.alt && g.moved && !VIEW_ONLY;
+  viewport.classList.toggle("copying", g.alt && !VIEW_ONLY);
+  if (!on) return removeDupGhosts(g);
+  if (g.ghosts) return;
+  g.ghosts = [];
+  for (const [id, at] of Object.entries(g.origin)) {
+    const card = cardsEl.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+    if (!card) continue;
+    const ghost = card.cloneNode(true);
+    ghost.querySelectorAll("iframe").forEach((f) => f.remove()); // the picture is enough
+    ghost.removeAttribute("data-id");
+    ghost.classList.remove("selected", "live");
+    ghost.classList.add("dup-ghost");
+    ghost.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    cardsEl.insertBefore(ghost, card);
+    g.ghosts.push({ id, el: ghost });
+  }
+}
+function removeDupGhosts(g) {
+  viewport.classList.remove("copying");
+  for (const { el } of g.ghosts || []) el.remove();
+  g.ghosts = null;
+}
+async function dropDuplicates(g) {
+  viewport.classList.remove("copying");
+  const first = Object.keys(g.origin)[0];
+  const now = doc.layout[first];
+  const off = now && { dx: now.x - g.origin[first].x, dy: now.y - g.origin[first].y };
+  // The originals go back, and the stand-ins wait where the copies will appear.
+  for (const [id, at] of Object.entries(g.origin)) if (doc.layout[id]) doc.layout[id] = { ...at };
+  for (const { id, el } of g.ghosts || []) {
+    const at = g.origin[id];
+    el.style.transform = `translate(${at.x + (off?.dx || 0)}px, ${at.y + (off?.dy || 0)}px)`;
+  }
+  renderCards();
+  renderInk();
+  const c = off && selectionClip("copy");
+  try {
+    if (c) await pasteSnapshots(c, off);
+  } finally {
+    removeDupGhosts(g);
+  }
+}
+
 // ⌘D: copies right beside the selection (the clipboard is left alone); the copies are
 // selected, so pressing it again carries on along the row.
 function duplicateSnapshots() {
@@ -1642,7 +1710,7 @@ function copySnapshots(cut = false) {
 
 let lastPasteView = null;
 let pasteRepeats = 0;
-async function pasteSnapshots(from = null) {
+async function pasteSnapshots(from = null, offset = null) {
   const c = from || readClip();
   if (!c?.items?.length || VIEW_ONLY) return;
   const left = Math.min(...c.items.map((it) => it.x));
@@ -1651,7 +1719,10 @@ async function pasteSnapshots(from = null) {
   const bottom = Math.max(...c.items.map((it) => it.y + it.h));
   let dx;
   let dy = 0;
-  if (from) {
+  if (offset) {
+    // ⌥-drag: exactly where they were dropped.
+    ({ dx, dy } = offset);
+  } else if (from) {
     // Duplicate: beside the originals, a step further right each time.
     dx = (c.pastes + 1) * (right - left + GAP_X);
   } else {

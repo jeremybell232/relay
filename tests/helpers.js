@@ -188,11 +188,12 @@ export async function launchChrome() {
         if (type === "mousePressed" || type === "mouseMoved") await page.front();
         await s("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...opts });
       },
-      async drag(from, to, steps = 8) {
-        await page.mouse("mouseMoved", from.x, from.y, { buttons: 0 });
-        await page.mouse("mousePressed", from.x, from.y);
-        for (let i = 1; i <= steps; i++) await page.mouse("mouseMoved", from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
-        await page.mouse("mouseReleased", to.x, to.y);
+      // modifiers: CDP's bit field (1 Alt, 2 Ctrl, 4 Meta, 8 Shift), held for the whole drag.
+      async drag(from, to, steps = 8, modifiers = 0) {
+        await page.mouse("mouseMoved", from.x, from.y, { buttons: 0, modifiers });
+        await page.mouse("mousePressed", from.x, from.y, { modifiers });
+        for (let i = 1; i <= steps; i++) await page.mouse("mouseMoved", from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps, { modifiers });
+        await page.mouse("mouseReleased", to.x, to.y, { modifiers });
       },
       async screenshot(file) {
         const { data } = await s("Page.captureScreenshot", { format: "png" });
