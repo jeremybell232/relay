@@ -89,10 +89,6 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
     setView(id);
     history.replaceState(null, "", `/projects?team=${id}`);
   };
-  const [inviteTo, setInviteTo] = useState<string | null>(null); // a team's id, straight to inviting
-  // The sidebar's "Add members" card, until you hide it (kept per browser).
-  const [inviteCard, setInviteCard] = useState(false);
-  useEffect(() => setInviteCard(localStorage.getItem("relay.inviteCard") !== "hidden"), []);
   const [answered, setAnswered] = useState<string[]>([]);
   const [view, setView] = useState<string>("recents"); // "recents" or a team id
   const [query, setQuery] = useState("");
@@ -260,8 +256,6 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   }, [projects, team, query, inTrash, inShared]);
   // New files go to the team you're looking at, or in Recents your first team you can edit in.
   const target = inTrash || inShared ? null : team ? (team.role !== "commenter" ? team : null) : [current, ...teams].find((t) => t && t.role !== "commenter");
-  // Who "Invite members" invites to: the team you're looking at, or your first team, if you can invite there.
-  const inviteTeam = current && current.role !== "commenter" ? current : null;
   // Warm the team's settings once the page is idle, so opening Settings is instant.
   useEffect(() => {
     if (!current) return;
@@ -354,21 +348,6 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
               <Icon name="trash" /> Trash
             </button>
           </nav>
-        )}
-
-        {inviteCard && inviteTeam && (
-          <section className="dash-invitecard" aria-label="Add members to your team">
-            <header>
-              <h2>Add members to your team</h2>
-              <button aria-label="Hide" title="Hide" onClick={() => (localStorage.setItem("relay.inviteCard", "hidden"), setInviteCard(false))}>
-                <Icon name="minus" />
-              </button>
-            </header>
-            <p>relay is better with others. Invite your colleagues to {inviteTeam.name}.</p>
-            <button className="dash-invitecard-btn" onClick={() => setInviteTo(inviteTeam.id)}>
-              <Icon name="user" /> Invite members
-            </button>
-          </section>
         )}
 
         <a className="dash-tip" href="https://chromewebstore.google.com/detail/hminfifaglcghcbgfkobbpibpkelnfne" target="_blank" rel="noopener">
@@ -500,7 +479,6 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       )}
 
       {sharing && <ShareDialog projectId={sharing} onClose={() => setSharing(null)} onLeft={() => (setSharing(null), router.refresh())} />}
-      {inviteTo && <MembersDialog orgId={inviteTo} inviteFirst onClose={() => (setInviteTo(null), router.refresh())} />}
       {members && <MembersDialog orgId={members} onClose={() => (setMembers(null), router.refresh())} />}
 
       {toast && (
