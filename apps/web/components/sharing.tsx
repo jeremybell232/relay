@@ -4,6 +4,7 @@ import {
   cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, renameTeam, setFileRole, setTeamLinkAccess, setTeamRole, teamPeople,
   type Invited, type Result,
 } from "@/app/sharing/actions";
+import { snackbar } from "./snackbar";
 
 // Sharing dialogs, like Figma's in what they do and Paper's in how they look: who has
 // access and what they can do, then "Invite" opens its own step (email, role, a note,
@@ -211,7 +212,24 @@ function CopyButton({ text, label, get, className = "share-text-btn" }: { text?:
 }
 
 // The invite step: email, role, a note on what that role means, Cancel / Send invite.
-// When an invite couldn't be emailed, it shows each one's link to send yourself.
+// Sending closes it, and a snackbar confirms; when an email couldn't go out, the
+// snackbar offers the invite link to send yourself.
+function confirmInvites(results: Invited[]) {
+  const emailed = results.filter((s) => s.status === "invited" && s.emailed);
+  const unsent = results.filter((s) => s.status === "invited" && !s.emailed);
+  const members = results.filter((s) => s.status === "member");
+  const who = (list: Invited[]) => (list.length === 1 ? list[0].email : `${list.length} people`);
+  const parts: string[] = [];
+  if (emailed.length) parts.push(`Invite sent to ${who(emailed)}`);
+  if (unsent.length) parts.push(`${emailed.length ? "Couldn't email" : "Invite made for"} ${who(unsent)}${emailed.length ? "" : ", but the email didn't send"}`);
+  if (members.length) parts.push(`${who(members)} ${members.length === 1 ? "already has" : "already have"} access`);
+  const links = unsent.map((s) => s.link).filter(Boolean).join("\n");
+  snackbar(
+    parts.join(". ") + ".",
+    links ? { label: unsent.length === 1 ? "Copy link" : "Copy links", run: () => navigator.clipboard.writeText(links).then(() => snackbar(unsent.length === 1 ? "Invite link copied." : "Invite links copied.", undefined, 3000)) } : undefined,
+    links ? 10000 : 5000,
+  );
+}
 function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, onClose }: {
   title: string; sub: string; roles: Role[]; desc: Record<Role, string>; initial: Role;
   note: (r: Role) => React.ReactNode; onInvite: (emails: string, role: Role) => Promise<Result<Invited[]>>; onDone: () => void; onClose: () => void;
@@ -220,7 +238,6 @@ function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, 
   const [role, setRole] = useState<Role>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<Invited[] | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emails.trim() || busy) return;
@@ -229,40 +246,10 @@ function InviteStep({ title, sub, roles, desc, initial, note, onInvite, onDone, 
     const r = await onInvite(emails, role);
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    // Everyone emailed: straight back to the list. Otherwise show what happened.
-    if (r.value.every((s) => s.status === "invited" && s.emailed)) return onDone();
-    setSent(r.value);
+    // Done: close, and say what happened in a snackbar.
+    onDone();
+    confirmInvites(r.value);
   };
-
-  if (sent) {
-    const unsent = sent.filter((s) => s.status === "invited" && !s.emailed);
-    const emailed = sent.filter((s) => s.emailed);
-    return (
-      <Dialog title={unsent.length ? "Send the invite links" : "Invites sent"} sub={unsent.length ? "Email isn't set up, so send each person their link. Only that address can accept it." : undefined} onClose={onClose}>
-        <div className="share-body">
-          {sent.filter((s) => s.status === "member").map((s) => (
-            <Info key={s.email}>{s.email} already has access.</Info>
-          ))}
-          {emailed.length > 0 && <Info>Invite emailed to {emailed.map((s) => s.email).join(", ")}.</Info>}
-          {unsent.length > 0 && (
-            <ul className="share-card share-people">
-              {unsent.map((s) => (
-                <li className="share-person" key={s.email}>
-                  <Avatar name={s.email} pending />
-                  <span className="share-who"><span className="share-name">{s.email}</span></span>
-                  <CopyButton text={s.link!} label="Copy link" className="share-secondary" />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <footer className="share-foot">
-          <span />
-          <button type="button" className="share-primary" onClick={onDone}>Done</button>
-        </footer>
-      </Dialog>
-    );
-  }
 
   return (
     <Dialog title={title} sub={sub} onClose={onClose}>
