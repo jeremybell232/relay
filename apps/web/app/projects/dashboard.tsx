@@ -414,7 +414,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
           </div>
         ) : !shown.length ? (
           <div className="dash-empty">
-            <p>{query.trim() ? "No files match your search." : inShared ? "Nothing is shared with you yet." : inTrash ? "The trash is empty. Files you delete wait here for 30 days, then they're deleted for good." : "No files yet. Make one with New file, or snap a page into this team."}</p>
+            <p>{query.trim() ? "No files match your search." : inShared ? "Nothing is shared with you yet." : inTrash ? "The trash is empty. Files you delete wait here for 30 days, then they're deleted for good." : "No files yet."}</p>
           </div>
         ) : layout === "grid" ? (
           <div className="dash-grid">
