@@ -1668,10 +1668,29 @@ function copyAnnotation(id, cut = false) {
   if (cut) deleteAnnotation(id);
   return true;
 }
-// Pastes the clipboard's annotation onto an element ({ snap, path, el }).
+// On the empty canvas: a free annotation, its first point where you right-clicked.
+function pasteFreeAnnotation(c, w) {
+  const src = c.annotation;
+  let a;
+  if (src.type === "note") a = { id: uid(), type: "note", at: { x: w.x, y: w.y }, text: src.text || "" };
+  else if (src.type === "box") a = { id: uid(), type: "box", at: { x: w.x, y: w.y }, w: src.w, h: src.h };
+  else {
+    const vec = c.vec || { x: 80, y: 80 };
+    a = { id: uid(), type: "arrow", from: { x: w.x, y: w.y }, to: { x: w.x + vec.x, y: w.y + vec.y } };
+  }
+  pushHistory();
+  doc.annotations.push(a);
+  setTool("select");
+  select({ kind: "ann", id: a.id });
+  render();
+  save();
+}
+// Pastes the clipboard's annotation onto an element ({ snap, path, el }). or, from the empty
+// canvas ({ point }), as a free annotation.
 function pasteAnnotation(target) {
   const c = readAnnClip();
   if (!c?.annotation || VIEW_ONLY || !target) return;
+  if (target.point) return pasteFreeAnnotation(c, target.point);
   const b = locate(target.snap, target.path);
   const at = doc.layout[target.snap];
   if (!b || !at) return showToast("That element isn't loaded yet");
@@ -1775,7 +1794,8 @@ function copySnapshots(cut = false) {
 
 let lastPasteView = null;
 let pasteRepeats = 0;
-async function pasteSnapshots(from = null, offset = null) {
+// at: a world point to centre the pasted snapshots on (Paste here, from the canvas menu).
+async function pasteSnapshots(from = null, offset = null, at = null) {
   const c = from || readClip();
   if (!c?.items?.length || NO_EDIT) return;
   const left = Math.min(...c.items.map((it) => it.x));
@@ -1787,6 +1807,9 @@ async function pasteSnapshots(from = null, offset = null) {
   if (offset) {
     // ⌥-drag: exactly where they were dropped.
     ({ dx, dy } = offset);
+  } else if (at) {
+    dx = at.x - (left + right) / 2;
+    dy = at.y - (top + bottom) / 2;
   } else if (from) {
     // Duplicate: beside the originals, a step further right each time.
     dx = (c.pastes + 1) * (right - left + GAP_X);
@@ -1859,13 +1882,17 @@ const menu = $("#menu");
 // kind "el": an element (in a frame's HTML in the sidebar), which only takes a paste.
 // pasteAt: the element a pasted annotation would attach to, if there's one to paste.
 let menuPasteAt = null;
+let menuPastePoint = null; // where Paste here puts things, on the empty canvas
 function openMenu(x, y, kind, id, pasteAt = null) {
   menu.dataset.kind = kind;
   menu.dataset.id = id;
   menuPasteAt = pasteAt && readAnnClip()?.annotation ? pasteAt : null;
+  const pasteFrames = menu.querySelector('[data-action="paste"]');
+  pasteFrames.hidden = kind !== "canvas" || NO_EDIT;
+  pasteFrames.disabled = !readClip()?.items?.length;
   const rename = menu.querySelector('[data-action="rename"]');
   const del = menu.querySelector('[data-action="delete"]');
-  const editable = kind !== "el" && !(NO_EDIT && kind !== "ann"); // commenters: annotations only
+  const editable = kind !== "el" && kind !== "canvas" && !(NO_EDIT && kind !== "ann"); // commenters: annotations only
   menu.querySelector('[data-action="paste-ann"]').hidden = !menuPasteAt;
   rename.hidden = kind === "ann" || !editable;
   menu.querySelector('[data-action="copy-link"]').hidden = kind === "ann" || !editable;
@@ -1915,7 +1942,15 @@ viewport.addEventListener("contextmenu", (e) => {
   if (tool === "hand") return e.preventDefault(); // the Hand tool only drags the canvas
   if (e.target.closest("[contenteditable=true], header a")) return;
   const hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
-  if (!hit) return;
+  if (!hit) {
+    // Empty canvas: Paste here (snapshots), and a copied annotation as a free one.
+    if (e.target.closest(".toolbar, button, a, input")) return;
+    const w = toWorld(e);
+    if (NO_EDIT && !readAnnClip()?.annotation) return;
+    e.preventDefault();
+    menuPastePoint = w;
+    return openMenu(e.clientX, e.clientY, "canvas", "", { point: w });
+  }
   const kind = hit.classList.contains("card") ? "snap" : "ann";
   // On a snapshot, the element under the pointer takes a pasted annotation.
   const pasteAt = kind === "snap" && readAnnClip()?.annotation ? elementAt(toWorld(e)) : null;
@@ -1929,6 +1964,7 @@ menu.addEventListener("click", (e) => {
   const { kind, id } = menu.dataset;
   if (!action) return;
   closeMenu();
+  if (action === "paste") return pasteSnapshots(null, null, menuPastePoint);
   if (action === "paste-ann") return pasteAnnotation(menuPasteAt);
   if (kind === "ann" && (action === "cut" || action === "copy")) return copyAnnotation(id, action === "cut");
   if (action === "rename") return kind === "page" ? renamePage(id) : renameFrame(id); // snapshots rename in the sidebar, like Figma's layers
