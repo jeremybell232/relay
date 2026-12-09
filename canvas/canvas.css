@@ -525,25 +525,36 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 :root[data-theme="dark"] { --thread-bg: #2c2c2c; --thread-fg: #ffffff; --thread-muted: #a3a3a3; --thread-rule: #444444; --thread-field: #383838; --thread-hover: #3a3a3a; }
 
 #viewport[data-tool="comment"] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M3 23V12a10 10 0 1 1 10 10H3z' fill='white' stroke='black' stroke-width='1.25'/%3E%3C/svg%3E") 3 23, crosshair; }
-#viewport:not([data-tool="select"]) .pin-avatar { pointer-events: none; }
 
 /* Pins: a teardrop whose sharp corner (bottom left) marks the spot; they keep their size
-   on screen at every zoom (scaled by 1/zoom from that corner). */
+   on screen at every zoom (scaled by 1/zoom from that corner). Hovered, a pin opens into
+   a preview of the thread (who, when, what, how many replies), as in Figma. Clickable
+   with every tool. (Not .pin: that's the annotations' pins.) */
 #pins { position: absolute; left: 0; top: 0; z-index: 3; }
-.pin {
-  position: absolute; left: 0; top: -36px; width: 36px; height: 36px; padding: 3px; border: 0;
-  border-radius: 18px 18px 18px 0; background: var(--thread-bg); box-shadow: 0 2px 8px #00000033, 0 0 0 0.5px #0000001f;
-  transform-origin: 0 36px; cursor: pointer; display: grid; place-items: center;
+.cpin {
+  position: absolute; left: 0; top: 0; min-width: 36px; min-height: 36px; padding: 3px; border: 0;
+  border-radius: 18px 18px 18px 0; background: var(--thread-bg); color: var(--thread-fg);
+  box-shadow: 0 2px 8px #00000033, 0 0 0 0.5px #0000001f;
+  transform-origin: 0 0; cursor: pointer; pointer-events: auto;
+  display: flex; align-items: flex-start; gap: 8px; text-align: left; font: 400 13px/1.4 var(--font-sans);
   transition: box-shadow 120ms ease;
 }
-.pin:hover { box-shadow: 0 3px 12px #00000047, 0 0 0 0.5px #0000001f; }
-.pin.open { box-shadow: 0 0 0 2px var(--thread-blue), 0 3px 12px #00000040; }
-.pin.resolved { opacity: 0.6; }
-.pin-avatar {
-  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
-  color: #fff; font: 500 14px/1 var(--font-sans);
+.cpin.open { box-shadow: 0 0 0 2px var(--thread-blue), 0 3px 12px #00000040; }
+.cpin.resolved { opacity: 0.6; }
+.cpin-avatar {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  color: #fff; font: 500 14px/1 var(--font-sans); pointer-events: none;
 }
-.pin.draft { background: var(--thread-blue); box-shadow: 0 2px 8px #0d99ff55; cursor: default; }
+.cpin.draft { background: var(--thread-blue); box-shadow: 0 2px 8px #0d99ff55; cursor: default; }
+.cpin-preview { display: none; width: 220px; padding: 5px 9px 7px 0; pointer-events: none; }
+.cpin:hover:not(.open):not(.draft) { z-index: 1; box-shadow: 0 4px 16px #00000040, 0 0 0 0.5px #0000001f; }
+.cpin:hover:not(.open):not(.draft) .cpin-preview { display: block; animation: cpin-open 100ms ease both; }
+@keyframes cpin-open { from { opacity: 0; } }
+.cpin-meta { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
+.cpin-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.cpin-time, .cpin-replies { color: var(--thread-muted); font-size: 12px; }
+.cpin-text { margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; white-space: pre-line; }
+.cpin-replies { display: block; margin-top: 4px; }
 
 /* The thread: a white card with a header (Comment, ⋯, Resolve, Close), the comments,
    and a reply box with your avatar. */

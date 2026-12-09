@@ -3726,20 +3726,33 @@ function renderComments() {
     seen.add(t.id);
     let pin = pinsEl.querySelector(`[data-thread="${t.id}"]`);
     if (!pin) {
-      pin = Object.assign(document.createElement("button"), { className: "pin" });
+      pin = Object.assign(document.createElement("button"), { className: "cpin", type: "button" });
       pin.dataset.thread = t.id;
       pinsEl.append(pin);
     }
-    const first = core.commentsOf(rep.state, t.id)[0];
-    pin.setAttribute("aria-label", `Comment by ${personOf(t.author).name}${first ? `: ${first.text}` : ""}`);
+    const all = core.commentsOf(rep.state, t.id);
+    const first = all[0];
     const face = personOf(t.author);
-    if (pin.dataset.face !== face.name + face.color) {
-      pin.dataset.face = face.name + face.color;
-      pin.replaceChildren(avatar(t.author, "pin-avatar"));
+    pin.setAttribute("aria-label", `Comment by ${face.name}${first ? `: ${first.text}` : ""}`);
+    // The pin's face, and the preview it opens into on hover.
+    const when = first ? ago(first.createdAt) : "";
+    const replies = Math.max(0, all.length - 1);
+    const key = [face.name, face.color, first?.text, when, replies].join("\u0000");
+    if (pin.dataset.key !== key) {
+      pin.dataset.key = key;
+      const preview = Object.assign(document.createElement("span"), { className: "cpin-preview" });
+      const meta = Object.assign(document.createElement("span"), { className: "cpin-meta" });
+      meta.append(
+        Object.assign(document.createElement("span"), { className: "cpin-name", textContent: face.name }),
+        Object.assign(document.createElement("span"), { className: "cpin-time", textContent: when }),
+      );
+      preview.append(meta, Object.assign(document.createElement("span"), { className: "cpin-text", textContent: first?.text || "" }));
+      if (replies) preview.append(Object.assign(document.createElement("span"), { className: "cpin-replies", textContent: `${replies} ${replies === 1 ? "reply" : "replies"}` }));
+      pin.replaceChildren(avatar(t.author, "cpin-avatar"), preview);
     }
     pin.classList.toggle("open", openThread === t.id);
     pin.classList.toggle("resolved", !!t.resolved);
-    pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z})`;
+    pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z}) translateY(-100%)`;
   }
   // The new comment's pin: solid blue, like Figma's.
   if (openThread === "draft" && draft && draft.pageId === doc.page.id) {
@@ -3748,11 +3761,11 @@ function renderComments() {
       seen.add("draft");
       let pin = pinsEl.querySelector('[data-thread="draft"]');
       if (!pin) {
-        pin = Object.assign(document.createElement("div"), { className: "pin draft" });
+        pin = Object.assign(document.createElement("div"), { className: "cpin draft" });
         pin.dataset.thread = "draft";
         pinsEl.append(pin);
       }
-      pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z})`;
+      pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z}) translateY(-100%)`;
     }
   }
   for (const el of [...pinsEl.children]) if (!seen.has(el.dataset.thread)) el.remove();
@@ -4030,7 +4043,7 @@ function commentMenu(e, t, c, isFirst) {
 
 // Clicking a pin opens its thread (with any tool); the canvas doesn't see the click.
 pinsEl.addEventListener("pointerdown", (e) => {
-  const pin = e.target.closest(".pin");
+  const pin = e.target.closest(".cpin");
   if (!pin || pin.dataset.thread === "draft") return;
   e.stopPropagation();
   e.preventDefault();
@@ -4038,7 +4051,7 @@ pinsEl.addEventListener("pointerdown", (e) => {
 });
 // A click elsewhere puts the open thread away (an unsent new comment is dropped).
 addEventListener("pointerdown", (e) => {
-  if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .pin, .toolbar")) return;
+  if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .cpin, .toolbar")) return;
   closeThread();
   if (tool === "comment" && e.target.closest?.("#viewport")) commentClickClosed = true;
 }, true);
