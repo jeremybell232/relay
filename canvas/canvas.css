@@ -544,8 +544,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
   color: #fff; font: 500 14px/1 var(--font-sans);
 }
 .pin.draft { background: var(--thread-blue); box-shadow: 0 2px 8px #0d99ff55; cursor: default; }
-.pin { animation: pin-in 180ms cubic-bezier(0.3, 1.4, 0.6, 1) backwards; }
-@keyframes pin-in { from { opacity: 0; scale: 0.6; } }
 
 /* The thread: a white card with a header (Comment, ⋯, Resolve, Close), the comments,
    and a reply box with your avatar. */
