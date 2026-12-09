@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
-import { applyBatch, opsSince } from "../../../packages/server/src/cloud-project.js";
+import { applyBatch, opsSince, commentNotices } from "../../../packages/server/src/cloud-project.js";
 import { Replica, emptyState } from "../../../packages/core/src/index.js";
 
 async function setup() {
@@ -122,4 +122,28 @@ test("comments: the server stamps who and when; only authors edit, authors or ed
   const state = typeof row.state === "string" ? JSON.parse(row.state) : row.state;
   assert.equal(state.comments.c1.text, "Is this right? (edited)");
   assert.equal(state.threads.t1.deleted, true);
+});
+
+test("comment emails: a new thread tells the file's creator, a reply everyone in the thread, never the writer", () => {
+  const state = {
+    threads: { t1: { id: "t1", pageId: "p1", author: "bob", createdAt: "2026-01-01T00:00:00Z" } },
+    comments: {
+      c1: { id: "c1", threadId: "t1", text: "First", author: "bob", createdAt: "2026-01-01T00:00:00Z" },
+      c2: { id: "c2", threadId: "t1", text: "Reply", author: "carol", createdAt: "2026-01-01T00:01:00Z" },
+      c3: { id: "c3", threadId: "t1", text: "Again", author: "bob", createdAt: "2026-01-01T00:02:00Z" },
+    },
+  };
+  const entry = (id) => ({ seq: 1, op: { kind: "create", entity: "comments", id } });
+  assert.deepEqual(commentNotices(state, [entry("c1")], { creator: "alice" }).map((n) => [n.isReply, n.to]), [[false, ["alice"]]]);
+  assert.deepEqual(commentNotices(state, [entry("c1")], { creator: "bob" }), []); // your own file
+  assert.deepEqual(commentNotices(state, [entry("c2")], { creator: "alice" }).map((n) => [n.isReply, n.to]), [[true, ["bob"]]]);
+  assert.deepEqual(commentNotices(state, [entry("c3")], { creator: "alice" }).map((n) => n.to), [["carol"]]);
+  assert.deepEqual(commentNotices(state, [{ seq: 2, op: { kind: "patch", entity: "comments", id: "c3" } }]), []);
+});
+
+test("comment emails: the migration adds the setting and the sent log", async () => {
+  const { db, alice } = await setup();
+  const [p] = await db.q("select comment_emails from profiles where id = $1", [alice]);
+  assert.equal(p.comment_emails, true);
+  await db.q("select user_id, project_id, thread_id, sent_at from comment_emails_sent limit 0");
 });

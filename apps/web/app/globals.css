@@ -402,3 +402,12 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 .share-inline { display: flex; gap: 8px; }
 .share-inline .share-input { flex: 1; min-width: 0; }
 .share .share-inline .share-primary { height: 38px; }
+
+/* The comment emails page (from an email's unsubscribe link). */
+.unsub { max-width: 420px; margin: 18vh auto 0; padding: 0 24px; font: 14px/1.5 var(--font-sans, system-ui); color: #1e1e1e; }
+.unsub h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+.unsub p { margin: 0 0 20px; color: #5c5c5c; }
+.unsub-btn { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #1e1e1e; color: #fff; font: 500 14px var(--font-sans, system-ui); cursor: pointer; }
+.unsub-btn:hover { background: #000; }
+.unsub-link { padding: 0; border: 0; background: none; color: #0d99ff; font: inherit; cursor: pointer; }
+.unsub-btn:disabled, .unsub-link:disabled { opacity: 0.5; }

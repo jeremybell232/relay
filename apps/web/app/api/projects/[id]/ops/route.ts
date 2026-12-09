@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { HttpError, readAccess, route } from "@/lib/access";
 import { db } from "@/lib/db";
 import { broadcast } from "@/lib/project";
 import { applyBatch, opsSince } from "@relay/server/cloud-project.js";
+import { emailNewComments } from "@/lib/comment-emails";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,5 +26,10 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   if (!Array.isArray(ops) || ops.length > 500) return NextResponse.json({ error: "Expected up to 500 ops" }, { status: 400 });
   const result = await applyBatch(db, { projectId: id, userId, clientId, role, ops });
   if (result.accepted.length) await broadcast(id, "ops", { entries: result.accepted });
+  // New comments and replies: email the people in the conversation, after responding.
+  if (result.accepted.some((e: any) => e.op.entity === "comments")) {
+    const origin = new URL(req.url).origin;
+    after(() => emailNewComments(id, result.accepted, origin).catch((e) => console.error("comment emails failed", e)));
+  }
   return NextResponse.json(result, { status: result.rejected.length && !result.accepted.length ? 400 : 200 });
 });

@@ -134,3 +134,25 @@ export async function opsSince(db, projectId, since, limit = 2000) {
     return rows.map((r) => ({ seq: Number(r.seq), op: typeof r.op === "string" ? JSON.parse(r.op) : r.op }));
   });
 }
+
+// Who hears about a new comment (by email): on a new thread, the file's creator; on a
+// reply, everyone already in the thread (who started it, who replied). Never the person
+// who wrote it. `state` is after the batch; `entries` the accepted ones. The caller
+// still checks each person can see the file and wants these emails.
+export function commentNotices(state, entries, { creator = null } = {}) {
+  const out = [];
+  for (const { op } of entries) {
+    if (op.entity !== "comments" || op.kind !== "create") continue;
+    const c = state.comments?.[op.id];
+    const t = c && state.threads?.[c.threadId];
+    if (!c || !t || t.deleted || c.deleted) continue;
+    const earlier = Object.values(state.comments).filter((x) => x.threadId === t.id && x.id !== c.id && !x.deleted && x.createdAt <= c.createdAt);
+    const isReply = earlier.length > 0;
+    const to = new Set(isReply ? [t.author, ...earlier.map((x) => x.author)] : [creator]);
+    to.delete(c.author);
+    to.delete(null);
+    to.delete(undefined);
+    if (to.size) out.push({ commentId: c.id, threadId: t.id, author: c.author, text: c.text, isReply, to: [...to] });
+  }
+  return out;
+}
