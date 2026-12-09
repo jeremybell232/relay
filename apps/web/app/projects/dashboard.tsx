@@ -6,7 +6,7 @@ import { MembersDialog, ShareDialog, TeamSettings, prefetchTeam } from "@/compon
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { avatarColor } from "@/lib/avatar-color";
-import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, signOut, trashFile } from "./actions";
+import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, setCommentEmails, signOut, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
 export type DashTeam = { id: string; name: string; role: Role };
@@ -62,7 +62,7 @@ const ago = (iso: string) => {
 
 const ROLE_NAME: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };
 
-export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
+export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string; commentEmails: boolean }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
   const [sharing, setSharing] = useState<string | null>(null); // a file's id
   const [members, setMembers] = useState<string | null>(null); // a team's id
   // The sidebar shows one team at a time; which one is remembered on this device.
@@ -71,6 +71,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   useEffect(() => setPicked((p) => p ?? localStorage.getItem("relay:team")), []);
   const [addingTeam, setAddingTeam] = useState(false);
   const teamPick = useRef<HTMLDetailsElement>(null);
+  const [commentEmails, setCommentEmailsOn] = useState(user.commentEmails);
   const closeMenus = () => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => (d.open = false));
   // The sidebar's menus close when you click elsewhere or press Escape.
   useEffect(() => {
@@ -278,6 +279,21 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
           </summary>
           <div className="dash-menu">
             <div className="dash-menu-email">{user.email}</div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={commentEmails}
+              className="dash-menu-switch"
+              title="Get an email when someone comments on a file you made, or replies in a thread you're in"
+              onClick={() => {
+                const next = !commentEmails;
+                setCommentEmailsOn(next);
+                setCommentEmails(next).then((ok) => ok || setCommentEmailsOn(!next), () => setCommentEmailsOn(!next));
+              }}
+            >
+              <span className="dash-menu-label">Comment emails</span>
+              <span className="switch" aria-hidden />
+            </button>
             <a href="/account/password">Change password</a>
             <form action={signOut}>
               <button>Sign out</button>

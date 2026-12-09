@@ -65,3 +65,13 @@ export const trashFile = async (projectId: string) => asUser((userId) => db.tx((
 export const restoreFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId, restore: true })));
 export const deleteFileForever = async (projectId: string) => asUser((userId) => db.tx((q) => deleteProjectForever(q, { projectId, userId })));
 export const renameFile = async (projectId: string, name: string) => asUser((userId) => db.tx((q) => renameProject(q, { projectId, userId, name })));
+
+// The account menu's "Comment emails" switch: whether you get emails about new
+// comments and replies (lib/comment-emails.ts).
+export async function setCommentEmails(on: boolean): Promise<boolean> {
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return false;
+  await db.q("update profiles set comment_emails = $2 where id = $1", [data.user.id, !!on]);
+  return true;
+}

@@ -13,7 +13,7 @@ export default async function Projects() {
   const [{ data: orgs }, { data: projects }, { data: profile }] = await Promise.all([
     supabase.from("orgs").select("id, name, memberships!inner(role)").eq("memberships.user_id", auth.user.id).order("created_at"),
     supabase.from("projects").select("id, name, org_id, updated_at, deleted_at, state").order("updated_at", { ascending: false }),
-    supabase.from("profiles").select("name").eq("id", auth.user.id).maybeSingle(),
+    supabase.from("profiles").select("name, comment_emails").eq("id", auth.user.id).maybeSingle(),
   ]);
   // Row-level security: files shared with you on their own come too, with their team's name.
   const [thumbs, { data: shares }, { data: allTeams }, invites] = await Promise.all([
@@ -46,5 +46,5 @@ export default async function Projects() {
 
   const incoming: DashInvite[] = invites.map((i: any) => ({ id: i.id, role: i.role, team: i.team, file: i.file, by: i.invited_by }));
 
-  return <Dashboard user={{ name, email: auth.user.email || "" }} teams={teams} projects={list} invites={incoming} />;
+  return <Dashboard user={{ name, email: auth.user.email || "", commentEmails: profile?.comment_emails !== false }} teams={teams} projects={list} invites={incoming} />;
 }
