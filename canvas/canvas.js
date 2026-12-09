@@ -1680,17 +1680,25 @@ function pasteFreeAnnotation(c, w) {
   }
   pushHistory();
   doc.annotations.push(a);
-  setTool("select");
   select({ kind: "ann", id: a.id });
   render();
   save();
 }
 // Pastes the clipboard's annotation onto an element ({ snap, path, el }). or, from the empty
 // canvas ({ point }), as a free annotation.
-function pasteAnnotation(target) {
+async function pasteAnnotation(target) {
   const c = readAnnClip();
   if (!c?.annotation || VIEW_ONLY || !target) return;
   if (target.point) return pasteFreeAnnotation(c, target.point);
+  if (target.world) {
+    // Wait (briefly) for the snapshot's live page, then find the element.
+    forcedLive.add(target.card);
+    scheduleDetail();
+    let hit = null;
+    for (let i = 0; i < 40 && !(hit = elementAt(target.world)); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!hit) return showToast("Couldn't find an element there");
+    target = hit;
+  }
   const b = locate(target.snap, target.path);
   const at = doc.layout[target.snap];
   if (!b || !at) return showToast("That element isn't loaded yet");
@@ -1709,7 +1717,6 @@ function pasteAnnotation(target) {
   }
   pushHistory();
   doc.annotations.push(a);
-  setTool("select");
   select({ kind: "ann", id: a.id });
   render();
   save();
@@ -1941,7 +1948,15 @@ viewport.addEventListener("contextmenu", (e) => {
   if (VIEW_ONLY) return;
   if (tool === "hand") return e.preventDefault(); // the Hand tool only drags the canvas
   if (e.target.closest("[contenteditable=true], header a")) return;
-  const hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
+  let hit = e.target.closest('[data-kind="ann"], [data-handle="pin"], .card');
+  // With the annotation tools, annotations let clicks through (to annotate what's
+  // under them), but a right-click on one still opens its menu.
+  if (tool !== "select" && !hit?.matches('[data-kind="ann"], [data-handle="pin"]')) {
+    viewport.classList.add("hit-all");
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-kind="ann"], [data-handle="pin"]');
+    viewport.classList.remove("hit-all");
+    if (under && viewport.contains(under)) hit = under;
+  }
   if (!hit) {
     // Empty canvas: Paste here (snapshots), and a copied annotation as a free one.
     if (e.target.closest(".toolbar, button, a, input")) return;
@@ -1953,7 +1968,17 @@ viewport.addEventListener("contextmenu", (e) => {
   }
   const kind = hit.classList.contains("card") ? "snap" : "ann";
   // On a snapshot, the element under the pointer takes a pasted annotation.
-  const pasteAt = kind === "snap" && readAnnClip()?.annotation ? elementAt(toWorld(e)) : null;
+  // Its live page may not be loaded yet (a picture shows instead): then the element is
+  // found once it has loaded, when you pick Paste annotation.
+  let pasteAt = null;
+  if (kind === "snap" && readAnnClip()?.annotation) {
+    const w = toWorld(e);
+    pasteAt = elementAt(w) || { card: hit.dataset.id, world: w };
+    if (!pasteAt.el) {
+      forcedLive.add(hit.dataset.id);
+      scheduleDetail();
+    }
+  }
   if (COMMENT_ONLY && kind === "snap" && !pasteAt) return; // commenters: annotations only
   e.preventDefault();
   if (!(kind === "snap" && selectedSnaps.has(hit.dataset.id)) && !(COMMENT_ONLY && kind === "snap")) select({ kind, id: hit.dataset.id });

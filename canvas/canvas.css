@@ -158,6 +158,8 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
   font: 400 16px/1.5 var(--font-sans); box-shadow: 0 1px 3px #0000001a, 0 10px 30px #0000001f; cursor: default;
 }
 #viewport:not([data-tool="select"]) .note { pointer-events: none; }
+/* For a moment, while a right-click looks for the annotation under it (canvas.js). */
+#viewport.hit-all .hit, #viewport.hit-all .pin-hit, #viewport.hit-all .note { pointer-events: auto; }
 .note.selected { box-shadow: 0 0 0 calc(1px / (var(--z, 1) * var(--k, 1))) var(--select), 0 10px 30px #0000001f; }
 .note-text { min-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .note-text[contenteditable="true"] { cursor: text; user-select: text; }
