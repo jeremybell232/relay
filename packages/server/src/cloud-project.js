@@ -12,12 +12,55 @@ import { validateOp, applyOp } from "../../core/src/index.js";
 
 export const ROLES = ["commenter", "editor", "admin", "owner"];
 
-// Editors, admins and owners change anything. Commenters only add and edit annotations
-// (comments); comment threads with authors come with publishing (P2).
+// Editors, admins and owners change anything. Commenters add and edit annotations, and
+// comment (see checkComment).
 export function allowed(role, op) {
+  if (op.entity === "threads" || op.entity === "comments") return ROLES.includes(role);
   if (role === "owner" || role === "admin" || role === "editor") return true;
   if (role === "commenter") return op.entity === "annotations";
   return false;
+}
+
+// Comments carry who wrote them and when, set here (never by the client). Anyone who
+// can comment starts threads, replies and resolves; only a comment's author edits it;
+// its author or an editor deletes it (a thread too). Returns an error, or null after
+// stamping the op's fields.
+export function checkComment(op, state, { role, userId, now = new Date().toISOString() }) {
+  if (op.entity !== "threads" && op.entity !== "comments") return null;
+  if (!userId) return "sign in to comment";
+  const manager = role === "owner" || role === "admin" || role === "editor";
+  const cur = state[op.entity]?.[op.id];
+  const mine = cur && cur.author === userId;
+  const f = op.fields || {};
+  if ("author" in f && op.kind !== "create") return "not allowed";
+  if ("createdAt" in f && op.kind !== "create") return "not allowed";
+  if (op.kind === "create") {
+    if (cur) return "already exists";
+    if (op.entity === "threads") {
+      if (!state.pages?.[f.pageId] || state.pages[f.pageId].deleted) return "no such page";
+      if (!f.at) return "missing position";
+      op.fields = { pageId: f.pageId, at: f.at, author: userId, createdAt: now };
+    } else {
+      const t = state.threads?.[f.threadId];
+      if (!t || t.deleted) return "no such thread";
+      if (typeof f.text !== "string") return "missing text";
+      op.fields = { threadId: f.threadId, text: f.text, author: userId, createdAt: now };
+    }
+    return null;
+  }
+  if (!cur || cur.deleted) return op.kind === "restore" && manager ? null : "no such comment";
+  if (op.kind === "delete") return mine || manager ? null : "not allowed";
+  if (op.kind === "restore") return manager ? null : "not allowed";
+  // patch
+  if (op.entity === "threads") {
+    const keys = Object.keys(f);
+    if (keys.some((k) => k !== "resolved" && !(mine || manager))) return "not allowed"; // moving it: its author or an editor
+    return null;
+  }
+  if (!mine) return "not allowed";
+  if (Object.keys(f).some((k) => k !== "text")) return "not allowed";
+  op.fields = { text: f.text, editedAt: now };
+  return null;
 }
 
 /**
@@ -53,6 +96,11 @@ export async function applyBatch(db, { projectId, userId = null, clientId = "", 
         continue;
       }
       if (seen.has(op.opId)) continue; // a resend: already applied
+      const commentErr = checkComment(op, state, { role, userId });
+      if (commentErr) {
+        rejected.push({ opId: op.opId, error: commentErr });
+        continue;
+      }
       seen.add(op.opId);
       const clean = { opId: op.opId, clientId: String(clientId || op.clientId || "").slice(0, 64), kind: op.kind, entity: op.entity, id: op.id, ...(op.fields ? { fields: op.fields } : {}) };
       applyOp(state, clean);

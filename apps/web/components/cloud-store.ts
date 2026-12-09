@@ -52,6 +52,8 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     share: opts.share,
     state: () => fetch(`${base}/state`).then((r) => r.json()),
     snapshots: () => fetch(`${base}/snapshots`).then((r) => r.json()),
+    // You and everyone's names and avatar colours, for comments.
+    people: () => fetch(`${base}/people`).then(json, () => null),
     async submit(clientId: string, ops: unknown[], { keepalive = false } = {}) {
       const body = { clientId, ops };
       const res = await call("/ops", "POST", body, keepalive && JSON.stringify(body).length < 60000);

@@ -12,7 +12,7 @@
 // - restore: clears the mark, and puts back fields given with it.
 // Later operations win, field by field.
 
-import { ENTITIES, LINK_FIELDS, emptyState, isWebUrl } from "./model.js";
+import { ENTITIES, LINK_FIELDS, MAX_COMMENT, emptyState, isWebUrl } from "./model.js";
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 let counter = 0;
@@ -33,6 +33,8 @@ export function validateOp(op) {
   }
   if ((op.kind === "create" || op.kind === "patch") && !op.fields) return "missing fields";
   if (def.singleton && op.kind !== "patch") return "only patch applies to project";
+  if (op.entity === "comments" && op.fields && "text" in op.fields && (typeof op.fields.text !== "string" || !op.fields.text.trim() || op.fields.text.length > MAX_COMMENT)) return "bad comment text";
+  if (op.entity === "threads" && op.fields?.at !== undefined && (typeof op.fields.at !== "object" || op.fields.at === null)) return "bad thread position";
   if (op.entity === "project")
     for (const k of LINK_FIELDS) if (op.fields[k] != null && !isWebUrl(op.fields[k])) return `bad link ${k}`;
   return null;
@@ -54,7 +56,7 @@ export function applyOp(state, op) {
     assign(state[op.entity], op.fields);
     return true;
   }
-  const table = state[op.entity];
+  const table = (state[op.entity] ||= {}); // states from before an entity existed
   const cur = table[op.id];
   switch (op.kind) {
     case "create":
@@ -72,7 +74,7 @@ export function applyOp(state, op) {
       cur.deleted = true;
       if (op.entity === "pages") {
         // What's on a deleted page goes with it.
-        for (const t of ["placements", "annotations"]) for (const e of Object.values(state[t])) if (e.pageId === op.id && !e.deleted) e.deleted = true;
+        for (const t of ["placements", "annotations", "threads"]) for (const e of Object.values(state[t] || {})) if (e.pageId === op.id && !e.deleted) e.deleted = true;
       }
       return true;
     case "restore":
@@ -118,8 +120,8 @@ export function invert(ops, before, clientId = "undo") {
         // Restore it as it was; deleting a page also took what was on it.
         inv = [mk("restore", fieldsOf(cur, def))];
         if (op.entity === "pages")
-          for (const t of ["placements", "annotations"])
-            for (const e of Object.values(s[t]))
+          for (const t of ["placements", "annotations", "threads"])
+            for (const e of Object.values(s[t] || {}))
               if (e.pageId === op.id && !e.deleted) inv.push({ ...mk("restore", fieldsOf(e, ENTITIES[t])), entity: t, id: e.id });
       }
     } else if (op.kind === "restore") {

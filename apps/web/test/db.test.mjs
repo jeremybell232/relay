@@ -84,3 +84,42 @@ test("concurrent clients converge on the server's order", async () => {
     assert.deepEqual(JSON.parse(JSON.stringify(c.rep.state)), state);
   }
 });
+
+test("comments: the server stamps who and when; only authors edit, authors or editors delete", async () => {
+  const { db, project, alice, bob } = await setup();
+  const page = op("create", "pages", "p1", { name: "Page 1", sortKey: "a0" });
+  await applyBatch(db, { projectId: project, userId: alice, role: "editor", ops: [page] });
+  const fake = "00000000-0000-0000-0000-000000000000";
+  // Bob (a commenter) starts a thread, claiming to be someone else at another time.
+  const r1 = await applyBatch(db, { projectId: project, userId: bob, role: "commenter", ops: [
+    op("create", "threads", "t1", { pageId: "p1", at: { x: 1, y: 2 }, author: fake, createdAt: "2000-01-01T00:00:00Z" }),
+    op("create", "comments", "c1", { threadId: "t1", text: "Is this right?", author: fake }),
+  ] });
+  assert.equal(r1.accepted.length, 2);
+  for (const { op: o } of r1.accepted) {
+    assert.equal(o.fields.author, bob);
+    assert.notEqual(o.fields.createdAt, "2000-01-01T00:00:00Z");
+  }
+  // Alice replies and resolves; she can't edit Bob's words, or reassign the thread.
+  const r2 = await applyBatch(db, { projectId: project, userId: alice, role: "editor", ops: [
+    op("create", "comments", "c2", { threadId: "t1", text: "Yes" }),
+    op("patch", "comments", "c1", { text: "Rewritten" }),
+    op("patch", "threads", "t1", { author: alice }),
+    op("patch", "threads", "t1", { resolved: true }),
+    op("create", "comments", "c3", { threadId: "nope", text: "Orphan" }),
+    op("create", "comments", "c4", { threadId: "t1", text: "   " }),
+  ] });
+  assert.deepEqual(r2.accepted.map((e) => e.op.id), ["c2", "t1"]);
+  assert.deepEqual(r2.rejected.map((e) => e.error), ["not allowed", "not allowed", "no such thread", "bad comment text"]);
+  // Bob edits his own comment (stamped as edited), can't delete Alice's; Alice (an editor) can delete his.
+  const r3 = await applyBatch(db, { projectId: project, userId: bob, role: "commenter", ops: [op("patch", "comments", "c1", { text: "Is this right? (edited)" }), op("delete", "comments", "c2")] });
+  assert.equal(r3.accepted.length, 1);
+  assert.ok(r3.accepted[0].op.fields.editedAt);
+  assert.deepEqual(r3.rejected.map((e) => e.error), ["not allowed"]);
+  const r4 = await applyBatch(db, { projectId: project, userId: alice, role: "editor", ops: [op("delete", "threads", "t1")] });
+  assert.equal(r4.accepted.length, 1);
+  const [row] = await db.q("select state from projects where id = $1", [project]);
+  const state = typeof row.state === "string" ? JSON.parse(row.state) : row.state;
+  assert.equal(state.comments.c1.text, "Is this right? (edited)");
+  assert.equal(state.threads.t1.deleted, true);
+});

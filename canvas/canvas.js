@@ -191,6 +191,7 @@ function receive(entries) {
   if (entries[0].seq > rep.seq + 1) return catchUp(); // missed some
   const theirs = entries.some((e) => e.seq > rep.seq && e.op.clientId !== TAB_ID);
   rep.remote(entries);
+  if (theirs) renderComments(); // comments show at once, even mid-gesture
   if (theirs) refresh();
 }
 
@@ -478,6 +479,7 @@ function applyCamera() {
     if (loaded) requestInk(); // card sizes depend on zoom past NOTE_MAX_ZOOM
   }
   world.style.transform = worldTransform(camera);
+  if (openThread) positionThread(); // the open comment follows its pin
   if (loaded) scheduleDetail(); // culling follows the view every frame
   world.style.setProperty("--z", camera.z);
   const pct = `${Math.round(camera.z * 100)}%`;
@@ -1118,6 +1120,7 @@ function renderInk() {
   }
 }
 function drawInk() {
+  renderComments(); // pins keep their size on screen at every zoom
   shapesEl.replaceChildren();
   handlesEl.replaceChildren();
   hoverEl.replaceChildren();
@@ -1239,6 +1242,7 @@ function render() {
 
 function setTool(t) {
   tool = t;
+  if (t !== "comment" && openThread === "draft") closeThread();
   if (t !== "note") {
     setHover(null);
     if (forcedLive.size) {
@@ -1359,6 +1363,13 @@ viewport.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  if (tool === "comment") {
+    e.preventDefault();
+    if (commentClickClosed) return void (commentClickClosed = false); // that click put a thread away
+    startDraft(commentAnchor(start));
+    return;
+  }
+
   if (tool === "note") {
     // Annotations belong to elements; a click on empty canvas does nothing.
     const at = anchorAt(start);
@@ -1424,6 +1435,15 @@ viewport.addEventListener("pointerdown", (e) => {
 viewport.addEventListener("pointermove", (e) => {
   if (!gesture || gesture.type === "draw") {
     // Drawing tools highlight the element an annotation would attach to.
+    if (tool === "comment" && !spaceDown) {
+      // A comment attaches to the element under it: that needs the live page.
+      const under = e.target.closest?.(".card")?.dataset.id;
+      if (under && !forcedLive.has(under)) {
+        forcedLive.add(under);
+        if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
+        scheduleDetail();
+      }
+    }
     if (tool === "note" && !spaceDown) { // only annotating outlines elements; the Hand tool shows nothing
       const under = e.target.closest?.(".card")?.dataset.id;
       if (under && !forcedLive.has(under)) {
@@ -2150,8 +2170,17 @@ function applyLink() {
   const q = new URLSearchParams(location.hash.slice(1));
   const snap = q.get("snap");
   const page = q.get("page");
+  const comment = q.get("comment");
   applyingLink = true;
   try {
+    const t = comment && rep && liveThread(comment);
+    if (t) {
+      if (t.pageId !== doc.page.id) showPage(t.pageId);
+      const p = pinPoint(t.at);
+      if (p) fit({ x: p.x - 400, y: p.y - 300, w: 800, h: 600 });
+      openComment(t.id);
+      return true;
+    }
     if (snap && snaps.has(snap)) {
       const on = pageOfSnap(snap);
       if (on && on.id !== doc.page.id) showPage(on.id);
@@ -2268,7 +2297,7 @@ addEventListener("keydown", (e) => {
     setTool("select");
     return;
   }
-  const tools = { v: "select", h: "hand", y: "note" };
+  const tools = { v: "select", h: "hand", y: "note", c: "comment" };
   if (tools[e.key.toLowerCase()]) return setTool(tools[e.key.toLowerCase()]);
   if (e.key.toLowerCase() === "f") return fit(selectionBox() || bounds());
   if ((e.key === "Backspace" || e.key === "Delete") && selection) {
@@ -3598,6 +3627,425 @@ function normalise(saved) {
   return withPages(d);
 }
 
+// ------------------------------------------------------------------ comments
+//
+// Figma's comments: the Comment tool (C) drops a pin where you click (on an element of
+// a snapshot it stays with that element); clicking a pin opens its thread, with
+// replies, Resolve, and a ⋯ menu. Threads and comments live in the project state but
+// aren't part of the design: they go straight to the server (never through undo), and
+// the server stamps who wrote each one and when. Resolved threads are hidden.
+
+const pinsEl = $("#pins");
+const threadEl = $("#thread");
+let me = null; // your user id (cloud); null locally, where every comment is yours
+let people = {}; // id -> { name, color }
+let peopleAsked = 0;
+let openThread = null; // a thread id, or "draft" while a new comment is being written
+let draft = null; // { at, pageId } for the new comment
+let threadDraftText = ""; // what's typed in the reply or new-comment box (kept across redraws)
+
+const ICON_DOTS = icon('<circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />');
+const ICON_RESOLVE = icon('<circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />');
+const ICON_RESOLVED = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" /><path d="m9 12 2 2 4-4" fill="none" stroke="var(--thread-bg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>';
+const ICON_CLOSE = icon('<path d="M18 6 6 18" /><path d="m6 6 12 12" />');
+const ICON_SEND = icon('<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />');
+
+async function loadPeople() {
+  if (!store?.people) return;
+  peopleAsked = Date.now();
+  const r = await store.people().catch(() => null);
+  if (!r) return;
+  me = r.me;
+  people = r.people || {};
+  renderComments();
+}
+// Someone new commented (or joined): look their name up again, at most every 10s.
+function knowAuthor(id) {
+  if (id && !people[id] && store?.people && Date.now() - peopleAsked > 10000) loadPeople();
+}
+const isMine = (x) => !x.author || x.author === me;
+const personOf = (id) => (!id || id === me ? { name: people[me]?.name || "You", color: people[me]?.color || "#2563eb" } : people[id] || { name: "Someone", color: "#8a8a8a" });
+const initial = (name) => (name.trim()[0] || "?").toUpperCase();
+function avatar(id, cls = "avatar") {
+  const p = personOf(id);
+  const el = Object.assign(document.createElement("span"), { className: cls, textContent: initial(p.name) });
+  el.style.background = p.color;
+  el.setAttribute("aria-hidden", "true");
+  return el;
+}
+const rtf = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+function ago(iso) {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (!isFinite(s) || s < 45) return "just now";
+  for (const [unit, n] of [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])
+    if (s >= n) return rtf.format(-Math.floor(s / n), unit);
+  return rtf.format(-1, "minute");
+}
+
+const threadOf = (id) => rep?.state.threads?.[id];
+const liveThread = (id) => {
+  const t = threadOf(id);
+  return t && !t.deleted ? t : null;
+};
+// Comments go to the server right away, outside undo.
+function postOps(ops) {
+  if (!rep || VIEW_ONLY || !ops.length) return;
+  for (const op of ops) Object.assign(op, { opId: core.newOpId(TAB_ID), clientId: TAB_ID });
+  core.applyOps(docBase, ops);
+  rep.local(ops);
+  outbox.push(...ops);
+  send();
+  renderComments();
+}
+
+// Where a new comment goes: on an element, it follows the element; elsewhere on a
+// snapshot, the snapshot; on empty canvas, it stays put.
+function commentAnchor(w) {
+  const at = anchorAt(w);
+  if (at.snap) return at;
+  for (const id of Object.keys(doc.layout)) {
+    const l = doc.layout[id];
+    const m = snaps.get(id);
+    if (!m) continue;
+    const { w: cw, h: ch } = sizeOf(m);
+    if (w.x >= l.x && w.x <= l.x + cw && w.y >= l.y && w.y <= l.y + ch) return { snap: id, path: [], dx: 0, dy: 0, rel: { x: w.x - l.x, y: w.y - l.y } };
+  }
+  return { x: w.x, y: w.y };
+}
+const pinPoint = (at) => (at.snap && !doc.layout[at.snap] ? null : resolve(at));
+
+function renderComments() {
+  if (!rep) return;
+  const z = camera.z;
+  const threads = core.threadsOn(rep.state, doc.page.id).filter((t) => !t.resolved || t.id === openThread);
+  const seen = new Set();
+  for (const t of threads) {
+    const p = pinPoint(t.at);
+    if (!p) continue;
+    knowAuthor(t.author);
+    seen.add(t.id);
+    let pin = pinsEl.querySelector(`[data-thread="${t.id}"]`);
+    if (!pin) {
+      pin = Object.assign(document.createElement("button"), { className: "pin" });
+      pin.dataset.thread = t.id;
+      pinsEl.append(pin);
+    }
+    const first = core.commentsOf(rep.state, t.id)[0];
+    pin.setAttribute("aria-label", `Comment by ${personOf(t.author).name}${first ? `: ${first.text}` : ""}`);
+    const face = personOf(t.author);
+    if (pin.dataset.face !== face.name + face.color) {
+      pin.dataset.face = face.name + face.color;
+      pin.replaceChildren(avatar(t.author, "pin-avatar"));
+    }
+    pin.classList.toggle("open", openThread === t.id);
+    pin.classList.toggle("resolved", !!t.resolved);
+    pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z})`;
+  }
+  // The new comment's pin: solid blue, like Figma's.
+  if (openThread === "draft" && draft && draft.pageId === doc.page.id) {
+    const p = pinPoint(draft.at);
+    if (p) {
+      seen.add("draft");
+      let pin = pinsEl.querySelector('[data-thread="draft"]');
+      if (!pin) {
+        pin = Object.assign(document.createElement("div"), { className: "pin draft" });
+        pin.dataset.thread = "draft";
+        pinsEl.append(pin);
+      }
+      pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z})`;
+    }
+  }
+  for (const el of [...pinsEl.children]) if (!seen.has(el.dataset.thread)) el.remove();
+  if (openThread && openThread !== "draft" && !liveThread(openThread)) closeThread();
+  else if (openThread) renderThread();
+}
+
+function closeThread() {
+  openThread = null;
+  draft = null;
+  threadDraftText = "";
+  threadEl.hidden = true;
+  threadEl.replaceChildren();
+  renderComments();
+}
+function openComment(id) {
+  if (openThread === id) return;
+  threadDraftText = "";
+  openThread = id;
+  threadEl.replaceChildren();
+  renderComments();
+  if (!VIEW_ONLY) threadEl.querySelector("textarea")?.focus({ preventScroll: true });
+}
+function startDraft(at) {
+  draft = { at, pageId: doc.page.id };
+  threadDraftText = "";
+  openThread = "draft";
+  threadEl.replaceChildren();
+  renderComments();
+  threadEl.querySelector("textarea")?.focus({ preventScroll: true });
+}
+
+// The panel beside the open pin, following it as the view moves.
+function positionThread() {
+  if (!openThread || threadEl.hidden) return;
+  const at = openThread === "draft" ? draft?.at : liveThread(openThread)?.at;
+  const p = at && pinPoint(at);
+  if (!p) return;
+  const r = viewport.getBoundingClientRect();
+  const sx = r.left + p.x * camera.z + camera.x;
+  const sy = r.top + p.y * camera.z + camera.y;
+  const w = threadEl.offsetWidth;
+  const h = threadEl.offsetHeight;
+  // Right of the pin, its top level with the pin's top; flips left near the edge.
+  let x = sx + 48;
+  if (x + w > innerWidth - 12) x = sx - w - 16;
+  const y = Math.max(12, Math.min(sy - 36, innerHeight - h - 12));
+  threadEl.style.left = `${Math.max(12, x)}px`;
+  threadEl.style.top = `${y}px`;
+}
+
+// A text box that grows with what's typed, up to a point; Enter sends, Shift+Enter
+// starts a new line, Escape closes.
+function composer({ placeholder, onSend, value = "", cls = "" }) {
+  const box = Object.assign(document.createElement("div"), { className: `composer ${cls}` });
+  const ta = Object.assign(document.createElement("textarea"), { rows: 1, placeholder, value, maxLength: core.MAX_COMMENT || 10000 });
+  ta.setAttribute("aria-label", placeholder);
+  const sendBtn = Object.assign(document.createElement("button"), { type: "button", className: "send", innerHTML: ICON_SEND, title: "Send" });
+  sendBtn.setAttribute("aria-label", "Send");
+  box.append(ta, sendBtn);
+  const fit = () => {
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+    sendBtn.disabled = !ta.value.trim();
+  };
+  const go = () => {
+    const text = ta.value.trim();
+    if (text) onSend(text);
+  };
+  ta.addEventListener("input", () => {
+    fit();
+    if (!cls.includes("editing")) threadDraftText = ta.value;
+    positionThread();
+  });
+  ta.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // the canvas's shortcuts stay out of the way while typing
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      go();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cls.includes("editing") ? renderThread(true) : closeThread();
+    }
+  });
+  sendBtn.addEventListener("click", go);
+  box._fit = fit;
+  box._ta = ta;
+  return { box, ta, sendBtn, fit };
+}
+
+let editingComment = null; // a comment of yours being edited in place
+function renderThread(force = false) {
+  threadEl.hidden = false;
+  // Typing in the panel: leave it be (others' replies appear once you're done).
+  const typing = threadEl.contains(document.activeElement) && document.activeElement.localName === "textarea";
+  if (openThread === "draft") {
+    if (!threadEl.querySelector(".composer.new")) {
+      threadEl.className = "thread new";
+      const { box, ta, fit } = composer({
+        placeholder: "Add a comment",
+        cls: "new",
+        value: threadDraftText,
+        onSend: (text) => {
+          const tid = uid();
+          const now = new Date().toISOString();
+          postOps([
+            { kind: "create", entity: "threads", id: tid, fields: { pageId: draft.pageId, at: draft.at, ...(me ? { author: me } : {}), createdAt: now } },
+            { kind: "create", entity: "comments", id: uid(), fields: { threadId: tid, text, ...(me ? { author: me } : {}), createdAt: now } },
+          ]);
+          draft = null;
+          openThread = null;
+          openComment(tid);
+        },
+      });
+      // Figma's composer: the text, a hairline, then a bar with the send button.
+      const bar = Object.assign(document.createElement("div"), { className: "composer-bar" });
+      bar.append(box.querySelector(".send"));
+      box.append(bar);
+      threadEl.replaceChildren(box);
+      fit();
+      requestAnimationFrame(() => ta.focus({ preventScroll: true }));
+    }
+    return positionThread();
+  }
+  const t = liveThread(openThread);
+  if (!t) return;
+  const comments = core.commentsOf(rep.state, t.id);
+  const key = JSON.stringify([t.resolved, comments.map((c) => [c.id, c.text, c.editedAt, c.author, personOf(c.author).name]), editingComment, me]);
+  if (!force && threadEl.dataset.key === key && threadEl.querySelector(".thread-head")) return positionThread();
+  if (!force && typing && threadEl.querySelector(".thread-head") && !editingComment) {
+    // Keep the box being typed in; only the list above it changes.
+    threadEl.querySelector(".thread-list").replaceWith(threadList(t, comments));
+    threadEl.dataset.key = key;
+    return positionThread();
+  }
+  threadEl.dataset.key = key;
+  threadEl.className = "thread";
+  const head = Object.assign(document.createElement("div"), { className: "thread-head" });
+  head.innerHTML = `<span class="thread-title">Comment</span>`;
+  const tools = Object.assign(document.createElement("div"), { className: "thread-tools" });
+  const canDelete = !VIEW_ONLY && (isMine(t) || !NO_EDIT);
+  if (canDelete) tools.append(iconButton(ICON_DOTS, "More options", (e) => threadMenu(e, t)));
+  if (!VIEW_ONLY) tools.append(iconButton(t.resolved ? ICON_RESOLVED : ICON_RESOLVE, t.resolved ? "Reopen" : "Resolve", () => {
+    postOps([{ kind: "patch", entity: "threads", id: t.id, fields: { resolved: t.resolved ? null : true } }]);
+    if (!t.resolved) closeThread(); // resolving puts it away, as in Figma
+  }, t.resolved ? "resolved" : ""));
+  tools.append(iconButton(ICON_CLOSE, "Close", closeThread));
+  head.append(tools);
+  const parts = [head, threadList(t, comments)];
+  if (!VIEW_ONLY) {
+    const row = Object.assign(document.createElement("div"), { className: "thread-reply" });
+    const { box, fit } = composer({
+      placeholder: "Reply",
+      value: threadDraftText,
+      onSend: (text) => {
+        postOps([{ kind: "create", entity: "comments", id: uid(), fields: { threadId: t.id, text, ...(me ? { author: me } : {}), createdAt: new Date().toISOString() } }]);
+        threadDraftText = "";
+        renderThread(true);
+        threadEl.querySelector(".thread-reply textarea")?.focus({ preventScroll: true });
+        const list = threadEl.querySelector(".thread-list");
+        if (list) list.scrollTop = list.scrollHeight;
+      },
+    });
+    row.append(avatar(me), box);
+    parts.push(row);
+    requestAnimationFrame(fit);
+  }
+  const hadFocus = typing;
+  threadEl.replaceChildren(...parts);
+  const list = threadEl.querySelector(".thread-list");
+  if (list) list.scrollTop = list.scrollHeight;
+  if (hadFocus) threadEl.querySelector(".thread-reply textarea")?.focus({ preventScroll: true });
+  positionThread();
+}
+
+function threadList(t, comments) {
+  const list = Object.assign(document.createElement("div"), { className: "thread-list" });
+  for (const c of comments) {
+    knowAuthor(c.author);
+    const item = Object.assign(document.createElement("div"), { className: "comment" });
+    item.dataset.comment = c.id;
+    const who = personOf(c.author);
+    const meta = Object.assign(document.createElement("div"), { className: "comment-meta" });
+    const name = Object.assign(document.createElement("span"), { className: "comment-name", textContent: who.name });
+    const time = Object.assign(document.createElement("span"), { className: "comment-time", textContent: ago(c.createdAt), title: new Date(c.createdAt).toLocaleString() });
+    meta.append(name, time);
+    if (c.editedAt) meta.append(Object.assign(document.createElement("span"), { className: "comment-time", textContent: "(edited)" }));
+    item.append(avatar(c.author), meta);
+    if (editingComment === c.id) {
+      const { box, fit } = composer({
+        placeholder: "Edit comment",
+        cls: "editing",
+        value: c.text,
+        onSend: (text) => {
+          if (text !== c.text) postOps([{ kind: "patch", entity: "comments", id: c.id, fields: { text } }]);
+          editingComment = null;
+          renderThread(true);
+        },
+      });
+      item.append(box);
+      requestAnimationFrame(() => {
+        fit();
+        box._ta.focus({ preventScroll: true });
+        box._ta.setSelectionRange(box._ta.value.length, box._ta.value.length);
+      });
+    } else item.append(Object.assign(document.createElement("div"), { className: "comment-text", textContent: c.text }));
+    // Your own comments: edit or delete (an editor can delete anyone's).
+    if (!VIEW_ONLY && editingComment !== c.id && (isMine(c) || !NO_EDIT)) {
+      const more = iconButton(ICON_DOTS, "Comment options", (e) => commentMenu(e, t, c, comments[0]?.id === c.id));
+      more.classList.add("comment-more");
+      item.append(more);
+    }
+    list.append(item);
+  }
+  return list;
+}
+
+function iconButton(svgHtml, label, onClick, cls = "") {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: `icon-btn ${cls}`, innerHTML: svgHtml, title: label });
+  b.setAttribute("aria-label", label);
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// Small menus inside the panel (⋯): a list of actions.
+function popMenu(anchor, items) {
+  threadEl.querySelector(".thread-menu")?.remove();
+  const m = Object.assign(document.createElement("div"), { className: "thread-menu", role: "menu" });
+  for (const [label, fn, danger] of items) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: label, className: danger ? "danger" : "" });
+    b.setAttribute("role", "menuitem");
+    b.addEventListener("click", () => {
+      m.remove();
+      fn();
+    });
+    m.append(b);
+  }
+  const r = anchor.getBoundingClientRect();
+  const p = threadEl.getBoundingClientRect();
+  m.style.top = `${r.bottom - p.top + 4}px`;
+  m.style.right = `${p.right - r.right}px`;
+  threadEl.append(m);
+  const away = (e) => {
+    if (!m.contains(e.target)) {
+      m.remove();
+      removeEventListener("pointerdown", away, true);
+    }
+  };
+  setTimeout(() => addEventListener("pointerdown", away, true));
+}
+function threadMenu(e, t) {
+  popMenu(e.currentTarget, [
+    ["Copy link", () => copyLink(`comment=${encodeURIComponent(t.id)}`)],
+    ["Delete thread", () => {
+      postOps([{ kind: "delete", entity: "threads", id: t.id }]);
+      closeThread();
+    }, true],
+  ]);
+}
+function commentMenu(e, t, c, isFirst) {
+  const items = [];
+  if (isMine(c)) items.push(["Edit", () => {
+    editingComment = c.id;
+    renderThread(true);
+  }]);
+  // The first comment is the thread: deleting it deletes the whole thread, as in Figma.
+  items.push([isFirst ? "Delete thread" : "Delete", () => {
+    if (isFirst) {
+      postOps([{ kind: "delete", entity: "threads", id: t.id }]);
+      closeThread();
+    } else postOps([{ kind: "delete", entity: "comments", id: c.id }]);
+  }, true]);
+  popMenu(e.currentTarget, items);
+}
+
+// Clicking a pin opens its thread (with any tool); the canvas doesn't see the click.
+pinsEl.addEventListener("pointerdown", (e) => {
+  const pin = e.target.closest(".pin");
+  if (!pin || pin.dataset.thread === "draft") return;
+  e.stopPropagation();
+  e.preventDefault();
+  openThread === pin.dataset.thread ? closeThread() : openComment(pin.dataset.thread);
+});
+// A click elsewhere puts the open thread away (an unsent new comment is dropped).
+addEventListener("pointerdown", (e) => {
+  if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .pin, .toolbar")) return;
+  closeThread();
+  if (tool === "comment" && e.target.closest?.("#viewport")) commentClickClosed = true;
+}, true);
+let commentClickClosed = false; // that click only closed the thread; it doesn't start another
+threadEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+threadEl.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+
 async function load() {
   if (STATIC) {
     doc = normalise(STATIC.canvas);
@@ -3626,6 +4074,7 @@ async function load() {
   if (!applyLink()) setLink(`page=${encodeURIComponent(doc.page.id)}`);
   render();
   save();
+  loadPeople();
 }
 
 $("#snippet").textContent = STATIC ? `<script src="http://localhost:${STATIC.port}/relay.js" defer></script>` : store.toolbarSnippet();
