@@ -2354,6 +2354,7 @@ const expanded = new Map(); // snapshot id -> { open: WeakSet of expanded elemen
 const MAX_CHILDREN = 300;
 const SKIP_ATTRS = new Set(["data-relay-scroll-el", "data-relay-scroll", "srcdoc"]);
 let rowOf = new Map(); // element -> its tree row (across every open tree)
+let endRowOf = new Map(); // element -> its closing-tag row, when it has one
 
 function toggleExpanded(id, open = !expanded.has(id)) {
   if (open === expanded.has(id)) return;
@@ -2472,6 +2473,7 @@ function treeRows(id) {
     end.style.setProperty("--d", depth);
     end._el = el;
     end._snap = id;
+    endRowOf.set(el, end);
     end.innerHTML = `<span class="tw"></span>${closeTag(el)}`;
     rows.push(end);
   };
@@ -2484,6 +2486,7 @@ function renderTree(id) {
   const box = framesEl.querySelector(`.el-tree[data-tree="${id}"]`);
   if (!box) return;
   for (const [el, row] of rowOf) if (row._snap === id) rowOf.delete(el);
+  for (const [el, row] of endRowOf) if (row._snap === id) endRowOf.delete(el);
   box.replaceChildren(...treeRows(id));
   markTreeHover();
 }
@@ -2493,10 +2496,11 @@ function markTreeHover() {
   framesEl.querySelector(".el-row.selected")?.classList.remove("selected");
   const sel = treeSel && locate(treeSel.snap, treeSel.path)?.el;
   if (sel) rowOf.get(sel)?.classList.add("selected");
-  framesEl.querySelector(".el-row.hovered")?.classList.remove("hovered");
+  framesEl.querySelectorAll(".el-row.hovered").forEach((r) => r.classList.remove("hovered"));
   const el = hover && locate(hover.snap, hover.path)?.el;
   const row = el && rowOf.get(el);
   if (row) row.classList.add("hovered");
+  if (row) endRowOf.get(el)?.classList.add("hovered"); // its closing tag too, like DevTools
   return row;
 }
 
@@ -3193,6 +3197,7 @@ function renderSidebar() {
   const pageChanged = framesEl.dataset.page !== doc.page.id;
   framesEl.dataset.page = doc.page.id;
   rowOf = new Map();
+  endRowOf = new Map();
   framesEl.replaceChildren(
     ...frames.flatMap((m, i) => {
       const row = document.createElement("li");
