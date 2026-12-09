@@ -2588,14 +2588,32 @@ document.getElementById("frames").addEventListener("mouseout", (e) => {
   const section = document.querySelector(".frames-section");
   let pointer = null;
   let still = 0;
-  section.addEventListener("pointermove", (e) => (pointer = { x: e.clientX, y: e.clientY }), { passive: true });
-  section.addEventListener("pointerleave", () => (pointer = null));
+  let pointerRow = null;
+  const clearPointerRow = () => {
+    pointerRow?.classList.remove("pointer");
+    pointerRow = null;
+  };
+  section.addEventListener("pointermove", (e) => {
+    pointer = { x: e.clientX, y: e.clientY };
+    clearPointerRow(); // the pointer moved: the browser's own :hover is right again
+  }, { passive: true });
+  section.addEventListener("pointerleave", () => {
+    pointer = null;
+    clearPointerRow();
+  });
   section.addEventListener("scroll", () => {
     section.classList.add("scrolling");
     clearTimeout(still);
     still = setTimeout(() => section.classList.remove("scrolling"), 150);
     if (!pointer) return;
     const row = document.elementFromPoint(pointer.x, pointer.y)?.closest?.(".el-row");
+    // Every line shows the hover state as it passes under the pointer (closing tags and
+    // text too), since the browser doesn't update :hover until the pointer moves.
+    if (row !== pointerRow) {
+      pointerRow?.classList.remove("pointer");
+      row?.classList.add("pointer");
+      pointerRow = row;
+    }
     if (row?._el) setHover({ snap: row._snap, path: pathOfElement(row._el), label: describe(row._el) }, true);
     else if (hover) setHover(null, true);
     markTreeHover();

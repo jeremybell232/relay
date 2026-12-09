@@ -443,7 +443,8 @@ body.is-view-only #add-page, body.is-comment-only #add-page { display: none; }
 }
 .el-row:hover { background: var(--side-hover); }
 /* While the list scrolls the browser's :hover lags behind; the canvas script marks the line under the pointer instead. */
-.frames-section.scrolling .el-row:hover:not(.hovered) { background: none; }
+.frames-section.scrolling .el-row:hover:not(.hovered):not(.pointer) { background: none; }
+.el-row.pointer { background: var(--side-hover); } /* under the pointer while scrolling */
 .el-row.hovered { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 12%, transparent); }
 /* The element being (or last) annotated: selected, a stronger blue. */
 .el-row.selected, .el-row.selected:hover { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 24%, transparent); }
