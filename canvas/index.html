@@ -18,7 +18,6 @@
   </head>
   <body>
     <div id="viewport">
-      <div class="canvas-loading" role="status" aria-live="polite"><span class="load-bar" aria-hidden="true"><i><b></b></i></span><span class="sr-only">Loading canvas…</span></div>
       <div id="world">
         <div id="cards"></div>
         <svg id="ink" width="1" height="1">
@@ -39,6 +38,8 @@
     </div>
 
     <!-- Pages panel, left (Figma-style) -->
+    <!-- Over the whole page until the canvas is ready (#viewport.ready). -->
+    <div class="canvas-loading" role="status" aria-live="polite"><span class="load-name" aria-hidden="true">Relay</span><span class="load-bar" aria-hidden="true"><i><b></b></i></span><span class="sr-only">Loading canvas…</span></div>
     <aside id="sidebar" class="sidebar" aria-label="Pages">
       <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · double-click to reset"></div>
       <header class="side-head">

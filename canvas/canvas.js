@@ -4134,6 +4134,7 @@ load()
   .catch((err) => {
     console.error("[relay] failed to load canvas", err);
     const box = $(".canvas-loading");
+    box?.classList.add("failed");
     if (box) box.replaceChildren(Object.assign(document.createElement("p"), { className: "message", textContent: "Couldn't load this canvas. Reload the page to try again." }));
   });
 

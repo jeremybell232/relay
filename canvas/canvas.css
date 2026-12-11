@@ -491,14 +491,15 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .toast[hidden] { display: none; }
 #copy-link + #sidebar-close { margin-left: -6px; } /* the header's two icon buttons sit together */
 
-/* ---- loading: a slim bar a band of colour glides along, shown only if loading takes a
+/* ---- loading: over the whole page, relay's name and a slim bar a band of colour glides along, shown only if loading takes a
    moment, and faded out when the canvas is ready. The band (i) is a window moving along
    the bar over colours (b) that stay put, so the hue shifts as it travels. Only
    transforms move, which keeps it smooth while the page is busy loading. */
 .canvas-loading {
-  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none;
-  transition: opacity 220ms ease, visibility 0s 220ms;
+  position: fixed; inset: 0; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 18px;
+  background: var(--canvas-bg); transition: opacity 220ms ease, visibility 0s 220ms;
 }
+.load-name { font: 600 22px/1 var(--font-sans); letter-spacing: -0.02em; color: var(--foreground); opacity: 0; animation: canvas-loading-in 240ms ease 300ms forwards; }
 .load-bar {
   position: relative; display: block; width: 200px; height: 4px; border-radius: 2px; overflow: hidden;
   background: color-mix(in oklab, var(--foreground) 8%, transparent);
@@ -507,7 +508,9 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .load-bar i { position: absolute; inset: 0 auto 0 0; width: 50%; border-radius: 2px; overflow: hidden; animation: load-band 1.5s cubic-bezier(0.6, 0.1, 0.35, 0.95) infinite; }
 .load-bar b { position: absolute; inset: 0 auto 0 0; width: 200%; background: linear-gradient(90deg, #2f6bff, #8b5cf6 28%, #ec4899 52%, #ff7a45 76%, #ffc23d); animation: load-colours 1.5s cubic-bezier(0.6, 0.1, 0.35, 0.95) infinite; }
 .canvas-loading .message { font: 400 13px/1.4 var(--font-sans); color: var(--muted-foreground); pointer-events: auto; }
-#viewport.ready .canvas-loading { opacity: 0; visibility: hidden; }
+#viewport.ready ~ .canvas-loading { opacity: 0; visibility: hidden; pointer-events: none; }
+/* It didn't load: the message, with the page around it back in reach. */
+.canvas-loading.failed { background: none; pointer-events: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @keyframes canvas-loading-in { to { opacity: 1; } }
 @keyframes load-band { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
