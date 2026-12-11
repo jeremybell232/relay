@@ -23,6 +23,8 @@ export function CanvasHost(props: { projectId: string; name: string; markup: str
       readOnly: props.access === "link-view",
       commentOnly: props.access === "comment" || props.access === "link-comment",
       poll: props.access.startsWith("link-"),
+      // The back arrow; signed out, there are no files to go back to.
+      home: props.access === "link-view" ? undefined : "/projects",
       // Sharing is for people with access; through the link you can only copy it.
       share: props.access.startsWith("link-") ? undefined : () => setSharing(true),
     });

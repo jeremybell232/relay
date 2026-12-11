@@ -3507,6 +3507,11 @@ function setSidebar(open, { remember = true } = {}) {
 }
 $("#sidebar-close").addEventListener("click", () => setSidebar(false));
 $("#sidebar-open").addEventListener("click", () => setSidebar(true));
+// Back to your files, for a project that lives in a list of them (the web app).
+if (store?.home) {
+  $("#back").href = store.home;
+  $("#back").hidden = false;
+}
 try {
   if (localStorage.getItem("relay-sidebar") === "closed") setSidebar(false, { remember: false });
 } catch {}

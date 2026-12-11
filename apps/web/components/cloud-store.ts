@@ -7,8 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // opts.readOnly: view only (opened through its link, signed out); opts.commentOnly: can
 // view and add annotations; opts.poll: no live channel (you're here through the link),
 // so check for changes every so often; opts.share opens the Share dialog (the canvas
-// shows a Share button when there is one).
-type Opts = { readOnly?: boolean; commentOnly?: boolean; poll?: boolean; share?: () => void };
+// shows a Share button when there is one); opts.home: where the back arrow goes.
+type Opts = { readOnly?: boolean; commentOnly?: boolean; poll?: boolean; share?: () => void; home?: string };
 export function cloudStore(projectId: string, supabase: SupabaseClient, info: { name: string }, opts: Opts = {}) {
   const base = `/api/projects/${projectId}`;
   const json = async (res: Response) => (res.ok ? res.json() : null);
@@ -50,6 +50,7 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     readOnly: !!opts.readOnly,
     commentOnly: !!opts.commentOnly,
     share: opts.share,
+    home: opts.home,
     state: () => fetch(`${base}/state`).then((r) => r.json()),
     snapshots: () => fetch(`${base}/snapshots`).then((r) => r.json()),
     // You and everyone's names and avatar colours, for comments.

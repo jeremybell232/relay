@@ -122,6 +122,30 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   };
   const canPurge = (p: DashProject) => roleIn(p.teamId) === "owner" || roleIn(p.teamId) === "admin";
   const teamEditor = (p: DashProject) => ["owner", "admin", "editor"].includes(roleIn(p.teamId) || "");
+  // A click selects a file; a double click opens it. Still links, so Enter, a ⌘-click or
+  // middle click (new tab) and, on a touch screen, a tap open it as usual.
+  const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const away = (e: PointerEvent) => (e.target as Element).closest?.(".dash-card, a.dash-row") || setSelected(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setSelected(null);
+    addEventListener("pointerdown", away);
+    addEventListener("keydown", esc);
+    return () => (removeEventListener("pointerdown", away), removeEventListener("keydown", esc));
+  }, [selected]);
+  const fileClicks = (p: DashProject) => ({
+    draggable: false,
+    onClick: (e: React.MouseEvent) => {
+      const touch = (e.nativeEvent as PointerEvent).pointerType === "touch";
+      if (e.detail === 0 || touch || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      if (renaming !== p.id) setSelected(p.id);
+    },
+    onDoubleClick: () => {
+      if (p.deletedAt || renaming === p.id) return;
+      location.assign(`/p/${p.id}`);
+    },
+  });
   const openMenu = (e: React.MouseEvent, p: DashProject) => {
     e.preventDefault();
     setMenu({ x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 200), p });
@@ -422,7 +446,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
         ) : layout === "grid" ? (
           <div className="dash-grid">
             {shown.map((p) => (
-              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-card${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} onContextMenu={(e) => openMenu(e, p)}>
+              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-card${menu?.p.id === p.id || selected === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} {...fileClicks(p)} onContextMenu={(e) => openMenu(e, p)}>
                 <div className="dash-card-text">
                   {renaming === p.id ? nameField(p) : <div className="dash-card-name">{nameOf(p)}</div>}
                   <div className="dash-card-when" suppressHydrationWarning>
@@ -442,7 +466,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
               <span role="columnheader">{inTrash ? "Deleted" : "Edited"}</span>
             </div>
             {shown.map((p) => (
-              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-row${menu?.p.id === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} role="row" onContextMenu={(e) => openMenu(e, p)}>
+              <a key={p.id} href={inTrash ? undefined : `/p/${p.id}`} className={`dash-row${menu?.p.id === p.id || selected === p.id ? " menu-open" : ""}${inTrash ? " trashed" : ""}`} role="row" {...fileClicks(p)} onContextMenu={(e) => openMenu(e, p)}>
                 <span className="dash-row-name" role="cell">
                   <Preview thumb={p.thumb} />
                   {renaming === p.id ? nameField(p) : nameOf(p)}
