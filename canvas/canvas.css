@@ -491,22 +491,33 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .toast[hidden] { display: none; }
 #copy-link + #sidebar-close { margin-left: -6px; } /* the header's two icon buttons sit together */
 
-/* ---- loading: a quiet spinner while the canvas loads, shown only if it takes a moment */
+/* ---- loading: a slim bar a band of colour glides along, shown only if loading takes a
+   moment, and faded out when the canvas is ready. The band (i) is a window moving along
+   the bar over colours (b) that stay put, so the hue shifts as it travels. Only
+   transforms move, which keeps it smooth while the page is busy loading. */
 .canvas-loading {
   position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none;
-  opacity: 0; animation: canvas-loading-in 200ms ease 300ms forwards;
+  transition: opacity 220ms ease, visibility 0s 220ms;
 }
-.canvas-loading .spinner {
-  width: 22px; height: 22px; border-radius: 50%;
-  border: 2px solid color-mix(in oklab, var(--foreground) 15%, transparent); border-top-color: color-mix(in oklab, var(--foreground) 60%, transparent);
-  animation: canvas-spin 700ms linear infinite;
+.load-bar {
+  position: relative; display: block; width: 200px; height: 4px; border-radius: 2px; overflow: hidden;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  opacity: 0; animation: canvas-loading-in 240ms ease 300ms forwards;
 }
+.load-bar i { position: absolute; inset: 0 auto 0 0; width: 50%; border-radius: 2px; overflow: hidden; animation: load-band 1.5s cubic-bezier(0.6, 0.1, 0.35, 0.95) infinite; }
+.load-bar b { position: absolute; inset: 0 auto 0 0; width: 200%; background: linear-gradient(90deg, #2f6bff, #8b5cf6 28%, #ec4899 52%, #ff7a45 76%, #ffc23d); animation: load-colours 1.5s cubic-bezier(0.6, 0.1, 0.35, 0.95) infinite; }
 .canvas-loading .message { font: 400 13px/1.4 var(--font-sans); color: var(--muted-foreground); pointer-events: auto; }
-#viewport.ready .canvas-loading { display: none; }
+#viewport.ready .canvas-loading { opacity: 0; visibility: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @keyframes canvas-loading-in { to { opacity: 1; } }
-@keyframes canvas-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .canvas-loading .spinner { animation-duration: 2s; } }
+@keyframes load-band { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+@keyframes load-colours { from { transform: translateX(50%); } to { transform: translateX(-100%); } }
+/* Reduced motion: the whole bar in colour, breathing gently. */
+@media (prefers-reduced-motion: reduce) {
+  .load-bar i { width: 100%; animation: load-breathe 2.4s ease-in-out infinite alternate; }
+  .load-bar b { width: 100%; animation: none; }
+}
+@keyframes load-breathe { from { opacity: 0.45; } }
 
 /* ⌥-drag (Alt-drag) to copy: the originals' stand-ins stay put while the copies move. */
 #viewport.copying, #viewport.copying * { cursor: copy !important; }
