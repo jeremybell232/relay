@@ -78,8 +78,17 @@ const PLACES: [string, ReactNode][] = [
 const SNAPPED: [string, string, string][] = [["Home", "ghl", "2 comments"], ["Pricing", "grg", "1 comment"], ["Sign up", "lhl", "3 comments"], ["Settings", "rlr", "No comments"], ["Members", "lrg", "1 comment"], ["Billing", "hgl", "No comments"]];
 const USES = [
   ["Exploration", "Snap every direction you’re trying and lay them out side by side. The team says what works, right on the design."],
-  ["Handoff", "Turn a comment into a prompt. It carries the conversation, the element’s HTML and a screenshot to your coding agent."],
+  ["Handoff", "Annotate the design with what a picture can’t say: states, sizes, behavior. Every note is tied to its element, and any comment copies to your coding agent as a prompt."],
   ["QA", "Snap staging before you ship and mark what’s off. Snap it again after the fix, compare the two and resolve."],
+];
+
+// What gets annotated in the Handoff drawing: the element, and the note beside it.
+const NOTES: [string, ReactNode, string][] = [
+  ["h", "Ship the feature.", "One line down to 390 px"],
+  ["p", <><b /><b /></>, "16 px, 50 characters wide at most"],
+  ["b", "Watch a demo", "8% darker on hover"],
+  ["m", null, "Loops muted, pauses off screen"],
+  ["f", "you@company.com", "Check on submit. Error goes below"],
 ];
 
 // What you see at relayhandoff.design when you're signed out. The layout, drawings and
@@ -239,20 +248,14 @@ export function Landing() {
               </div>
               <p className="sr">Four ideas for a home page side by side, with a comment on the third.</p>
             </div>
-            <div className="rpanel p-post" role="tabpanel" id="rt-p1" aria-labelledby="rt-t1" hidden>
-              <div className="ui ui-msg" aria-hidden="true">
-                <div className="ui-row msg-head"><Avatar who="A" c={ANA} /><b>Ana</b><span className="muted">10:42</span></div>
-                <p className="msg-text">The link further down says it’s 2 minutes. Say that here too.</p>
-                <div className="clip sm"><MiniPage /></div>
-                <div className="say"><Avatar who="K" c={KIT} /><p><b>Kit</b> Good call. “Watch a 2-minute demo”?</p></div>
-              </div>
-              <div className="ui ui-log" aria-hidden="true">
-                <div className="ui-row"><b>Prompt</b><em className="tag hot">Copied</em></div>
-                <p className="log-date mono">FOR YOUR AGENT</p>
-                <p className="log-title">Change the button’s text</p>
-                <p className="doc-line w90" /><p className="doc-line w70" />
-              </div>
-              <p className="sr">A comment on a button gets a reply, then the thread is copied for a coding agent.</p>
+            <div className="rpanel p-notes" role="tabpanel" id="rt-p1" aria-labelledby="rt-t1" hidden>
+              <ul className="spec" aria-hidden="true">{NOTES.map(([kind, art, text], i) => (
+                <li key={kind} style={{ "--i": i } as React.CSSProperties}>
+                  <span className="spec-el"><span className={`el ${kind}`}>{art}</span><i className="lead" /></span>
+                  <span className="annot">{text}</span>
+                </li>
+              ))}</ul>
+              <p className="sr">A page with five annotations beside it, each joined by a line to the element it describes.</p>
             </div>
             <div className="rpanel p-gate" role="tabpanel" id="rt-p2" aria-labelledby="rt-t2" hidden>
               <div className="ui ui-gate" aria-hidden="true">
