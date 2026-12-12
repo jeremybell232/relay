@@ -576,7 +576,7 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
   transform-origin: 0 0; cursor: pointer; pointer-events: auto; text-align: left;
   transition: opacity 160ms ease, z-index 0s 220ms; /* stays on top until it has closed */
 }
-.cpin.open { box-shadow: 0 0 0 2px var(--thread-blue); }
+.cpin.open { box-shadow: 0 0 0 1.5px var(--thread-blue); }
 .cpin.resolved { opacity: 0.6; }
 .cpin.draft { background: var(--thread-blue); filter: drop-shadow(0 2px 5px #0d99ff55); cursor: default; }
 /* The preview is always laid out at full size, growing up and right from the pin's
@@ -610,84 +610,82 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 /* The thread: a white card with a header (Comment, ⋯, Resolve, Close), the comments,
    and a reply box with your avatar. */
 .thread {
-  position: fixed; z-index: 9; width: 360px; max-width: calc(100vw - 24px);
-  background: var(--thread-bg); color: var(--thread-fg); border-radius: 16px;
-  box-shadow: 0 8px 32px #00000026, 0 0 0 0.5px #00000026; font: 400 14px/1.45 var(--font-sans);
+  position: fixed; z-index: 9; width: 320px; max-width: calc(100vw - 24px);
+  background: var(--thread-bg); color: var(--thread-fg); border-radius: 14px;
+  box-shadow: 0 6px 24px #0000001a, 0 0 0 0.5px #0000001f; font: 400 13px/19px var(--font-sans);
   animation: thread-in 140ms ease both;
 }
 .thread[hidden] { display: none; }
 @keyframes thread-in { from { opacity: 0; transform: translateY(4px); } }
-.thread-head { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 20px; border-bottom: 1px solid var(--thread-rule); }
-.thread-title { font-weight: 600; font-size: 15px; }
+.thread-head { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; border-bottom: 0.5px solid var(--thread-rule); }
+.thread-title { color: var(--thread-muted); }
 .thread-tools { display: flex; align-items: center; gap: 2px; }
 .thread .icon-btn {
-  width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px;
-  background: none; color: var(--thread-fg); cursor: pointer;
+  width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--thread-muted); cursor: pointer; transition: color 120ms ease, background 120ms ease;
 }
-.thread .icon-btn:hover { background: var(--thread-hover); }
-.thread .icon-btn svg { width: 20px; height: 20px; stroke-width: 1.5; }
+.thread .icon-btn:hover { background: var(--thread-hover); color: var(--thread-fg); }
+.thread .icon-btn svg { width: 16px; height: 16px; stroke-width: 1.5; }
 .thread .icon-btn.resolved { color: var(--thread-blue); }
-.thread-list { max-height: min(50vh, 420px); overflow-y: auto; padding: 8px 0; }
+.thread-list { max-height: min(50vh, 420px); overflow-y: auto; padding: 6px 0; }
 .comment {
-  position: relative; display: grid; grid-template-columns: 28px 1fr; column-gap: 12px; row-gap: 6px;
-  padding: 10px 20px;
+  position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 10px; row-gap: 2px;
+  padding: 8px 16px;
 }
 .comment .avatar { grid-row: span 2; align-self: start; }
 .avatar {
-  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none;
-  color: #fff; font: 500 13px/1 var(--font-sans);
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  color: #fff; font: 500 11px/1 var(--font-sans);
 }
-.comment-meta { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding-top: 3px; padding-right: 28px; }
-.comment-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.comment-time { color: var(--thread-muted); white-space: nowrap; }
+.comment-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding-top: 2px; padding-right: 26px; }
+.comment-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.comment-time { color: var(--thread-muted); white-space: nowrap; font-size: 12px; }
 .comment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.comment .comment-more { position: absolute; top: 8px; right: 12px; width: 28px; height: 28px; opacity: 0; }
+.comment .comment-more { position: absolute; top: 7px; right: 8px; width: 26px; height: 26px; opacity: 0; }
 .comment:hover .comment-more, .comment .comment-more:focus-visible { opacity: 1; }
 .comment .composer { grid-column: 2; }
 
 /* The reply box: grey, rounded, blue when it has focus, a round send button inside. */
-.thread-reply { display: flex; align-items: flex-start; gap: 12px; padding: 8px 20px 18px; }
-.thread-reply .avatar { margin-top: 6px; }
+.thread-reply { display: flex; align-items: flex-start; gap: 10px; padding: 4px 16px 14px; }
+.thread-reply .avatar { margin-top: 5px; }
 .composer {
-  flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 14px;
-  background: var(--thread-field); border: 1px solid transparent; border-radius: 12px;
+  flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; padding: 3px 3px 3px 11px;
+  background: var(--thread-field); border: 1px solid transparent; border-radius: 10px;
   transition: border-color 120ms ease, background 120ms ease;
 }
-.composer:focus-within { border-color: var(--thread-blue); }
+.composer:focus-within { border-color: color-mix(in srgb, var(--thread-blue) 55%, transparent); }
 .composer textarea {
-  flex: 1; min-width: 0; min-height: 30px; max-height: 200px; padding: 5px 0; border: 0; outline: none; resize: none;
+  flex: 1; min-width: 0; min-height: 26px; max-height: 200px; padding: 3px 0; border: 0; outline: none; resize: none;
   background: none; color: var(--thread-fg); font: inherit;
 }
 .composer textarea::placeholder { color: var(--thread-muted); }
 .composer .send {
-  flex: none; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
-  background: var(--thread-blue); color: #fff; cursor: pointer; transition: background 120ms ease;
+  flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: var(--thread-blue); color: #fff; cursor: pointer; transition: background 120ms ease, color 120ms ease;
 }
-.composer .send:disabled { background: #d9d9d9; cursor: default; }
-:root[data-theme="dark"] .composer .send:disabled { background: #4a4a4a; }
-.composer .send svg { width: 16px; height: 16px; stroke-width: 2; }
+.composer .send:disabled { background: none; color: var(--thread-muted); opacity: 0.6; cursor: default; } /* just the arrow until there's something to send */
+.composer .send svg { width: 14px; height: 14px; stroke-width: 2; }
 
 /* A new comment: the text on white with a blue outline, a hairline, then a bar with the
    send button (Figma's composer). */
-.thread.new { border-radius: 16px; box-shadow: 0 0 0 1px var(--thread-blue), 0 8px 32px #00000026; }
-.composer.new { flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; border-radius: 16px; }
-.composer.new textarea { min-height: 64px; padding: 14px 18px; }
-.composer-bar { height: 52px; display: flex; align-items: center; padding: 0 10px; border-top: 1px solid var(--thread-rule); }
-.composer-bar .send { margin-left: auto; width: 36px; height: 36px; }
-.composer-bar .send svg { width: 18px; height: 18px; }
+.thread.new { box-shadow: 0 0 0 1px color-mix(in srgb, var(--thread-blue) 55%, transparent), 0 6px 24px #0000001a; }
+.composer.new { flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; border-radius: 14px; }
+.composer.new textarea { min-height: 56px; padding: 12px 16px; }
+.composer-bar { height: 40px; display: flex; align-items: center; padding: 0 7px 0 9px; border-top: 0.5px solid var(--thread-rule); }
+.composer-bar .send { margin-left: auto; }
 
 /* Tagging: the people list that opens on @, and @names in a comment. */
 .tag-list {
-  position: absolute; z-index: 3; width: 240px; max-height: 208px; overflow-y: auto; padding: 4px; border-radius: 12px;
-  background: var(--thread-bg); color: var(--thread-fg); box-shadow: 0 8px 24px #00000029, 0 0 0 0.5px #00000033;
+  position: absolute; z-index: 3; width: 220px; max-height: 200px; overflow-y: auto; padding: 4px; border-radius: 10px;
+  background: var(--thread-bg); color: var(--thread-fg); box-shadow: 0 6px 20px #0000001f, 0 0 0 0.5px #00000026;
 }
 .tag-list[hidden] { display: none; }
-.tag-row { height: 40px; padding: 0 8px; display: flex; align-items: center; gap: 10px; border-radius: 8px; cursor: default; }
+.tag-row { height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 7px; cursor: default; }
 .tag-row > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tag-row .avatar { width: 24px; height: 24px; font-size: 11px; }
+.tag-row .avatar { width: 20px; height: 20px; font-size: 10px; }
 .tag-row[aria-selected="true"] { background: var(--thread-hover); }
 .tag-none { padding: 10px; color: var(--thread-muted); font-size: 13px; }
-.comment-text .tag { color: var(--thread-blue); font-weight: 500; }
+.comment-text .tag { color: var(--thread-blue); }
 
 /* ⋯ menus inside the thread. */
 .thread-menu {
