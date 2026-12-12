@@ -3774,7 +3774,9 @@ function renderComments() {
       );
       preview.append(meta, Object.assign(document.createElement("span"), { className: "cpin-text", textContent: first?.text || "" }));
       if (replies) preview.append(Object.assign(document.createElement("span"), { className: "cpin-replies", textContent: `${replies} ${replies === 1 ? "reply" : "replies"}` }));
-      pin.replaceChildren(avatar(t.author, "cpin-avatar"), preview);
+      const card = Object.assign(document.createElement("span"), { className: "cpin-card" });
+      card.append(avatar(t.author, "cpin-avatar"), preview);
+      pin.replaceChildren(card);
     }
     pin.classList.toggle("open", openThread === t.id);
     pin.classList.toggle("resolved", !!t.resolved);
