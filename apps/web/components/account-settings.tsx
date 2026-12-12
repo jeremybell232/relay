@@ -56,7 +56,7 @@ export function AccountSettings({ account, others, onChange }: { account: Accoun
         <div className="tset-row">
           <span>
             <span className="tset-label" id="account-emails">Comment emails</span>
-            <span className="tset-desc">Get an email when someone comments on a file you made, or replies in a thread you're in.</span>
+            <span className="tset-desc">Get an email when someone tags you, comments on a file you made, or replies in a thread you're in.</span>
           </span>
           <button type="button" role="switch" className="switch" aria-checked={account.commentEmails} aria-labelledby="account-emails" onClick={toggleEmails} />
         </div>

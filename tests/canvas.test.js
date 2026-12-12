@@ -512,6 +512,43 @@ test("a store for someone who can view and comment: frames and pages stay put", 
   await tab.close();
 });
 
+test("comments: typing @ lists people, picking one tags them, and the tag shows in the thread", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Me", color: "#333" }, u1: { name: "Sam Lee", color: "#a00" }, u2: { name: "Ana Lima", color: "#0a0" }, u3: { name: "Gone Person", color: "#00a", here: false } } }),`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
+  await new Promise((res) => setTimeout(res, 300));
+  await tab.eval(() => document.querySelector('[data-tool="comment"]').click());
+  const at = await tab.eval(() => {
+    const r = document.querySelector('#cards .card[data-id="mem1"] .frame').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + 60 };
+  });
+  await tab.drag(at, at);
+  await tab.waitFor(() => document.querySelector("#thread .composer.new textarea"));
+  const type = (text) => tab.eval((t) => {
+    const ta = document.querySelector("#thread textarea");
+    ta.focus();
+    ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    return [...document.querySelectorAll(".tag-list [role=option]")].map((x) => x.lastChild.textContent);
+  }, text);
+  assert.deepEqual(await type("Hi @"), ["Ana Lima", "Sam Lee"], "everyone who can open the file but you");
+  assert.deepEqual(await type("le"), ["Sam Lee"], "by any word of the name");
+  await tab.key("Enter"); // picks, doesn't send
+  assert.equal(await tab.eval(() => document.querySelector("#thread textarea").value), "Hi @Sam Lee ");
+  assert.equal(await tab.eval(() => window.__memLog.length), 0);
+  await type("please");
+  await tab.key("Enter");
+  await tab.waitFor(() => window.__memLog.some((e) => e.op.entity === "comments"));
+  const sent = await tab.eval(() => window.__memLog.find((e) => e.op.entity === "comments").op.fields);
+  assert.equal(sent.text, "Hi @Sam Lee please");
+  assert.deepEqual(sent.mentions, [{ id: "u1", name: "Sam Lee" }]);
+  await tab.waitFor(() => document.querySelector("#thread .comment-text .tag")?.textContent === "@Sam Lee");
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

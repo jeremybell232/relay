@@ -10,7 +10,7 @@
 //   snapshots:   { [id]: { id, label, deleted? } }, // the mutable part; content is immutable
 //   annotations: { [id]: { id, pageId, type, at?, from?, to?, w?, h?, text?, deleted? } },
 //   threads:     { [id]: { id, pageId, at, author, createdAt, resolved?, deleted? } },
-//   comments:    { [id]: { id, threadId, text, author, createdAt, editedAt?, deleted? } },
+//   comments:    { [id]: { id, threadId, text, mentions?, author, createdAt, editedAt?, deleted? } },
 // }
 //
 // Comments (threads and their messages) are a conversation, not part of the design:
@@ -33,7 +33,7 @@ export const ENTITIES = {
   snapshots: { fields: ["label"] },
   annotations: { fields: ["pageId", "type", "at", "from", "to", "w", "h", "text"] },
   threads: { fields: ["pageId", "at", "author", "createdAt", "resolved"] },
-  comments: { fields: ["threadId", "text", "author", "createdAt", "editedAt"] },
+  comments: { fields: ["threadId", "text", "mentions", "author", "createdAt", "editedAt"] },
 };
 export const MAX_COMMENT = 10000; // characters in one comment
 

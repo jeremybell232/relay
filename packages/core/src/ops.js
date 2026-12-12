@@ -13,6 +13,7 @@
 // Later operations win, field by field.
 
 import { ENTITIES, LINK_FIELDS, MAX_COMMENT, emptyState, isWebUrl } from "./model.js";
+import { validMentions } from "./mentions.js";
 
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 let counter = 0;
@@ -34,6 +35,7 @@ export function validateOp(op) {
   if ((op.kind === "create" || op.kind === "patch") && !op.fields) return "missing fields";
   if (def.singleton && op.kind !== "patch") return "only patch applies to project";
   if (op.entity === "comments" && op.fields && "text" in op.fields && (typeof op.fields.text !== "string" || !op.fields.text.trim() || op.fields.text.length > MAX_COMMENT)) return "bad comment text";
+  if (op.entity === "comments" && op.fields?.mentions != null && !validMentions(op.fields.mentions)) return "bad mentions";
   if (op.entity === "threads" && op.fields?.at !== undefined && (typeof op.fields.at !== "object" || op.fields.at === null)) return "bad thread position";
   if (op.entity === "project")
     for (const k of LINK_FIELDS) if (op.fields[k] != null && !isWebUrl(op.fields[k])) return `bad link ${k}`;

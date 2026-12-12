@@ -147,3 +147,42 @@ test("comment emails: the migration adds the setting and the sent log", async ()
   assert.equal(p.comment_emails, true);
   await db.q("select user_id, project_id, thread_id, sent_at from comment_emails_sent limit 0");
 });
+
+test("tagging: kept with the comment; only its author changes it; those tagged are told, once", async () => {
+  const { db, alice, bob, eve, project } = await setup();
+  const run = async (userId, role, ops) => {
+    const r = await applyBatch(db, { projectId: project, userId, role, ops });
+    const [row] = await db.q("select state from projects where id = $1", [project]);
+    const state = typeof row.state === "string" ? JSON.parse(row.state) : row.state;
+    return { r, state, notices: commentNotices(state, r.accepted, { creator: alice }) };
+  };
+  await run(alice, "editor", [op("create", "pages", "p1", { name: "Page 1", sortKey: "V" })]);
+  // Alice tags Bob (and herself): Bob hears he was tagged.
+  const a = await run(alice, "editor", [
+    op("create", "threads", "t1", { pageId: "p1", at: { x: 1, y: 2 } }),
+    op("create", "comments", "c1", { threadId: "t1", text: "@Bob and @Alice look", mentions: [{ id: bob, name: "Bob", extra: 1 }, { id: alice, name: "Alice" }] }),
+  ]);
+  assert.deepEqual(a.state.comments.c1.mentions, [{ id: bob, name: "Bob" }, { id: alice, name: "Alice" }]);
+  assert.deepEqual(a.notices.map((n) => [n.to, n.tagged]), [[[], [bob]]]);
+  // Bob tags the file's creator, who started the thread: told once, as tagged.
+  const b = await run(bob, "commenter", [op("create", "comments", "c2", { threadId: "t1", text: "@Alice ok", mentions: [{ id: alice, name: "Alice" }] })]);
+  assert.deepEqual(b.notices.map((n) => [n.to, n.tagged]), [[[], [alice]]]);
+  // An edit tells only those it adds; the same edit without new tags tells nobody.
+  const c = await run(alice, "editor", [op("patch", "comments", "c1", { text: "@Bob and @Eve", mentions: [{ id: bob, name: "Bob" }, { id: eve, name: "Eve" }] })]);
+  assert.deepEqual(c.notices.map((n) => [n.isEdit, n.to, n.tagged]), [[true, [], [eve]]]);
+  const d = await run(alice, "editor", [op("patch", "comments", "c1", { text: "@Bob and @Eve!" })]);
+  assert.deepEqual(d.notices, []);
+  assert.equal(d.state.comments.c1.mentions.length, 2);
+  // Someone tagged hears about later replies; removing the tags clears them.
+  const e = await run(alice, "editor", [op("create", "comments", "c3", { threadId: "t1", text: "Done" })]);
+  assert.deepEqual(new Set(e.notices[0].to), new Set([bob, eve]));
+  const f = await run(alice, "editor", [op("patch", "comments", "c1", { text: "Never mind", mentions: null })]);
+  assert.equal(f.state.comments.c1.mentions, undefined);
+  // Not someone else's comment, and nothing malformed.
+  const g = await run(bob, "commenter", [
+    op("patch", "comments", "c1", { text: "x", mentions: [{ id: eve, name: "Eve" }] }),
+    op("patch", "comments", "c2", { mentions: [{ id: eve, name: "Eve" }] }),
+    op("create", "comments", "c4", { threadId: "t1", text: "x", mentions: "eve" }),
+  ]);
+  assert.deepEqual(g.r.rejected.map((x) => x.error), ["not allowed", "not allowed", "bad mentions"]);
+});

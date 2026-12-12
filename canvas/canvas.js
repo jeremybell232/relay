@@ -3956,12 +3956,14 @@ let people = {}; // id -> { name, color }
 let peopleAsked = 0;
 let openThread = null; // a thread id, or "draft" while a new comment is being written
 let draft = null; // { at, pageId } for the new comment
+let threadDraftTags = []; // who's been picked with @ in it: [{ id, name }]
 let threadDraftText = ""; // what's typed in the reply or new-comment box (kept across redraws)
 
 const ICON_DOTS = icon('<circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />');
 const ICON_RESOLVE = icon('<circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />');
 const ICON_RESOLVED = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" /><path d="m9 12 2 2 4-4" fill="none" stroke="var(--thread-bg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>';
 const ICON_CLOSE = icon('<path d="M18 6 6 18" /><path d="m6 6 12 12" />');
+const ICON_AT = icon('<circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />');
 const ICON_SEND = icon('<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />');
 
 async function loadPeople() {
@@ -4094,6 +4096,7 @@ function closeThread() {
   openThread = null;
   draft = null;
   threadDraftText = "";
+  threadDraftTags = [];
   threadEl.hidden = true;
   threadEl.replaceChildren();
   renderComments();
@@ -4101,6 +4104,7 @@ function closeThread() {
 function openComment(id) {
   if (openThread === id) return;
   threadDraftText = "";
+  threadDraftTags = [];
   openThread = id;
   threadEl.replaceChildren();
   renderComments();
@@ -4109,6 +4113,7 @@ function openComment(id) {
 function startDraft(at) {
   draft = { at, pageId: doc.page.id };
   threadDraftText = "";
+  threadDraftTags = [];
   openThread = "draft";
   threadEl.replaceChildren();
   renderComments();
@@ -4135,8 +4140,9 @@ function positionThread() {
 }
 
 // A text box that grows with what's typed, up to a point; Enter sends, Shift+Enter
-// starts a new line, Escape closes.
-function composer({ placeholder, onSend, value = "", cls = "" }) {
+// starts a new line, Escape closes. Typing @ lists who can be tagged. onSend gets the text
+// and who it tags.
+function composer({ placeholder, onSend, value = "", cls = "", tags = threadDraftTags }) {
   const box = Object.assign(document.createElement("div"), { className: `composer ${cls}` });
   const ta = Object.assign(document.createElement("textarea"), { rows: 1, placeholder, value, maxLength: core.MAX_COMMENT || 10000 });
   ta.setAttribute("aria-label", placeholder);
@@ -4150,15 +4156,18 @@ function composer({ placeholder, onSend, value = "", cls = "" }) {
   };
   const go = () => {
     const text = ta.value.trim();
-    if (text) onSend(text);
+    if (text) onSend(text, core.findMentions(text, tags, taggable()));
   };
+  const picker = tagPicker(box, ta, tags);
   ta.addEventListener("input", () => {
     fit();
     if (!cls.includes("editing")) threadDraftText = ta.value;
     positionThread();
+    picker.update();
   });
   ta.addEventListener("keydown", (e) => {
     e.stopPropagation(); // the canvas's shortcuts stay out of the way while typing
+    if (picker.key(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       go();
@@ -4170,7 +4179,117 @@ function composer({ placeholder, onSend, value = "", cls = "" }) {
   sendBtn.addEventListener("click", go);
   box._fit = fit;
   box._ta = ta;
-  return { box, ta, sendBtn, fit };
+  return { box, ta, sendBtn, fit, picker };
+}
+
+// Who you can tag: everyone on the file but you, by name.
+const taggable = () =>
+  Object.entries(people)
+    .filter(([id, p]) => id !== me && p.here !== false)
+    .map(([id, p]) => ({ id, name: p.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+// The list that opens while you type "@na…": arrows and Return (or Tab) or a click pick
+// someone, Escape puts it away.
+let pickerCount = 0;
+function tagPicker(box, ta, tags) {
+  const list = Object.assign(document.createElement("div"), { className: "tag-list", id: `tag-list-${++pickerCount}`, hidden: true });
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Tag someone");
+  let found = [];
+  let active = 0;
+  let from = 0; // where the @ is
+  let dismissed = -1; // the @ whose list Escape put away
+  const close = () => {
+    list.hidden = true;
+    list.remove();
+    found = [];
+    ta.removeAttribute("aria-activedescendant");
+    ta.removeAttribute("aria-controls");
+  };
+  const mark = (i) => {
+    active = i;
+    [...list.querySelectorAll("[role=option]")].forEach((el, n) => {
+      el.setAttribute("aria-selected", String(n === i));
+      if (n === i) el.scrollIntoView({ block: "nearest" });
+    });
+    ta.setAttribute("aria-activedescendant", `${list.id}-${i}`);
+  };
+  const pick = (p) => {
+    const before = ta.value.slice(0, from);
+    const after = ta.value.slice(ta.selectionStart).replace(/^ /, "");
+    const put = `@${p.name} `;
+    tags.push(p);
+    ta.value = before + put + after;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(before.length + put.length, before.length + put.length);
+    close();
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const update = () => {
+    const typed = ta.selectionStart === ta.selectionEnd && store?.people && /(?:^|[\s([{"'/])@([^@\n]{0,40})$/.exec(ta.value.slice(0, ta.selectionStart));
+    if (!typed) {
+      dismissed = -1;
+      return close();
+    }
+    from = ta.selectionStart - typed[1].length - 1;
+    if (dismissed === from) return close();
+    const q = typed[1].toLowerCase();
+    // Names starting with what's typed first, then any word in the name that does.
+    const all = taggable();
+    const starts = all.filter((p) => p.name.toLowerCase().startsWith(q));
+    found = [...starts, ...all.filter((p) => !starts.includes(p) && p.name.toLowerCase().includes(` ${q}`))];
+    if (!found.length && (q || all.length)) return close();
+    list.replaceChildren(
+      ...found.map((p, i) => {
+        const row = Object.assign(document.createElement("div"), { className: "tag-row", id: `${list.id}-${i}` });
+        row.setAttribute("role", "option");
+        row.append(avatar(p.id), Object.assign(document.createElement("span"), { textContent: p.name }));
+        row.addEventListener("pointermove", () => active !== i && mark(i));
+        row.addEventListener("pointerdown", (e) => {
+          e.preventDefault(); // keeps the text box focused
+          pick(p);
+        });
+        return row;
+      }),
+      ...(found.length ? [] : [Object.assign(document.createElement("div"), { className: "tag-none", textContent: "No one else is on this file yet. Share it to tag people." })]),
+    );
+    list.hidden = false;
+    threadEl.append(list);
+    // Under the text box, or above it when there's no room.
+    const b = box.getBoundingClientRect();
+    const t = threadEl.getBoundingClientRect();
+    const h = list.offsetHeight;
+    const below = ta.getBoundingClientRect().bottom + 6;
+    list.style.left = `${b.left - t.left}px`;
+    list.style.top = `${(below + h <= innerHeight - 8 ? below : Math.max(8, b.top - h - 6)) - t.top}px`;
+    ta.setAttribute("aria-controls", list.id);
+    if (found.length) mark(0);
+  };
+  const key = (e) => {
+    if (list.hidden || e.isComposing) return false;
+    const n = found.length;
+    if (e.key === "Escape") (dismissed = from), close();
+    else if (n && e.key === "ArrowDown") mark((active + 1) % n);
+    else if (n && e.key === "ArrowUp") mark((active - 1 + n) % n);
+    else if (n && ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab")) pick(found[active]);
+    else return false;
+    e.preventDefault();
+    return true;
+  };
+  // Moving the caret into or out of an @name.
+  ta.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && update());
+  ta.addEventListener("click", update);
+  ta.addEventListener("blur", close);
+  return { update, key };
+}
+
+// A comment's text, with the people it tags picked out.
+function commentText(c) {
+  const el = Object.assign(document.createElement("div"), { className: "comment-text" });
+  for (const part of core.splitMentions(c.text, c.mentions))
+    el.append(typeof part === "string" ? part : Object.assign(document.createElement("span"), { className: "tag", textContent: part.text }));
+  return el;
 }
 
 let editingComment = null; // a comment of yours being edited in place
@@ -4181,16 +4300,16 @@ function renderThread(force = false) {
   if (openThread === "draft") {
     if (!threadEl.querySelector(".composer.new")) {
       threadEl.className = "thread new";
-      const { box, ta, fit } = composer({
+      const { box, ta, fit, picker } = composer({
         placeholder: "Add a comment",
         cls: "new",
         value: threadDraftText,
-        onSend: (text) => {
+        onSend: (text, mentions) => {
           const tid = uid();
           const now = new Date().toISOString();
           postOps([
             { kind: "create", entity: "threads", id: tid, fields: { pageId: draft.pageId, at: draft.at, ...(me ? { author: me } : {}), createdAt: now } },
-            { kind: "create", entity: "comments", id: uid(), fields: { threadId: tid, text, ...(me ? { author: me } : {}), createdAt: now } },
+            { kind: "create", entity: "comments", id: uid(), fields: { threadId: tid, text, ...(mentions.length ? { mentions } : {}), ...(me ? { author: me } : {}), createdAt: now } },
           ]);
           draft = null;
           openThread = null;
@@ -4199,6 +4318,17 @@ function renderThread(force = false) {
       });
       // Figma's composer: the text, a hairline, then a bar with the send button.
       const bar = Object.assign(document.createElement("div"), { className: "composer-bar" });
+      if (store?.people) {
+        const at = iconButton(ICON_AT, "Tag someone", () => {
+          const i = ta.selectionStart;
+          const gap = i && !/\s/.test(ta.value[i - 1]) ? " @" : "@";
+          ta.focus({ preventScroll: true });
+          ta.setRangeText(gap, i, ta.selectionEnd, "end");
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        at.addEventListener("pointerdown", (e) => e.preventDefault()); // keeps the text box focused
+        bar.append(at);
+      }
       bar.append(box.querySelector(".send"));
       box.append(bar);
       threadEl.replaceChildren(box);
@@ -4237,9 +4367,10 @@ function renderThread(force = false) {
     const { box, fit } = composer({
       placeholder: "Reply",
       value: threadDraftText,
-      onSend: (text) => {
-        postOps([{ kind: "create", entity: "comments", id: uid(), fields: { threadId: t.id, text, ...(me ? { author: me } : {}), createdAt: new Date().toISOString() } }]);
+      onSend: (text, mentions) => {
+        postOps([{ kind: "create", entity: "comments", id: uid(), fields: { threadId: t.id, text, ...(mentions.length ? { mentions } : {}), ...(me ? { author: me } : {}), createdAt: new Date().toISOString() } }]);
         threadDraftText = "";
+        threadDraftTags = [];
         renderThread(true);
         threadEl.querySelector(".thread-reply textarea")?.focus({ preventScroll: true });
         const list = threadEl.querySelector(".thread-list");
@@ -4276,8 +4407,9 @@ function threadList(t, comments) {
         placeholder: "Edit comment",
         cls: "editing",
         value: c.text,
-        onSend: (text) => {
-          if (text !== c.text) postOps([{ kind: "patch", entity: "comments", id: c.id, fields: { text } }]);
+        tags: [...(c.mentions || [])],
+        onSend: (text, mentions) => {
+          if (text !== c.text) postOps([{ kind: "patch", entity: "comments", id: c.id, fields: { text, ...(mentions.length || c.mentions ? { mentions: mentions.length ? mentions : null } : {}) } }]);
           editingComment = null;
           renderThread(true);
         },
@@ -4288,7 +4420,7 @@ function threadList(t, comments) {
         box._ta.focus({ preventScroll: true });
         box._ta.setSelectionRange(box._ta.value.length, box._ta.value.length);
       });
-    } else item.append(Object.assign(document.createElement("div"), { className: "comment-text", textContent: c.text }));
+    } else item.append(commentText(c));
     // Your own comments: edit or delete (an editor can delete anyone's).
     if (!VIEW_ONLY && editingComment !== c.id && (isMine(c) || !NO_EDIT)) {
       const more = iconButton(ICON_DOTS, "Comment options", (e) => commentMenu(e, t, c, comments[0]?.id === c.id));

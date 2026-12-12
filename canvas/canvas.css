@@ -672,9 +672,22 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .thread.new { border-radius: 16px; box-shadow: 0 0 0 1px var(--thread-blue), 0 8px 32px #00000026; }
 .composer.new { flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; border-radius: 16px; }
 .composer.new textarea { min-height: 64px; padding: 14px 18px; }
-.composer-bar { height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 10px; border-top: 1px solid var(--thread-rule); }
-.composer-bar .send { width: 36px; height: 36px; }
+.composer-bar { height: 52px; display: flex; align-items: center; padding: 0 10px; border-top: 1px solid var(--thread-rule); }
+.composer-bar .send { margin-left: auto; width: 36px; height: 36px; }
 .composer-bar .send svg { width: 18px; height: 18px; }
+
+/* Tagging: the people list that opens on @, and @names in a comment. */
+.tag-list {
+  position: absolute; z-index: 3; width: 240px; max-height: 208px; overflow-y: auto; padding: 4px; border-radius: 12px;
+  background: var(--thread-bg); color: var(--thread-fg); box-shadow: 0 8px 24px #00000029, 0 0 0 0.5px #00000033;
+}
+.tag-list[hidden] { display: none; }
+.tag-row { height: 40px; padding: 0 8px; display: flex; align-items: center; gap: 10px; border-radius: 8px; cursor: default; }
+.tag-row > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-row .avatar { width: 24px; height: 24px; font-size: 11px; }
+.tag-row[aria-selected="true"] { background: var(--thread-hover); }
+.tag-none { padding: 10px; color: var(--thread-muted); font-size: 13px; }
+.comment-text .tag { color: var(--thread-blue); font-weight: 500; }
 
 /* ⋯ menus inside the thread. */
 .thread-menu {

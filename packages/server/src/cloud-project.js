@@ -44,7 +44,7 @@ export function checkComment(op, state, { role, userId, now = new Date().toISOSt
       const t = state.threads?.[f.threadId];
       if (!t || t.deleted) return "no such thread";
       if (typeof f.text !== "string") return "missing text";
-      op.fields = { threadId: f.threadId, text: f.text, author: userId, createdAt: now };
+      op.fields = { threadId: f.threadId, text: f.text, ...(f.mentions?.length ? { mentions: mentionsOf(f) } : {}), author: userId, createdAt: now };
     }
     return null;
   }
@@ -58,15 +58,17 @@ export function checkComment(op, state, { role, userId, now = new Date().toISOSt
     return null;
   }
   if (!mine) return "not allowed";
-  if (Object.keys(f).some((k) => k !== "text")) return "not allowed";
-  op.fields = { text: f.text, editedAt: now };
+  if (typeof f.text !== "string" || Object.keys(f).some((k) => k !== "text" && k !== "mentions")) return "not allowed";
+  op.fields = { text: f.text, ...("mentions" in f ? { mentions: f.mentions?.length ? mentionsOf(f) : null } : {}), editedAt: now };
   return null;
 }
+
+const mentionsOf = (f) => f.mentions.map(({ id, name }) => ({ id, name }));
 
 /**
  * @param {{ tx: (fn: (q: (sql: string, params?: unknown[]) => Promise<any[]>) => Promise<any>) => Promise<any> }} db
  * @param {{ projectId: string, userId?: string | null, clientId?: string, role: string, ops: any[] }} batch
- * @returns {Promise<{ accepted: { seq: number, op: any }[], rejected: { opId?: string, error: string }[], seq: number }>}
+ * @returns {Promise<{ accepted: { seq: number, op: any, tagged?: string[] }[], rejected: { opId?: string, error: string }[], seq: number }>}
  */
 export async function applyBatch(db, { projectId, userId = null, clientId = "", role, ops }) {
   if (!Array.isArray(ops)) ops = [];
@@ -103,8 +105,11 @@ export async function applyBatch(db, { projectId, userId = null, clientId = "", 
       }
       seen.add(op.opId);
       const clean = { opId: op.opId, clientId: String(clientId || op.clientId || "").slice(0, 64), kind: op.kind, entity: op.entity, id: op.id, ...(op.fields ? { fields: op.fields } : {}) };
+      // Who an edit newly tags, so they hear about it and those tagged before don't again.
+      const before = op.entity === "comments" && op.kind === "patch" ? (state.comments[op.id].mentions || []).map((m) => m.id) : [];
+      const tagged = op.entity === "comments" && op.kind === "patch" ? (op.fields.mentions || []).map((m) => m.id).filter((id) => !before.includes(id)) : [];
       applyOp(state, clean);
-      accepted.push({ seq: ++seq, op: clean });
+      accepted.push({ seq: ++seq, op: clean, ...(tagged.length ? { tagged } : {}) });
     }
     if (accepted.length) {
       // JSON goes in as text and is cast: postgres.js would otherwise encode the
@@ -136,23 +141,28 @@ export async function opsSince(db, projectId, since, limit = 2000) {
 }
 
 // Who hears about a new comment (by email): on a new thread, the file's creator; on a
-// reply, everyone already in the thread (who started it, who replied). Never the person
-// who wrote it. `state` is after the batch; `entries` the accepted ones. The caller
+// reply, everyone already in the thread (who started it, who replied, who was tagged).
+// Whoever the comment tags is in `tagged` instead, so they're told that; an edit tells
+// only those it newly tags. Never the person who wrote it. `state` is after the batch; `entries` the accepted ones. The caller
 // still checks each person can see the file and wants these emails.
 export function commentNotices(state, entries, { creator = null } = {}) {
   const out = [];
-  for (const { op } of entries) {
-    if (op.entity !== "comments" || op.kind !== "create") continue;
+  for (const { op, tagged: added } of entries) {
+    const isEdit = op.kind === "patch" && !!added?.length;
+    if (op.entity !== "comments" || !(op.kind === "create" || isEdit)) continue;
     const c = state.comments?.[op.id];
     const t = c && state.threads?.[c.threadId];
     if (!c || !t || t.deleted || c.deleted) continue;
     const earlier = Object.values(state.comments).filter((x) => x.threadId === t.id && x.id !== c.id && !x.deleted && x.createdAt <= c.createdAt);
     const isReply = earlier.length > 0;
-    const to = new Set(isReply ? [t.author, ...earlier.map((x) => x.author)] : [creator]);
+    const tagged = new Set(isEdit ? added : (c.mentions || []).map((m) => m.id));
+    tagged.delete(c.author);
+    const to = new Set(isEdit ? [] : isReply ? [t.author, ...earlier.flatMap((x) => [x.author, ...(x.mentions || []).map((m) => m.id)])] : [creator]);
+    for (const id of tagged) to.delete(id);
     to.delete(c.author);
     to.delete(null);
     to.delete(undefined);
-    if (to.size) out.push({ commentId: c.id, threadId: t.id, author: c.author, text: c.text, isReply, to: [...to] });
+    if (to.size || tagged.size) out.push({ commentId: c.id, threadId: t.id, author: c.author, text: c.text, mentions: c.mentions || [], isReply, isEdit, to: [...to], tagged: [...tagged] });
   }
   return out;
 }
