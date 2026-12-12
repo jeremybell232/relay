@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
 import {
   acceptInvite, cancelInvite, declineInvite, fileAccessList, inviteByToken, invitesFor, inviteToFile, inviteToTeam,
-  removeFromTeam, renameTeam, renewInviteLink, setFileRole, setLinkAccess, setTeamLinkAccess, setTeamRole, teamPeople,
+  removeFromTeam, renameTeam, renewInviteLink, noteInFile, setFileRole, setLinkAccess, setTeamLinkAccess, setTeamRole, teamPeople,
 } from "../../../packages/server/src/sharing.js";
 import { checkCaptureToken, createCaptureToken } from "../../../packages/server/src/capture-tokens.js";
 import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "../../../packages/server/src/project-files.js";
@@ -102,7 +102,7 @@ test("file invites: one file only, as editor; team members aren't invited twice"
   const list = await tx(db, (q) => fileAccessList(q, { projectId: project, userId: dan }));
   assert.equal(list.team, "Design");
   assert.deepEqual(list.people.map((p) => [p.email.toLowerCase(), p.role, p.via]), [
-    ["alice@example.com", "owner", "team"], ["bob@example.com", "editor", "team"], ["carol@example.com", "editor", "file"], ["dan@example.com", "editor", "file"],
+    ["alice@example.com", "owner", "team"], ["carol@example.com", "editor", "file"], ["dan@example.com", "editor", "file"],
   ]);
   // A guest editor can snap and rename, but not delete or duplicate into the team.
   const { token } = await createCaptureToken(db.q, { userId: dan, projectId: project, origin: "https://example.com" });
@@ -118,6 +118,26 @@ test("file invites: one file only, as editor; team members aren't invited twice"
   assert.deepEqual(await visible(db, dan), []);
   await rejects(tx(db, (q) => fileAccessList(q, { projectId: project, userId: dan })), 404);
   void org;
+});
+
+test("a file's people: from the team, only who made it, opened it or was added", async () => {
+  const { db, alice, bob, carol, dan, org, project } = await setup();
+  const emails = async (userId) => (await tx(db, (q) => fileAccessList(q, { projectId: project, userId }))).people.map((p) => p.email.toLowerCase());
+  assert.deepEqual(await emails(bob), ["bob@example.com"], "you, looking at it");
+  // Opening it, once or again, keeps where you were in it.
+  await db.q("insert into user_project_prefs (user_id, project_id, active_page) values ($1, $2, 'p2')", [bob, project]);
+  for (let i = 0; i < 2; i++) await noteInFile(db.q, { projectId: project, userIds: [bob] });
+  assert.deepEqual((await db.q("select active_page from user_project_prefs where project_id = $1", [project])).map((r) => r.active_page), ["p2"]);
+  assert.deepEqual(await emails(carol), ["bob@example.com", "carol@example.com"]);
+  // Adding a teammate who could already open it shows them, with nothing to accept.
+  assert.deepEqual((await tx(db, (q) => inviteToFile(q, { projectId: project, userId: bob, emails: "alice@example.com", role: "editor" }))).results, [{ email: "alice@example.com", status: "member" }]);
+  assert.deepEqual(await emails(bob), ["alice@example.com", "bob@example.com"]);
+  // Having opened it doesn't list someone who's no longer on the team, and they can't open it.
+  await noteInFile(db.q, { projectId: project, userIds: [dan] });
+  assert.ok(!(await emails(bob)).includes("dan@example.com"));
+  // Another of the team's files starts with who made it.
+  const [{ id: other }] = await db.q("insert into projects (org_id, name, created_by) values ($1, 'Other', $2) returning id", [org, carol]);
+  assert.deepEqual((await tx(db, (q) => fileAccessList(q, { projectId: other, userId: alice }))).people.map((p) => p.email), ["alice@example.com", "carol@example.com"]);
 });
 
 test("admins: manage members and invites, delete files for good, but never touch owners", async () => {

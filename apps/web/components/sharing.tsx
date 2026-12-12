@@ -414,7 +414,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
               </div>
             )}
             <div className="share-label">
-              <span>Who has access</span>
+              <span>People in this file</span>
               <ul className="share-card share-people">
                 {data.people.map((p) => {
                   const you = p.email.toLowerCase() === me;
@@ -451,7 +451,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
                 </span>
                 <span className="share-who">
                   <span className="share-name">{data.linkAccess === "view" ? "Anyone with the link" : "Only people invited"}</span>
-                  <span className="share-email">{data.linkAccess === "view" ? "Can view and see comments, no sign-in needed" : `${data.team} and the people above`}</span>
+                  <span className="share-email">{data.linkAccess === "view" ? "Can view and see comments, no sign-in needed" : `Everyone in ${data.team}, and anyone added above`}</span>
                 </span>
                 {canEdit && (
                   <Select

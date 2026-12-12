@@ -154,13 +154,30 @@ async function keepAnOwner(q, orgId) {
 
 // ---------------------------------------------------------------- files
 
-/** Who can open a file: its team (by role) and the people invited to it. */
+/**
+ * Notes that these people belong in a file's Share dialog: they've opened it, or were added
+ * to it (a teammate already had access, so there's no invite to show for it). Their own
+ * place in the file, if they have one, stays.
+ */
+export async function noteInFile(q, { projectId, userIds }) {
+  await q("insert into user_project_prefs (user_id, project_id) select id, $1 from unnest($2::uuid[]) as id on conflict do nothing", [projectId, userIds]);
+}
+
+/**
+ * The people in a file: those invited to it, and from its team only who made it, has
+ * opened it or was added. (Everyone on the team can still open it; the dialog says so.)
+ */
 export async function fileAccessList(q, { projectId, userId }) {
   const f = await fileAccess(q, projectId, userId);
   const team = await q(
     `select m.user_id as id, coalesce(nullif(p.name, ''), split_part(p.email, '@', 1)) as name, p.email, m.role
-       from memberships m join profiles p on p.id = m.user_id where m.org_id = $1`,
-    [f.org_id],
+       from memberships m join profiles p on p.id = m.user_id
+      where m.org_id = $1 and (
+        m.user_id = $3
+        or exists (select 1 from user_project_prefs v where v.project_id = $2 and v.user_id = m.user_id)
+        or exists (select 1 from project_members pm where pm.project_id = $2 and pm.user_id = m.user_id)
+        or exists (select 1 from projects pr where pr.id = $2 and pr.created_by = m.user_id))`,
+    [f.org_id, projectId, userId],
   );
   const guests = await q(
     `select pm.user_id as id, coalesce(nullif(p.name, ''), split_part(p.email, '@', 1)) as name, p.email, pm.role
@@ -201,10 +218,11 @@ export async function inviteToFile(q, { projectId, userId, emails, role }) {
   if (!canEdit(f.role)) throw fail(403, "Only people who can edit this file can share it");
   const list = parseEmails(emails);
   const able = await q(
-    `select lower(p.email) as email, project_role_of($1, p.id) as role from profiles p where lower(p.email) = any($2::text[])`,
+    `select p.id, lower(p.email) as email, project_role_of($1, p.id) as role from profiles p where lower(p.email) = any($2::text[])`,
     [projectId, list],
   );
-  const has = new Map(able.filter((r) => r.role && rank(r.role) <= rank(role)).map((r) => [r.email, r.role]));
+  const has = new Map(able.filter((r) => r.role && rank(r.role) <= rank(role)).map((r) => [r.email, r.id]));
+  await noteInFile(q, { projectId, userIds: [...has.values()] });
   const already = list.filter((e) => has.has(e)).map((email) => ({ email, status: "member" }));
   const sent = await invite(q, { orgId: f.org_id, projectId, emails: list.filter((e) => !has.has(e)), role, userId });
   return { file: f.name, results: [...already, ...sent] };

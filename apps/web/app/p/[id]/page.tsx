@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { otherAccounts } from "@/lib/accounts";
 import { hasAsked } from "@relay/server/access-requests.js";
 import { hideProject } from "@relay/server/folders.js";
-import { invitesFor } from "@relay/server/sharing.js";
+import { invitesFor, noteInFile } from "@relay/server/sharing.js";
 import { CanvasHost } from "./canvas-host";
 import { NoAccess } from "./no-access";
 
@@ -50,7 +50,9 @@ export default async function ProjectCanvas({ params, searchParams }: { params: 
   }
   const role = project.role as string | null;
   // Removed from your projects page, but here you are again: it goes back there.
-  if (user && role) after(() => hideProject(db.q, { projectId: id, userId: user.id, on: false }).catch(() => {}));
+  // And having opened it, you're in its Share dialog.
+  if (user && role)
+    after(() => Promise.allSettled([hideProject(db.q, { projectId: id, userId: user.id, on: false }), noteInFile(db.q, { projectId: id, userIds: [user.id] })]));
   const access = role === "owner" || role === "admin" || role === "editor" ? "edit" : role ? "comment" : user ? "link-comment" : "link-view";
   // Your theme on this canvas (row-level security: only your own prefs).
   const { data: prefs } = user
