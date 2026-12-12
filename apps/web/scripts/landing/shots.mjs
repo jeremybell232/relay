@@ -1,5 +1,5 @@
-// Retakes the landing page's pictures (public/landing/*.webp) from the real canvas, agent
-// window and toolbar. The example app is FreshCut (https://freshcut-cyan.vercel.app), snapped
+// Retakes the landing page's picture (public/landing/board.webp) from the real canvas, with the
+// example site's colors turned down to suit the page. The example app is FreshCut (https://freshcut-cyan.vercel.app), snapped
 // with relay's own toolbar; the people and their comments are made up. Needs Chrome:
 //   node apps/web/scripts/landing/shots.mjs
 import fs from "node:fs/promises";
@@ -17,7 +17,6 @@ const pages = [
   { id: "phone", url: "/", label: "Phone", size: P, x: 2288, y: 0 },
   { id: "signup", url: "/signup.html", label: "Sign up", size: D, x: 2798, y: 0 },
   { id: "login", url: "/login.html", label: "Log in", size: D, x: 2798, y: 1000 },
-  { id: "fixed", url: "/", label: "Home 2", size: D, x: 1400, y: 0, fixed: true }, // once Ana's comment has been dealt with
 ];
 // What people talk about: [page, the element's tag, its text].
 const want = { demo: ["home", "a", "Watch a demo"], copies: ["home", "h2", "One retake, every copy replaced"], updates: ["signup", "label", "Send me product updates"] };
@@ -59,11 +58,9 @@ try {
       scrollTo({ top: 0, behavior: "instant" });
     });
     await sleep(1500);
-    await tab.eval((fixed) => {
-      if (fixed) for (const a of document.querySelectorAll("a")) if (a.textContent.trim() === "Watch a demo") a.lastChild.textContent = "Watch a 2-minute demo";
+    await tab.eval(() => {
       window.bar = [...document.querySelectorAll("*")].find((el) => el.shadowRoot?.querySelector(".snap"));
-    }, !!p.fixed);
-    if (p.id === "home") await save("toolbar", await shot(tab), 2560);
+    });
     const had = new Set((await r.api("GET", "/api/snapshots")).json.map((m) => m.id));
     await tab.eval(() => void window.bar.shadowRoot.querySelector(".snap").click());
     for (let i = 0; !p.snap; i++) {
@@ -101,7 +98,7 @@ try {
     const on = pages.filter((p) => ids.includes(p.id));
     const talk = said.filter(([k]) => ids.includes(want[k][0]));
     return {
-      metas: on.map((p) => ({ id: p.id, url: APP + p.url, title: p.label, label: p.label, viewport: p.size, docHeight: p.h, preview: { v: 1, w: p.size.w, h: p.h, r: 2 }, createdAt: when(p.fixed ? 2 : 200) })),
+      metas: on.map((p) => ({ id: p.id, url: APP + p.url, title: p.label, label: p.label, viewport: p.size, docHeight: p.h, preview: { v: 1, w: p.size.w, h: p.h, r: 2 }, createdAt: when(200) })),
       html: Object.fromEntries(on.map((p) => [p.id, p.html])),
       picture: Object.fromEntries(on.map((p) => [p.id, p.picture])),
       people: { you: { name: "Kit", color: "#0f5c4a" }, ana: { name: "Ana", color: "#d6246e" }, sam: { name: "Sam", color: "#a14a06" } },
@@ -140,35 +137,13 @@ try {
     await tab.goto(r.base + "/");
     await tab.waitFor(() => document.querySelectorAll("#pins .cpin").length > 0, { timeout: 15000 });
     // Zoomed out, a phone frame is too narrow for its address as well as its name.
-    await tab.eval(() => document.head.insertAdjacentHTML("beforeend", `<style>.card:is([data-id="phone"], [data-id="tablet"]) header > :not(.label) { display: none !important }</style>`));
+    await tab.eval(() => document.head.insertAdjacentHTML("beforeend", `<style>.card:is([data-id="phone"], [data-id="tablet"]) header > :not(.label) { display: none !important } .card :is(img, iframe) { filter: grayscale(1) sepia(0.16) contrast(0.84) }</style>`));
     await sleep(1500);
     return tab;
   };
-  const openThread = async (tab) => {
-    await tab.eval(() => { location.hash = "comment=demo"; });
-    await tab.waitFor(() => document.querySelector("#thread-ink rect") && document.querySelector("#thread .thread-on"), { timeout: 15000 });
-    await tab.eval(() => document.activeElement?.blur());
-    await sleep(1200);
-  };
-
-  const all = pages.filter((p) => !p.fixed).map((p) => p.id);
+  const all = pages.map((p) => p.id);
   // The whole board.
-  await save("board", await shot(await canvas(1280, 800, { x: 262, y: 76, z: 0.243 }, all)), 2560);
-  // Both versions.
-  await save("versions", await shot(await canvas(1280, 460, { x: 264, y: 70, z: 0.37 }, ["home", "fixed"])), 2560);
-  // Close up, with a comment open on one button.
-  const hero = await canvas(1280, 800, { x: 262, y: 64, z: 1 }, all);
-  await openThread(hero);
-  await save("comment", await shot(hero), 2560);
-  // What an agent gets.
-  await hero.eval(() => {
-    document.querySelector('#thread [title="More options"]').click();
-    [...document.querySelectorAll(".thread-menu button")].find((b) => b.textContent.startsWith("Copy for AI agent")).click();
-  });
-  await hero.waitFor(() => document.querySelector(".agent-shot img") && document.querySelector(".agent-prompt").textContent, { timeout: 15000 });
-  await sleep(600);
-  const box = await hero.eval(() => { const b = document.querySelector(".agent").getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
-  await save("agent", await shot(hero, box), 1120);
+  await save("board", await shot(await canvas(1344, 808, { x: 262, y: 76, z: 0.257 }, all)), 2688);
 } finally {
   await chrome.close();
   site.close();

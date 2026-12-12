@@ -1,111 +1,303 @@
-import { Schibsted_Grotesk } from "next/font/google";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { Fragment } from "react";
+import { DM_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { Mark } from "./mark";
-import s from "./landing.module.css";
+import { LandingMotion } from "./landing-motion";
+import "./landing.css";
 
-const grotesk = Schibsted_Grotesk({ subsets: ["latin"], display: "swap" });
+const sans = DM_Sans({ subsets: ["latin"], weight: "variable", axes: ["opsz"], variable: "--dm" });
+const mono = localFont({ src: "./PaperMono-Variable.woff2", weight: "100 800", variable: "--pm" });
 const CHROME = "https://chromewebstore.google.com/detail/relay/hminfifaglcghcbgfkobbpibpkelnfne";
 const SIGN_UP = "/login?mode=signup";
 
-// A line whose letters drop into place one after another.
-function Letters({ text }: { text: string }) {
-  let i = 0;
-  return text.split(" ").map((word, w) => (
-    <Fragment key={w}>
-      {w > 0 && " "}
-      <span className={s.word}>
-        {[...word].map((c) => <span key={i} className={s.letter} style={{ "--i": i++ } as React.CSSProperties}>{c}</span>)}
-      </span>
-    </Fragment>
-  ));
+const icon = (d: ReactNode) => <svg viewBox="0 0 24 24" aria-hidden="true">{d}</svg>;
+const Ok = ({ className = "" }) => <svg className={`ok ${className}`} viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" /><path d="m4.8 8.3 2.1 2.1 4.3-4.6" /></svg>;
+const Avatar = ({ who, c }: { who: string; c: string }) => <i className="av" style={{ background: c }}>{who}</i>;
+const ANA = "#8c6a5a", KIT = "#6b7263", SAM = "#8a7a56";
+
+// A page in miniature, with a comment pinned to its button.
+const MiniPage = ({ pin = true, fixed = false }) => (
+  <span className="pg"><b /><b /><em className={pin ? "on" : undefined}>{fixed ? "Watch a 2-minute demo" : "Watch a demo"}{pin && <i className="cpin">A</i>}</em></span>
+);
+
+// The headline drops in a letter at a time.
+function Line({ text, from }: { text: string; from: number }) {
+  let i = from;
+  return <span>{text.split(" ").map((word, w) => (
+    <span key={w}>{w > 0 && " "}<span className="word">{[...word].map((c, k) => <span key={k} className="letter" style={{ "--i": i++ } as React.CSSProperties}>{c}</span>)}</span></span>
+  ))}</span>;
 }
 
-// The pictures are the real canvas and toolbar, with FreshCut as the example site and
-// made-up people: scripts/landing/shots.mjs retakes them.
-const FEATURES = [
-  {
-    title: "Snap any page", src: "toolbar", w: 2560, h: 1600,
-    alt: "FreshCut's home page in a browser, with relay's toolbar in the bottom right corner",
-    text: "Press Snap and the page goes to your canvas with its text, fonts and layout intact. It works on localhost, on staging and behind a login.",
-  },
-  {
-    title: "Comment on the element itself", src: "comment", w: 2560, h: 1600,
-    alt: "A comment thread attached to the Watch a demo button, which is outlined on the page and selected in the HTML tree",
-    text: "Frames are still pages underneath. relay outlines whatever you point at, and your comment stays pinned to it.",
-  },
-  {
-    title: "Hand the fix to your agent", src: "agent", w: 1120, h: 1240,
-    alt: "relay's Copy for AI agent window: a screenshot with the button outlined, above the prompt",
-    text: "Copy the thread, the element\u2019s HTML and styles, and a screenshot in one go. Paste it into Claude Code or whichever agent you use.",
-  },
+// What the headline's lines run out to: anything on a page can hold a comment.
+const TILES: [string, number, number, ReactNode][] = [
+  ["HEADING", 326, 42, <path key="" d="M6 5v14M18 5v14M6 12h12" />],
+  ["BUTTON", 212, 142, <g key=""><rect x="2.5" y="7.5" width="19" height="9" rx="2.5" /><path d="M8 12h8" /></g>],
+  ["IMAGE", 404, 244, <g key=""><rect x="3.5" y="4.5" width="17" height="15" rx="1.5" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m4 17 5-4 3.5 2.5L16 12l4.5 4" /></g>],
+  ["FIELD", 228, 340, <g key=""><rect x="2.5" y="6.5" width="19" height="11" rx="1.5" /><path d="M6.5 9.500v5" /></g>],
+  ["LINK", 386, 426, <path key="" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.700l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.700l1-1" />],
+  ["MENU", 266, 496, <path key="" d="M4 7h16M4 12h16M4 17h16" />],
 ];
-const DETAILS = [
-  ["Desktop, tablet and phone", "Switch the size in the toolbar and snap each one."],
-  ["Everyone at once", "Frames move and replies arrive as they happen."],
-  ["No account to look", "Share a link and anyone can read the comments."],
-  ["Passwords stay out", "relay never copies what\u2019s in a password field."],
+function Fan() {
+  const wire = (x: number, y: number) => ({ "data-to": `${x},${y + 34}`, d: `M${x - 200} ${y + 34} H${x}` });
+  return (
+    <svg className="hero-mark" viewBox="0 0 600 600" fill="none" stroke="currentColor" aria-hidden="true">
+      <defs>
+        <filter id="hm-blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3" /></filter>
+        <radialGradient id="hm-spot-g"><stop offset="0" stopColor="#fff" /><stop offset=".55" stopColor="#fff" stopOpacity=".45" /><stop offset="1" stopColor="#fff" stopOpacity="0" /></radialGradient>
+        <mask id="hm-spot-m" maskUnits="userSpaceOnUse" x="-1600" y="-600" width="3000" height="1800"><circle className="hm-spot-c" cx="-9999" cy="-9999" r="110" fill="url(#hm-spot-g)" stroke="none" /></mask>
+      </defs>
+      <g className="hm-spot" mask="url(#hm-spot-m)" opacity="0">
+        {TILES.map(([name, x, y]) => <path key={name} {...wire(x, y)} strokeOpacity=".5" />)}
+      </g>
+      <circle className="hm-origin" r="2" fill="currentColor" fillOpacity=".55" stroke="none" />
+      {TILES.map(([name, x, y, art], i) => (
+        <g key={name} className="hm-tile" style={{ "--i": i } as React.CSSProperties}>
+          <path className="hm-glow" {...wire(x, y)} strokeWidth="5" filter="url(#hm-blur)" />
+          <path className="hm-line" pathLength="1" {...wire(x, y)} />
+          <rect className="hm-box" x={x + .5} y={y + .5} width="67" height="67" fill="currentColor" />
+          <rect x={x + 5.5} y={y + 5.5} width="57" height="57" strokeOpacity=".1" />
+          <path className="hm-ticks" d={[[0, -1], [0, 1], [1, -1], [1, 1]].map(([r, s]) => `M${x + (r ? 70 : -6)} ${s < 0 ? y - .5 : y + 67.5} h4 M${x + (r ? 67.5 : -.5)} ${s < 0 ? y - 6 : y + 70} v4`).join(" ")} />
+          <g transform={`translate(${x + 22} ${y + 22})`} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{art}</g>
+          <text x={x + 34} y={y + 84} textAnchor="middle" className="t-xs" fill="currentColor" stroke="none">{name}</text>
+          <circle className="hm-node" cx={x} cy={y + 34} r="1.6" fill="currentColor" stroke="none" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+const PLACES: [string, ReactNode][] = [
+  ["Localhost", <g key=""><rect x="3" y="5" width="18" height="12" rx="1.5" /><path d="M1.5 20h21" /></g>],
+  ["Preview links", <path key="" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.700l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.700l1-1" />],
+  ["Staging", <path key="" d="m12 3 9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5" />],
+  ["Live sites", <g key=""><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3.5 6 3.5 9s-.5 6-3.5 9c-3-3-3.5-6-3.5-9S9 6 12 3" /></g>],
+  ["Behind a login", <g key=""><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></g>],
+  ["Phone sizes", <g key=""><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.500h2" /></g>],
+];
+const SNAPPED: [string, string, string][] = [["Home", "ghl", "2 comments"], ["Pricing", "grg", "1 comment"], ["Sign up", "lhl", "3 comments"], ["Settings", "rlr", "No comments"], ["Members", "lrg", "1 comment"], ["Billing", "hgl", "No comments"]];
+const STEPS = [
+  ["Snap the page", "Press Snap at desktop, tablet and phone sizes. Each one becomes a frame on your canvas."],
+  ["Say what’s wrong", "Pin a comment to the element, talk it through, then copy the whole thread for your coding agent."],
+  ["Check the fix", "Snap the page again, look at both versions side by side and resolve the comment."],
 ];
 
-// What you see at relayhandoff.design when you're signed out.
+// What you see at relayhandoff.design when you're signed out. The layout, drawings and
+// motion come from FreshCut's landing page, in greys and beiges.
 export function Landing() {
   return (
-    <div className={`${s.page} ${grotesk.className}`}>
-      <header className={s.top}>
-        <Link href="/" className={s.brand}><Mark className={s.logo} />relay</Link>
-        <nav aria-label="Account">
-          <Link href="/login" className={s.quiet}>Log in</Link>
-          <Link href={SIGN_UP} className={s.button}>Sign up</Link>
-        </nav>
-      </header>
-
-      <main>
-        <section className={s.hero}>
-          <h1 aria-label="Comment on the real thing"><span aria-hidden="true"><Letters text="Comment on the real thing" /></span></h1>
-          <p>relay copies live pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.</p>
-          <div className={s.actions}>
-            <Link href={SIGN_UP} className={s.button}>Start a canvas</Link>
-            <a href={CHROME} target="_blank" rel="noopener" className={s.second}>Add to Chrome</a>
-          </div>
-          <div className={s.picture}>
-            <img src="/landing/board.webp" width={2560} height={1600} fetchPriority="high" alt="A relay canvas holding FreshCut's whole home page at desktop, tablet and phone widths, beside its sign-up and login pages, with comments pinned to them" />
-          </div>
-        </section>
-
-        {FEATURES.map((x) => (
-          <section key={x.src} className={s.feature}>
-            <div className={s.words}><h2>{x.title}</h2><p>{x.text}</p></div>
-            <div className={x.h > x.w ? `${s.picture} ${s.tall}` : s.picture}>
-              <img src={`/landing/${x.src}.webp`} width={x.w} height={x.h} loading="lazy" alt={x.alt} />
+    <div className={`landing ${sans.variable} ${mono.variable}`}>
+      <div className="pin"><div className="pin-stage">
+        <header className="hero">
+          <canvas className="hero-ascii" aria-hidden="true" />
+          <Fan />
+          <div className="wrap"><div className="inner">
+            <nav aria-label="Account">
+              <Link className="logo" href="/" aria-label="relay home"><Mark /><span>relay</span></Link>
+              <div className="nav-r">
+                <Link className="btn-line login" href="/login">Log in</Link>
+                <Link className="pill" href={SIGN_UP}>Sign up</Link>
+              </div>
+            </nav>
+            <div className="hero-body">
+              <h1 aria-label="Skip the screenshot. Comment on the real thing."><Line text="Skip the screenshot." from={0} /><Line text="Comment on the real thing." from={14} /></h1>
+              <p className="sub">relay copies live pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.</p>
+              <div className="hero-ctas">
+                <Link className="pill" href={SIGN_UP}>Start a canvas</Link>
+                <a className="btn-line" href={CHROME} target="_blank" rel="noopener">Add to Chrome</a>
+              </div>
+              <p className="proof"><span className="proof-dot" aria-hidden="true" />Works on localhost, on staging and behind a login</p>
             </div>
-          </section>
-        ))}
+          </div></div>
+        </header>
+        <div className="hero-ext" aria-hidden="true" />
+        <section className="wrap wide shot" aria-label="Product preview"><div className="inner">
+          <div className="shot-frame"><div className="shot-card">
+            <img className="shot-demo" src="/landing/board.webp" width={2688} height={1616} fetchPriority="high" alt="A relay canvas with FreshCut’s home page at desktop, tablet and phone widths, its sign-up and login pages, and comments pinned to them" />
+          </div></div>
+        </div></section>
+      </div></div>
 
-        <section className={s.compare}>
-          <h2>See what changed</h2>
-          <p>Snap it again and the new version sits beside the old one.</p>
-          <div className={s.picture}>
-            <img src="/landing/versions.webp" width={2560} height={920} loading="lazy" alt="Two versions of FreshCut's home page side by side. The button that read Watch a demo now reads Watch a 2-minute demo" />
+      <main className="band"><div className="wrap wide"><div className="inner">
+        <section className="brands" aria-labelledby="brands-heading">
+          <p className="brands-label" id="brands-heading">Where it works</p>
+          <p className="brands-sub">If you can open it in Chrome, you can comment on it</p>
+          <div className="brands-track"><ul className="brands-row">
+            {PLACES.map(([name, art]) => <li key={name}>{icon(art)}{name}</li>)}
+            {PLACES.map(([name, art]) => <li key={name} className="dup" aria-hidden="true">{icon(art)}{name}</li>)}
+          </ul></div>
+        </section>
+
+        <section className="bento" id="how" aria-labelledby="bento-heading">
+          <header className="bento-head">
+            <h2 id="bento-heading">Feedback that stays attached to the page. <span>Everything on the canvas is a real copy of your site, so a comment always knows what it’s about.</span></h2>
+          </header>
+
+          <article className="bc bc-wide">
+            <div className="bc-head"><div><h2>Your whole site on one canvas</h2><p className="bc-sub">Snap each page once. Text, fonts and layout come with it, at every screen size you choose.</p></div></div>
+            <div className="bc-art art-map" aria-hidden="true"><i className="field" />
+              <div className="map-pill">
+                <span className="mp-ico"><svg className="mp-spin" viewBox="0 0 20 20">{[[10, 2.5], [15.3, 4.7], [17.5, 10], [15.3, 15.3], [10, 17.5], [4.7, 15.3], [2.5, 10], [4.7, 4.7]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.6" opacity={1 - i * .12} />)}</svg><Ok className="mp-ok" /></span>
+                <span className="mp-txt"><span className="mp-run">Snapping <b>staging.acme.app</b> <em><span data-count="18">18</span>/18</em></span><span className="mp-done"><b>6 pages</b> in <b>3 sizes</b></span></span>
+              </div>
+              <ul className="map-flows">{SNAPPED.map(([name, art, said], i) => (
+                <li key={name} className="mf" style={{ "--i": i } as React.CSSProperties}>
+                  <span className="mf-th">{[...art].map((k, j) => <span key={j}><i className={`ph ${k}`}>{Array.from({ length: { g: 4, r: 2, l: 3, h: 1 }[k]! }, (_, n) => <b key={n} />)}</i></span>)}</span>
+                  <span className="mf-ft"><span><b>{name}</b><small>{said}</small></span></span>
+                </li>
+              ))}</ul>
+            </div>
+            <span className="bc-ring" aria-hidden="true"><i /></span>
+          </article>
+
+          <article className="bc">
+            <div className="bc-head"><div><h2>Comment on the element itself</h2><p className="bc-sub">relay outlines whatever you point at. Your comment stays pinned to it.</p></div></div>
+            <div className="bc-art art-retake" aria-hidden="true"><i className="field" />
+              <div className="ui ui-pr">
+                <div className="ui-row"><b>Home</b><span className="muted">Hero</span><em className="tag">HTML</em></div>
+                <ul className="rows tree">
+                  <li><span className="mono">h1</span><span className="muted">Ship the feature.</span></li>
+                  <li className="sel"><span className="mono">a.btn-line</span><span>Watch a demo</span></li>
+                  <li><span className="mono">p.proof</span><span className="muted">Records on your…</span></li>
+                </ul>
+              </div>
+              <div className="ui ui-take">
+                <div className="say"><Avatar who="A" c={ANA} /><p><b>Ana</b> The link further down says it’s 2 minutes. Say that here too.</p></div>
+                <div className="say"><Avatar who="K" c={KIT} /><p><b>Kit</b> Good call. Changing it.</p></div>
+                <p className="ui-foot"><span className="tag hot">On a.btn-line</span><span className="mono">2 MIN AGO</span></p>
+              </div>
+            </div>
+            <span className="bc-ring" aria-hidden="true"><i /></span>
+          </article>
+
+          <article className="bc">
+            <div className="bc-head"><div><h2>Hand the fix to your agent</h2><p className="bc-sub">Copy the thread, the element’s HTML and a screenshot in one go.</p></div></div>
+            <div className="bc-art art-docs" aria-hidden="true"><i className="field" />
+              <div className="ui ui-article">
+                <div className="ui-row"><b>Copy for AI agent</b></div>
+                <div className="clip"><MiniPage /></div>
+                <div className="prompt mono"><p>Please address this design feedback.</p><p>&gt; Ana: The link further down says it’s 2 minutes.</p><p>Page: staging.acme.app</p><p>Element: a.btn-line</p></div>
+                <div className="ui-row ui-foot"><span className="mono muted">PROMPT + IMAGE</span><span className="btn-a">Copy prompt</span></div>
+              </div>
+            </div>
+            <span className="bc-ring" aria-hidden="true"><i /></span>
+          </article>
+
+          <article className="bc bc-wide">
+            <div className="bc-head"><div><h2>Everyone looking at the same thing</h2><p className="bc-sub">Share a link and anyone can look without an account. Frames move and replies arrive as they happen.</p></div></div>
+            <div className="bc-art art-drawer" aria-hidden="true"><i className="field" />
+              <div className="ui ui-app">
+                <div className="chrome"><i /><i /><i /><span className="mono">Acme website</span></div>
+                <div className="app-body">
+                  <p className="ui-title">Share</p>
+                  <ul className="rows people">
+                    <li><Avatar who="K" c={KIT} /><span>Kit Marlow</span><em className="tag">Owner</em></li>
+                    <li><Avatar who="A" c={ANA} /><span>Ana Ruiz</span><em className="tag">Can edit</em></li>
+                    <li><Avatar who="S" c={SAM} /><span>Sam Rivera</span><em className="tag">Can edit</em></li>
+                    <li><Avatar who="↗" c="#a49b8e" /><span>Anyone with the link</span><em className="tag">Can view</em></li>
+                  </ul>
+                </div>
+              </div>
+              <div className="ui ui-drawer">
+                <div className="ui-row"><b>Comments</b><span className="muted">3 open</span></div>
+                <p className="new-on mono"><i />JUST NOW</p>
+                <div className="clip sm"><MiniPage /></div>
+                <ul className="rows art-list"><li>Show Slack here?</li><li>Start this unticked</li><li>Tighter on phones</li></ul>
+              </div>
+            </div>
+            <span className="bc-ring" aria-hidden="true"><i /></span>
+          </article>
+        </section>
+
+        <section className="route" id="steps" aria-labelledby="rt-heading">
+          <div className="route-copy">
+            <p className="route-eyebrow">Three steps</p>
+            <h2 id="rt-heading">From “that looks off” to fixed</h2>
+            <p className="route-sub">No slide deck of screenshots, and no guessing which button someone meant.</p>
+            <div className="route-tabs" role="tablist" aria-label="How a fix happens" aria-orientation="vertical">
+              {STEPS.map(([name, text], i) => (
+                <button key={name} type="button" role="tab" id={`rt-t${i}`} aria-controls={`rt-p${i}`} aria-selected={i === 0} tabIndex={i ? -1 : 0}><b>{name}</b><span className="desc"><span>{text}</span></span><i className="prog" /></button>
+              ))}
+            </div>
           </div>
-          <ul className={s.details}>
-            {DETAILS.map(([name, text]) => <li key={name}><h3>{name}</h3><p>{text}</p></li>)}
-          </ul>
+          <div className="route-stage">
+            <i className="field" />
+            <div className="rpanel p-place" role="tabpanel" id="rt-p0" aria-labelledby="rt-t0">
+              <div className="ui ui-doc" aria-hidden="true">
+                <div className="chrome"><i /><i /><i /><span className="mono">staging.acme.app</span></div>
+                <p className="doc-crumb mono">HOME</p>
+                <p className="doc-title">Ship the feature.</p>
+                <p className="doc-line w80" /><p className="doc-line w60" />
+                <div className="slot">
+                  <div className="clip old"><MiniPage pin={false} /><span className="mono tc">LIVE</span></div>
+                  <div className="clip new"><MiniPage pin={false} /><span className="mono tc">SNAPPED</span></div>
+                </div>
+                <p className="doc-line w70" />
+              </div>
+              <div className="ui ui-places" aria-hidden="true">
+                <p className="ui-title">On your canvas</p>
+                <ul className="rows">{["Desktop", "Tablet", "Phone"].map((x, i) => <li key={x}><Ok /><span>{x}</span><em className="tag">{[1280, 768, 390][i]}</em></li>)}</ul>
+              </div>
+              <p className="sr">A page is snapped at desktop, tablet and phone widths.</p>
+            </div>
+            <div className="rpanel p-post" role="tabpanel" id="rt-p1" aria-labelledby="rt-t1" hidden>
+              <div className="ui ui-msg" aria-hidden="true">
+                <div className="ui-row msg-head"><Avatar who="A" c={ANA} /><b>Ana</b><span className="muted">10:42</span></div>
+                <p className="msg-text">The link further down says it’s 2 minutes. Say that here too.</p>
+                <div className="clip sm"><MiniPage /></div>
+                <div className="say"><Avatar who="K" c={KIT} /><p><b>Kit</b> Good call. “Watch a 2-minute demo”?</p></div>
+              </div>
+              <div className="ui ui-log" aria-hidden="true">
+                <div className="ui-row"><b>Prompt</b><em className="tag hot">Copied</em></div>
+                <p className="log-date mono">FOR YOUR AGENT</p>
+                <p className="log-title">Change the button’s text</p>
+                <p className="doc-line w90" /><p className="doc-line w70" />
+              </div>
+              <p className="sr">A comment on a button gets a reply, then the thread is copied for a coding agent.</p>
+            </div>
+            <div className="rpanel p-gate" role="tabpanel" id="rt-p2" aria-labelledby="rt-t2" hidden>
+              <div className="ui ui-gate" aria-hidden="true">
+                <div className="ui-row"><b>Watch a demo</b><span className="swap"><em className="tag pend held">Open</em><em className="tag good done">Resolved</em></span></div>
+                <div className="pair">
+                  <figure><div className="mini"><MiniPage /></div><figcaption className="mono">HOME</figcaption></figure>
+                  <figure><div className="mini new"><MiniPage pin={false} fixed /></div><figcaption className="mono">HOME 2</figcaption></figure>
+                </div>
+                <div className="ui-row reviewer"><Avatar who="A" c={ANA} /><span>Ana asked for this</span></div>
+                <div className="gate-btns"><span className="btn-a">Resolve</span><span className="btn-k">Reply</span></div>
+                <i className="cursor" />
+              </div>
+              <p className="sr">The old and new versions sit side by side, and the comment is resolved.</p>
+            </div>
+          </div>
         </section>
 
-        <section className={s.close}>
-          <h2>Start with the page you argue about most</h2>
-          <Link href={SIGN_UP} className={s.button}>Start a canvas</Link>
+        <section className="cta cta2" aria-labelledby="cta-heading">
+          <div className="closer">
+            <canvas className="closer-dots" aria-hidden="true" />
+            <div className="closer-copy">
+              <h2 id="cta-heading">Stop circling things in red</h2>
+              <p className="cta-sub">Snap the page you’ve been arguing about and point at the part you mean.</p>
+              <div className="hero-ctas">
+                <Link className="pill" href={SIGN_UP}>Start a canvas</Link>
+                <a className="btn-line" href={CHROME} target="_blank" rel="noopener">Add to Chrome</a>
+              </div>
+            </div>
+          </div>
         </section>
-      </main>
+      </div></div></main>
 
-      <footer className={s.foot}>
-        <span className={s.brand}><Mark className={s.logo} />relay</span>
-        <nav aria-label="Footer">
-          <a href={CHROME} target="_blank" rel="noopener">Chrome extension</a>
-          <Link href="/login">Log in</Link>
-          <Link href="/privacy">Privacy</Link>
-        </nav>
-      </footer>
+      <footer className="site-footer"><div className="wrap wide"><div className="inner">
+        <div className="ft-grid">
+          <div className="ft-brand">
+            <Link className="logo ft-logo" href="/" aria-label="relay home"><Mark /><span>relay</span></Link>
+            <p className="ft-tag">Comments on the real page, where your team and your coding agent can both use them.</p>
+          </div>
+          <nav className="ft-col" aria-label="Product"><h3>Product</h3><ul><li><a href="#how">How it works</a></li><li><a href="#steps">Three steps</a></li><li><a href={CHROME} target="_blank" rel="noopener">Chrome extension</a></li></ul></nav>
+          <nav className="ft-col" aria-label="Your account"><h3>Account</h3><ul><li><Link href={SIGN_UP}>Sign up</Link></li><li><Link href="/login">Log in</Link></li></ul></nav>
+        </div>
+        <div className="ft-bottom"><span>© 2026 relay</span><nav className="ft-links" aria-label="Legal"><Link href="/privacy">Privacy</Link></nav></div>
+      </div></div></footer>
+      <LandingMotion />
     </div>
   );
 }
