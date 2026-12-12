@@ -621,6 +621,51 @@ test("the comments panel: opens with the Comment tool, lists and finds threads, 
   await tab.close();
 });
 
+test("unread comments: a blue pin and a dot in the panel until opened, and again if marked unread", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`reads: async () => ({ since: "2026-01-02T12:00:00.000Z", threads: { seen: "2026-01-05T00:00:00.000Z" } }), saveReads: async (t) => { (window.__saved ||= []).push(t); return true; },
+    people: async () => ({ me: "me", people: { me: { name: "Me", color: "#333" }, u1: { name: "Sam Lee", color: "#a00" } } }),`).replace("snapshots: {}, annotations: {} };", `snapshots: {}, annotations: {}, threads: {}, comments: {} };
+    const add = (id, n, author, at) => {
+      state.threads[id] = { id, pageId: "pm", at: { x: n * 120, y: 40 }, author, createdAt: at };
+      state.comments[id + "1"] = { id: id + "1", threadId: id, text: id, author, createdAt: at };
+    };
+    add("old", 0, "u1", "2026-01-01T00:00:00.000Z");
+    add("fresh", 1, "u1", "2026-01-03T00:00:00.000Z");
+    add("seen", 2, "u1", "2026-01-04T00:00:00.000Z");
+    add("mine", 3, "me", "2026-01-04T00:00:00.000Z");
+    window.__reply = () => {
+      const e = { seq: ++seq, op: { opId: "r" + seq, clientId: "other", kind: "create", entity: "comments", id: "reply" + seq, fields: { threadId: "mine", text: "Hi", author: "u1", createdAt: "2026-01-06T00:00:00.000Z" } } };
+      log.push(e);
+      for (const l of listeners) l.ops({ entries: [e] });
+    };`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector("#pins .cpin.unread"));
+  const pins = () => tab.eval(() => [...document.querySelectorAll("#pins .cpin.unread")].map((x) => x.dataset.thread));
+  const dots = () => tab.eval(() => [...document.querySelectorAll(".cp-row:has(.cp-unread)")].map((x) => x.dataset.thread));
+  assert.deepEqual(await pins(), ["fresh"], "not older ones, ones you've seen, or your own");
+  await tab.key("c");
+  assert.deepEqual(await dots(), ["fresh"]);
+  await tab.eval(() => window.__reply()); // someone answers yours
+  assert.deepEqual([await pins(), await dots()], [["fresh", "mine"], ["mine", "fresh"]]);
+  await tab.eval(() => document.querySelector('.cp-row[data-thread="fresh"]').click());
+  assert.deepEqual([await pins(), await dots()], [["mine"], ["mine"]]);
+  assert.deepEqual(await tab.eval(() => window.__saved), [{ fresh: "2026-01-03T00:00:00.000Z" }]);
+  // Marking it unread closes it.
+  await tab.eval(() => document.querySelector('#thread [title="More options"]').click());
+  await tab.eval(() => [...document.querySelectorAll("#thread .thread-menu button")].find((b) => b.textContent === "Mark as unread").click());
+  assert.deepEqual([await pins(), await dots()], [["fresh", "mine"], ["mine", "fresh"]]);
+  assert.deepEqual(await tab.eval(() => [window.__saved.at(-1), document.querySelector("#thread").hidden]), [{ fresh: "" }, true]);
+  // Only unread.
+  await tab.eval(() => {
+    document.querySelector("#comments-filter").click();
+    document.querySelector("#comments-filter-menu button").click();
+  });
+  assert.deepEqual(await tab.eval(() => [...document.querySelectorAll(".cp-row")].map((x) => x.dataset.thread)), ["mine", "fresh"]);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

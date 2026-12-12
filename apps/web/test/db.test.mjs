@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
 import { applyBatch, opsSince, commentNotices } from "../../../packages/server/src/cloud-project.js";
+import { markRead, readsOf } from "../../../packages/server/src/comment-reads.js";
 import { Replica, emptyState } from "../../../packages/core/src/index.js";
 
 async function setup() {
@@ -185,4 +186,19 @@ test("tagging: kept with the comment; only its author changes it; those tagged a
     op("create", "comments", "c4", { threadId: "t1", text: "x", mentions: "eve" }),
   ]);
   assert.deepEqual(g.r.rejected.map((x) => x.error), ["not allowed", "not allowed", "bad mentions"]);
+});
+
+test("read comments: kept per person, merged, and only ids and times", async () => {
+  const { db, alice, bob, project } = await setup();
+  const of = (userId) => readsOf(db, { projectId: project, userId });
+  assert.deepEqual(await of(alice), { since: null, threads: {} });
+  await markRead(db, { projectId: project, userId: alice, threads: { t1: "2026-01-01T00:00:00.000Z", "bad id": "2026-01-01T00:00:00Z", t2: "nope", t3: 5 } });
+  await markRead(db, { projectId: project, userId: alice, threads: { t4: "" } });
+  assert.deepEqual((await of(alice)).threads, { t1: "2026-01-01T00:00:00.000Z", t4: "" });
+  await markRead(db, { projectId: project, userId: alice, threads: { t1: "2026-02-01T00:00:00.000Z" } });
+  assert.equal((await of(alice)).threads.t1, "2026-02-01T00:00:00.000Z");
+  await markRead(db, { projectId: project, userId: alice, threads: null });
+  assert.deepEqual((await of(bob)).threads, {});
+  // Not from a browser, even your own.
+  assert.equal((await db.as(alice, (q) => q("select * from comment_reads"))).length, 0);
 });

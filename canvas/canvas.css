@@ -578,6 +578,11 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 }
 .cpin.open { box-shadow: 0 0 0 1.5px var(--thread-blue); }
 .cpin.resolved { opacity: 0.6; }
+/* Unread: a blue bubble, until you open it. The preview it grows into is the usual card. */
+.cpin.unread { background: var(--thread-blue); }
+.cpin.unread .cpin-card { background: var(--thread-blue); transition: clip-path 200ms var(--ease-open), background 120ms ease; }
+.cpin.unread:hover .cpin-card { background: var(--thread-bg); }
+.cpin.unread:not(:hover) .cpin-avatar { background: transparent !important; } /* just the initial, so it's blue all over */
 .cpin.draft { background: var(--thread-blue); filter: drop-shadow(0 2px 5px #0d99ff55); cursor: default; }
 /* The preview is always laid out at full size, growing up and right from the pin's
    corner, and cut down to the teardrop until you hover: opening moves the cut, so it
@@ -590,7 +595,7 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .cpin-avatar {
   position: absolute; left: 4px; top: calc(100% - 28px); width: 24px; height: 24px; border-radius: 50%;
   display: grid; place-items: center; color: #fff; font: 500 11px/1 var(--font-sans); pointer-events: none;
-  transition: left 200ms var(--ease-open), top 200ms var(--ease-open);
+  transition: left 200ms var(--ease-open), top 200ms var(--ease-open), background 120ms ease;
 }
 /* One small text size throughout; the name is only a little heavier, the time and reply
    count only lighter in colour. */
@@ -737,12 +742,16 @@ body.comments-open .share-btn { right: calc(var(--comments-w) + 12px); }
 .cp-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
 .cp-row + .cp-row { margin-top: 2px; }
 .cp-row {
-  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 12px 8px; border: 0; border-radius: 8px;
+  position: relative; width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 12px 8px; border: 0; border-radius: 8px;
   background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast);
 }
 .cp-row:hover { background: var(--side-hover); }
 .cp-row[aria-current="true"] { background: var(--side-active); }
 .cp-row .avatar { margin-bottom: 6px; }
+.cp-unread { /* a dot; the word is for screen readers */
+  position: absolute; top: 20px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--thread-blue);
+  overflow: hidden; text-indent: 100%; white-space: nowrap;
+}
 .cp-row.resolved { opacity: 0.6; }
 .cp-where, .cp-time, .cp-replies { color: var(--side-muted); font-size: 12px; }
 .cp-where { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

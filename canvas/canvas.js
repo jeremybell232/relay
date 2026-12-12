@@ -4003,6 +4003,52 @@ function ago(iso, f = rtf) {
   return f.format(-1, "minute");
 }
 
+// ---- read and unread
+//
+// Yours alone, and kept on the server so it's the same on every device. A thread is
+// unread while someone else's comment in it is newer than what you've seen; opening it
+// reads it. Nothing is unread without a store that keeps this (the local relay).
+
+let reads = null; // { since, threads: { [thread id]: time of the newest comment seen } }
+let readsAsked = 0;
+let readsSaving = 0;
+async function loadReads() {
+  if (!store?.reads || VIEW_ONLY) return;
+  readsAsked = Date.now();
+  const r = await store.reads().catch(() => null);
+  if (!r?.threads || readsSaving) return; // (what's being saved is newer)
+  reads = r;
+  renderComments();
+}
+const isUnread = (id, comments) => {
+  if (!reads || !me) return false;
+  const seen = reads.threads[id] ?? reads.since ?? "";
+  return comments.some((c) => c.author && c.author !== me && c.createdAt > seen);
+};
+async function setRead(id, at) {
+  reads.threads[id] = at;
+  readsSaving++;
+  await store.saveReads({ [id]: at }).catch(() => {});
+  readsSaving--;
+}
+// The open thread is read, as long as you're there to see it.
+function readOpenThread() {
+  if (!openThread || openThread === "draft" || document.hidden || !reads) return;
+  const all = core.commentsOf(rep.state, openThread);
+  if (isUnread(openThread, all)) setRead(openThread, all.at(-1).createdAt);
+}
+function markUnread(id) {
+  closeThread();
+  setRead(id, "");
+  renderComments();
+}
+// Back at this tab: what came in while it was hidden, and what you read elsewhere.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !rep) return;
+  renderComments();
+  if (Date.now() - readsAsked > 10000) loadReads();
+});
+
 const threadOf = (id) => rep?.state.threads?.[id];
 const liveThread = (id) => {
   const t = threadOf(id);
@@ -4038,6 +4084,7 @@ const pinPoint = (at) => (at.snap && !doc.layout[at.snap] ? null : resolve(at));
 function renderComments() {
   if (!rep) return;
   const z = camera.z;
+  readOpenThread();
   renderCommentsPanel();
   const threads = core.threadsOn(rep.state, doc.page.id).filter((t) => !t.resolved || t.id === openThread || (panelOpen && showResolved));
   const seen = new Set();
@@ -4055,7 +4102,9 @@ function renderComments() {
     const all = core.commentsOf(rep.state, t.id);
     const first = all[0];
     const face = personOf(t.author);
-    pin.setAttribute("aria-label", `Comment by ${face.name}${first ? `: ${first.text}` : ""}`);
+    const unread = isUnread(t.id, all);
+    pin.classList.toggle("unread", unread);
+    pin.setAttribute("aria-label", `${unread ? "Unread comment" : "Comment"} by ${face.name}${first ? `: ${first.text}` : ""}`);
     // The pin's face, and the preview it opens into on hover.
     const when = first ? ago(first.createdAt, rtfShort) : "";
     const replies = Math.max(0, all.length - 1);
@@ -4399,7 +4448,7 @@ function renderThread(force = false) {
   head.innerHTML = `<span class="thread-title">Comment</span>`;
   const tools = Object.assign(document.createElement("div"), { className: "thread-tools" });
   const canDelete = !VIEW_ONLY && (isMine(t) || !NO_EDIT);
-  if (canDelete) tools.append(iconButton(ICON_DOTS, "More options", (e) => threadMenu(e, t)));
+  if (!VIEW_ONLY) tools.append(iconButton(ICON_DOTS, "More options", (e) => threadMenu(e, t, canDelete)));
   if (!VIEW_ONLY) tools.append(iconButton(t.resolved ? ICON_RESOLVED : ICON_RESOLVE, t.resolved ? "Reopen" : "Resolve", () => {
     postOps([{ kind: "patch", entity: "threads", id: t.id, fields: { resolved: t.resolved ? null : true } }]);
     if (!t.resolved) closeThread(); // resolving puts it away, as in Figma
@@ -4510,13 +4559,15 @@ function popMenu(anchor, items) {
   };
   setTimeout(() => addEventListener("pointerdown", away, true));
 }
-function threadMenu(e, t) {
+function threadMenu(e, t, canDelete) {
   popMenu(e.currentTarget, [
     ["Copy link", () => copyLink(`comment=${encodeURIComponent(t.id)}`)],
-    ["Delete thread", () => {
+    // (Your own comments are never unread to you.)
+    ...(reads && core.commentsOf(rep.state, t.id).some((c) => c.author && c.author !== me) ? [["Mark as unread", () => markUnread(t.id)]] : []),
+    ...(canDelete ? [["Delete thread", () => {
       postOps([{ kind: "delete", entity: "threads", id: t.id }]);
       closeThread();
-    }, true],
+    }, true]] : []),
   ]);
 }
 function commentMenu(e, t, c, isFirst) {
@@ -4548,6 +4599,7 @@ const filterMenu = $("#comments-filter-menu");
 let panelOpen = false;
 let showResolved = false; // their pins show too, while the panel's open
 let thisPageOnly = false;
+let unreadOnly = false;
 let panelKey = "";
 
 // How much of the canvas's right edge it covers.
@@ -4579,14 +4631,15 @@ function allThreads() {
 function renderCommentsPanel() {
   if (!panelOpen || !rep) return;
   const q = panelSearch.value.trim().toLowerCase();
-  const all = allThreads().filter(({ t }) => (showResolved || !t.resolved || t.id === openThread) && (!thisPageOnly || t.pageId === doc.page.id));
+  const all = allThreads().filter(({ t, comments }) => (showResolved || !t.resolved || t.id === openThread) && (!thisPageOnly || t.pageId === doc.page.id) && (!unreadOnly || t.id === openThread || isUnread(t.id, comments)));
   const found = all.filter(({ comments }) => !q || comments.some((c) => `${personOf(c.author).name}\n${c.text}`.toLowerCase().includes(q))).reverse();
-  const rows = found.map(({ t, n, comments: [first, ...replies] }) => {
+  const rows = found.map(({ t, n, comments }) => {
+    const [first, ...replies] = comments;
     knowAuthor(t.author);
     const who = personOf(first.author);
-    return { id: t.id, author: first.author, name: who.name, color: who.color, where: `#${n} · ${rep.state.pages[t.pageId].name}`, when: ago(first.createdAt), c: first, text: first.text, replies: replies.length, resolved: !!t.resolved };
+    return { id: t.id, author: first.author, name: who.name, color: who.color, where: `#${n} · ${rep.state.pages[t.pageId].name}`, when: ago(first.createdAt), c: first, text: first.text, replies: replies.length, resolved: !!t.resolved, unread: isUnread(t.id, comments) };
   });
-  const empty = q ? "No comments match." : thisPageOnly ? "No comments on this page yet." : "No comments yet. Click anywhere on the canvas to add one.";
+  const empty = q ? "No comments match." : unreadOnly ? "You're all caught up." : thisPageOnly ? "No comments on this page yet." : "No comments yet. Click anywhere on the canvas to add one.";
   const key = JSON.stringify([rows, rows.length ? "" : empty]);
   if (key !== panelKey) {
     panelKey = key;
@@ -4608,6 +4661,7 @@ function panelRow(r) {
   meta.append(span("cp-name", r.name), span("cp-time", r.when));
   const text = commentText(r.c, "span");
   text.className = "cp-text";
+  if (r.unread) row.append(span("cp-unread", "Unread"));
   row.append(avatar(r.author), span("cp-where", `${r.where}${r.resolved ? " · Resolved" : ""}`), meta, text);
   if (r.replies) row.append(span("cp-replies", `${r.replies} ${r.replies === 1 ? "reply" : "replies"}`));
   row.addEventListener("click", () => goToThread(r.id));
@@ -4648,12 +4702,13 @@ function drawFilter() {
     b.addEventListener("click", () => {
       toggle();
       closeFilter();
-      filterButton.classList.toggle("on", showResolved || thisPageOnly);
+      filterButton.classList.toggle("on", showResolved || thisPageOnly || unreadOnly);
       renderComments();
     });
     return b;
   };
   filterMenu.replaceChildren(
+    ...(reads ? [option("Only unread", unreadOnly, () => (unreadOnly = !unreadOnly))] : []),
     option("Show resolved", showResolved, () => (showResolved = !showResolved)),
     option("Only this page", thisPageOnly, () => (thisPageOnly = !thisPageOnly)),
   );
@@ -4715,6 +4770,7 @@ async function load() {
   render();
   save();
   loadPeople();
+  loadReads();
 }
 
 $("#snippet").textContent = STATIC ? `<script src="http://localhost:${STATIC.port}/relay.js" defer></script>` : store.toolbarSnippet();
