@@ -5427,7 +5427,9 @@ async function showForAgent(t) {
     return b;
   };
   const shotButton = button("Copy screenshot", "", () => navigator.clipboard.write([new ClipboardItem({ "image/png": shot })]));
-  const promptButton = button("Copy prompt", "primary", () => navigator.clipboard.writeText(pre.textContent));
+  const promptButton = button("Copy prompt", "", () => navigator.clipboard.writeText(pre.textContent));
+  // One copy holding the two: an app takes what it can, some only one of them.
+  const bothButton = button("Copy both", "primary", () => navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([pre.textContent], { type: "text/plain" }), "image/png": shot })]));
   let url = null;
   box.addEventListener("close", () => {
     box.remove();
@@ -5457,14 +5459,16 @@ async function showForAgent(t) {
   if (shot) {
     url = URL.createObjectURL(shot);
     shotEl.append(Object.assign(document.createElement("img"), { src: url, alt: facts ? `${facts.name}, outlined on its page` : "Where the comment is on the page" }));
-    shotButton.disabled = false;
-    about.textContent = "Copy the prompt and the screenshot, and paste both into Claude Code or another agent.";
+    shotButton.disabled = bothButton.disabled = false;
+    about.textContent = "Paste into Claude Code or another agent. If only the text or the picture arrives, copy the other one by itself.";
   } else {
     shotEl.remove();
     shotButton.remove();
+    bothButton.remove();
+    promptButton.classList.add("primary");
     about.textContent = !meta ? "This comment isn't on a page, so there's no screenshot." : lost ? "Couldn't open the page it's on, so this is only the comment. Close this and try again." : "This page has no picture yet, so there's no screenshot.";
   }
-  promptButton.focus();
+  (shot ? bothButton : promptButton).focus();
 }
 
 // ---- the comments panel
