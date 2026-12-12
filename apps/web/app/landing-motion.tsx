@@ -84,11 +84,11 @@ export function LandingMotion() {
     // Scrolling slides the picture up over the hero while the headline fades.
     if (!still) {
       const pin = $(".pin"), stage = $(".pin-stage"), shot = $(".shot"), card = $(".shot-card"), frame = $(".shot-frame"), nav = $(".hero nav"), ext = $(".hero-ext");
-      const phone = matchMedia("(max-width: 640px)");
+      const flat = matchMedia("(max-width: 640px), (max-width: 1100px) and (orientation: portrait)"); // same query in landing.css
       let lift = 0, end = 0, queued = false;
       const update = () => {
         queued = false;
-        if (phone.matches || signal.aborted) return;
+        if (flat.matches || signal.aborted) return;
         const p = Math.min(1, Math.max(0, -pin.getBoundingClientRect().top / (pin.offsetHeight - innerHeight)));
         shot.style.transform = `translateY(${(-lift * p).toFixed(1)}px)`;
         ext.style.height = `${(1 + Math.max(0, (end - hero.offsetHeight) * p)).toFixed(2)}px`;
@@ -100,7 +100,7 @@ export function LandingMotion() {
         for (const el of [shot, copy, mark]) { el.style.transform = ""; el.style.opacity = ""; }
         copy.style.visibility = ""; frame.style.width = "";
         ext.style.top = `${hero.offsetHeight - 1}px`;
-        if (phone.matches) { ext.style.height = `${1 + Math.max(0, shot.offsetTop + shot.offsetHeight - hero.offsetHeight)}px`; return; }
+        if (flat.matches) { ext.style.height = `${1 + Math.max(0, shot.offsetTop + shot.offsetHeight - hero.offsetHeight)}px`; return; }
         // As wide as it can be with the whole video, controls included, under the bar.
         const under = nav.offsetTop + nav.offsetHeight + 12;
         const room = innerHeight - under - (shot.offsetHeight - card.offsetHeight);
