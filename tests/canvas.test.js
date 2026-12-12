@@ -666,6 +666,63 @@ test("unread comments: a blue pin and a dot in the panel until opened, and again
   await tab.close();
 });
 
+test("⌘F finds text in every frame on the page, highlights it, and goes to it", { skip }, async () => {
+  await fresh();
+  const one = await r.snap({ label: "One", page: "p1" }, `<!doctype html><html><body style="margin:20px;font:16px sans-serif">
+    <h1>Hello world</h1><p>Say HEL<b>LO</b> again</p><p style="display:none">hello hidden</p><p style="visibility:hidden">hello unseen</p>
+    <p style="position:absolute;width:1px;height:1px;overflow:hidden">hello reader</p><p>he</p><p>llo</p>
+    <iframe srcdoc="<p>hello inside</p>" width="300" height="80"></iframe></body></html>`);
+  const two = await r.snap({ label: "Two", page: "p1" }, `<!doctype html><html><body style="margin:0;font:16px sans-serif">
+    <div id="list" style="height:200px;overflow:auto">${Array.from({ length: 60 }, (_, i) => `<p>Row ${i}</p>`).join("")}<p>the needle, hello</p></div></body></html>`);
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2);
+  await settle();
+  const zoomed = await page.eval(() => document.querySelector("#zoom").textContent);
+  await page.key("f", { meta: true });
+  await page.waitFor(() => !document.querySelector("#find").hidden && document.activeElement.id === "find-text");
+  const type = (q) => page.eval((q) => {
+    const i = document.querySelector("#find-text");
+    i.value = q;
+    i.dispatchEvent(new Event("input", { bubbles: true }));
+  }, q);
+  const count = () => page.eval(() => document.querySelector("#find-count").textContent);
+  const until = (text) => page.waitFor((t) => document.querySelector("#find-count").textContent === t, { args: [text], timeout: 15000 });
+  await type("hello");
+  await until("1/4"); // heading, across <b>, in the iframe, and down the list; not hidden text or across blocks
+  assert.equal(await page.eval(() => document.querySelector("#zoom").textContent), zoomed, "typing doesn't zoom");
+  const boxes = () => page.eval((id) => [...document.querySelectorAll(`.card[data-id="${id}"] .finds path`)].map((p) => (p.getAttribute("d").match(/M/g) || []).length), one.id);
+  assert.deepEqual(await boxes(), [2, 1]);
+  // The highlight is where the text is.
+  const off = await page.eval((id) => {
+    const card = document.querySelector(`.card[data-id="${id}"]`);
+    const [, x, y, right] = card.querySelector(".finds .current").getAttribute("d").match(/^M([\d.]+) ([\d.]+)H([\d.]+)/).map(Number);
+    return { x, y, right };
+  }, one.id);
+  assert.ok(Math.abs(off.x - 19) < 1 && off.right > 80 && off.right < 130, JSON.stringify(off));
+  // Back round to the last one: its list is scrolled to it.
+  await page.eval(() => document.querySelector('[data-find="-1"]').click());
+  await until("4/4");
+  await page.waitFor((id) => document.querySelector(`.card[data-id="${id}"] iframe`)?.contentDocument?.querySelector("#list")?.scrollTop > 500, { args: [two.id], timeout: 8000 });
+  await page.waitFor((id) => document.querySelector(`.card[data-id="${id}"] .finds .current`)?.getAttribute("d"), { args: [two.id] });
+  assert.equal(await page.eval(() => document.querySelector("#viewport").scrollTop + document.querySelector("#viewport").scrollLeft), 0);
+  assert.equal(await count(), "4/4");
+  await page.eval(() => document.querySelector('[data-find="1"]').click());
+  await until("1/4");
+  await type("nothing like it");
+  await until("0/0");
+  await type("needle");
+  await until("1/1");
+  // An app's screen: its elements' names, once each.
+  await r.snap({ label: "Phone", page: "p1", kind: "image", image: { w: 390, h: 800, elements: 2 }, viewport: { w: 390, h: 800 }, docHeight: 800 }, `<!doctype html><html><body style="margin:0">
+    <div class="el" data-label="Button · Sign in" aria-label="Sign in" style="position:absolute;left:20px;top:100px;width:200px;height:50px"></div>
+    <div class="el" data-label="Text · Sign in" aria-label="Sign in" style="position:absolute;left:60px;top:110px;width:80px;height:20px"></div></body></html>`);
+  await type("sign in");
+  await page.waitFor(() => document.querySelector(".finds .current")?.getAttribute("d") === "M59.0 109.0H141.0V131.0H59.0Z");
+  assert.equal(await count(), "1/1");
+  await page.key("Escape");
+  assert.deepEqual(await page.eval(() => [document.querySelector("#find").hidden, document.querySelectorAll(".finds").length, document.querySelectorAll(".find-reader").length]), [true, 0, 0]);
+  assert.deepEqual(page.errors, []);
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

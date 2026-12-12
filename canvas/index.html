@@ -137,6 +137,16 @@
     <div id="tip" class="tip" role="tooltip" hidden></div>
     <div id="toast" class="toast" role="status" hidden></div>
 
+    <!-- Find text in this page's frames, ⌘F (canvas.js: find) -->
+    <div id="find" class="find" role="search" aria-label="Find in frames" hidden>
+      <input id="find-text" type="text" placeholder="Find in frames" aria-label="Find in frames" autocomplete="off" spellcheck="false" />
+      <span id="find-count" class="find-count" role="status"></span>
+      <span class="divider" aria-hidden="true"></span>
+      <button data-find="-1" aria-label="Previous match" title="Previous (⇧⏎)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+      <button data-find="1" aria-label="Next match" title="Next (⏎)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+      <button id="find-close" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
+    </div>
+
     <button id="share" class="share-btn" hidden>
       <!-- Lucide: user-plus -->
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>

@@ -641,7 +641,9 @@ function showPicture(el, meta) {
   // The live page stays on top until the picture is ready to draw, so zooming out never
   // shows a white card while the picture loads; then the page goes.
   const drop = () => {
-    if (el.dataset.mode === "picture" && frame.isConnected) frame.remove();
+    if (el.dataset.mode !== "picture" || !frame.isConnected) return;
+    frame.remove();
+    if (scrolledInside.delete(meta.id)) forgetText(meta.id); // its picture isn't scrolled
   };
   if (img.complete && img.naturalWidth) drop();
   else img.decode().then(drop, drop);
@@ -774,7 +776,7 @@ function updateDetail() {
     // Annotations remember their element's box so they can draw over a picture; a
     // snapshot with annotations not measured yet (made before pictures) goes live once.
     const unmeasured = !measured.has(id) && doc.annotations.some((a) => pointsOf(a).some((p) => p.snap === id && p.path?.length && !p.box));
-    const must = liveCard === id || forcedLive.has(id) || expanded.has(id) || unmeasured;
+    const must = liveCard === id || findLive === id || forcedLive.has(id) || expanded.has(id) || unmeasured;
     const want = must || (visible && z >= LIVE_ZOOM);
     const d = Math.hypot(x + (w * z) / 2 - vw / 2, y + (h * z) / 2 - vh / 2);
     candidates.push({ el, meta, want, must, d });
@@ -834,6 +836,7 @@ function renderCards() {
   // Nothing at all yet: how to add the toolbar.
   const empty = $("#empty");
   empty.hidden = seen.size > 0 || snaps.size > 0; // only before the first snapshot; an empty page is just blank
+  refreshFind();
   renderSidebar();
 }
 
@@ -2344,6 +2347,7 @@ viewport.addEventListener(
 
 // Scroll the frozen page under the cursor, descending into frozen iframes so a page whose
 // content lives in an iframe still scrolls.
+let scrollRead = 0;
 function scrollInside(card, e, dx, dy) {
   const at = doc.layout[card.dataset.id];
   const p = toWorld(e);
@@ -2373,6 +2377,9 @@ function scrollInside(card, e, dx, dy) {
     if (box && box !== win.document.documentElement && box !== win.document.body) box.scrollBy({ left: dx, top: dy, behavior: "instant" });
     else win.scrollBy({ left: dx, top: dy, behavior: "instant" });
   } catch {}
+  scrolledInside.add(card.dataset.id);
+  clearTimeout(scrollRead);
+  scrollRead = setTimeout(() => forgetText(card.dataset.id), 120); // highlights follow once it stops
   renderInk(); // anchored annotations follow their elements as the page scrolls
 }
 
@@ -2679,6 +2686,522 @@ for (const el of document.querySelectorAll(".toolbar [data-tip]")) {
   });
   el.addEventListener("pointerleave", () => (tip.hidden = true));
 }
+
+// ------------------------------------------------------------------ find
+//
+// ⌘F finds text in this page's frames, like a browser's find bar. Each frame's page is
+// read once, out of sight: its text, and where every character is drawn. Highlights are
+// then drawn over the card from that, so they show at any zoom, on a picture as well as
+// a live page. Text further down a scrolled list counts too: going to it makes the frame
+// a live page and scrolls it there.
+
+const findBar = $("#find");
+const findInput = $("#find-text");
+const findCount = $("#find-count");
+const find = { open: false, q: "", order: [], hits: new Map(), cur: null, wait: 0 };
+const pageTexts = new Map(); // snapshot id -> { text, xy, runs } (see readPage), or null while it's read
+const scrolledInside = new Set(); // ids whose live page isn't where it was captured (you, or find, scrolled it)
+let findLive = null; // the frame kept a live page while the current match is in its scrolled part
+const FIND_READERS = 3; // pages read at a time
+const FIND_LIMIT = 5000; // matches kept per frame
+
+const foldText = (s) => {
+  let out = "";
+  for (const c of s) out += /\s/.test(c) ? " " : c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+  return out;
+};
+const breathe = () => new Promise((done) => setTimeout(done, 0));
+const crop = (a, b) => ({ l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) });
+
+// A page's text, lowercased, with lines and blocks apart; four numbers per character in
+// `xy` (its box on the page: left, top, right, bottom); and `runs`, one per piece of
+// text: where it starts, what of the page shows it (`clip`), and whether something
+// around it scrolls.
+async function readPage(d, w, h) {
+  const chars = [];
+  const xy = [];
+  const runs = [];
+  let since = performance.now();
+  const src = []; // where each character is in its own piece of text
+  const push = (c, i = 0, l = 0, t = 0, r = 0, b = 0) => {
+    if (c === " " && (!chars.length || chars.at(-1) === " " || chars.at(-1) === "\n")) return;
+    chars.push(c);
+    xy.push(l, t, r, b);
+    src.push(i);
+  };
+  const breakLine = () => chars.length && chars.at(-1) !== "\n" && push("\n");
+
+  const readDoc = async (doc, ox, oy, page) => {
+    const win = doc.defaultView;
+    const range = doc.createRange();
+    const seen = new Map();
+    const around = (el) => {
+      if (!el) return page;
+      let c = seen.get(el);
+      if (c) return c;
+      const cs = win.getComputedStyle(el);
+      const up = around(el.parentElement);
+      // What a positioned element is clipped by isn't always its parent.
+      const by = cs.position === "fixed" ? page : cs.position === "absolute" && el.offsetParent ? around(el.offsetParent) : up;
+      c = { hidden: up.hidden || cs.opacity === "0", unseen: cs.visibility !== "visible", clip: by.clip, scrolls: by.scrolls, block: cs.display === "inline" || cs.display === "contents" ? up.block : el };
+      if (el !== doc.documentElement && el !== doc.body && (cs.overflowX !== "visible" || cs.overflowY !== "visible") && cs.display !== "inline") {
+        const r = el.getBoundingClientRect();
+        const l = ox + r.left + el.clientLeft;
+        const t = oy + r.top + el.clientTop;
+        c.clip = crop(c.clip, { l, t, r: l + el.clientWidth, b: t + el.clientHeight });
+        c.scrolls ||= (/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1);
+      }
+      seen.set(el, c);
+      return c;
+    };
+    let block = null;
+    const walker = doc.createTreeWalker(doc.body || doc.documentElement, 5); // elements and text
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 1) {
+        if (n.localName === "br") breakLine();
+        const inner = n.localName === "iframe" && frameDoc(n);
+        if (inner) {
+          const c = around(n);
+          const r = n.getBoundingClientRect();
+          const l = ox + r.left + n.clientLeft;
+          const t = oy + r.top + n.clientTop;
+          const root = inner.scrollingElement || inner.documentElement;
+          breakLine();
+          if (r.width && !c.hidden && !c.unseen)
+            await readDoc(inner, l, t, { hidden: false, clip: crop(c.clip, { l, t, r: l + n.clientWidth, b: t + n.clientHeight }), scrolls: c.scrolls || root.scrollHeight > n.clientHeight + 1 || root.scrollWidth > n.clientWidth + 1, block: null });
+          breakLine();
+          block = null;
+        }
+        continue;
+      }
+      const s = n.data;
+      const c = around(n.parentElement);
+      if (c.block !== block) (breakLine(), (block = c.block));
+      if (!s.trim()) {
+        push(" ");
+        continue;
+      }
+      if (c.hidden || c.unseen) continue;
+      range.selectNodeContents(n);
+      const all = range.getBoundingClientRect();
+      if (!all.width || !all.height) continue; // not drawn
+      const on = crop(c.clip, { l: ox + all.left, t: oy + all.top, r: ox + all.right, b: oy + all.bottom });
+      if (!c.scrolls && (on.r - on.l < 2 || on.b - on.t < 2)) continue; // cut off for good (text for screen readers only)
+      runs.push({ at: chars.length, clip: c.clip, scrolls: c.scrolls, node: n, doc });
+      const low = foldText(s);
+      for (let i = 0; i < s.length; i++) {
+        if (low[i] === " ") {
+          push(" ");
+          continue;
+        }
+        range.setStart(n, i);
+        range.setEnd(n, i + 1);
+        const r = range.getBoundingClientRect();
+        push(low[i], i, ox + r.left, oy + r.top, ox + r.right, oy + r.bottom);
+        if (i % 64 === 63 && performance.now() - since > 12) {
+          await breathe(); // a long page, without holding up the canvas
+          since = performance.now();
+        }
+      }
+    }
+  };
+  await readDoc(d, 0, 0, { hidden: false, clip: { l: 0, t: 0, r: w, b: h }, scrolls: false, block: null });
+  return { text: chars.join(""), xy: Float32Array.from(xy), runs, src };
+}
+
+// A picture of an app's screen has no text in it, but may come with its elements' names
+// (packages/core/src/image.js): those, each with its element's box.
+function readScreen(d) {
+  const els = [...d.querySelectorAll("[data-label]")].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom, text: foldText([el.getAttribute("aria-label"), el.dataset.value].filter(Boolean).join(" ")) };
+  }).filter((e) => e.text);
+  // A button and the text in it have the same name: the inner one will do.
+  const inside = (a, b) => a !== b && a.text === b.text && a.l <= b.l && a.t <= b.t && a.r >= b.r && a.b >= b.b && (a.r - a.l) * (a.b - a.t) > (b.r - b.l) * (b.b - b.t);
+  const out = { text: "", xy: [], runs: [] };
+  for (const e of els.filter((a) => !els.some((b) => inside(a, b)))) {
+    out.runs.push({ at: out.text.length, clip: e, scrolls: false });
+    out.text += `${e.text}\n`;
+    for (let i = 0; i <= e.text.length; i++) out.xy.push(e.l, e.t, e.r, e.b);
+  }
+  return out;
+}
+
+// What's kept of it: nothing that would keep the page itself in memory.
+const keepText = ({ text, xy, runs }) => ({ text, xy, runs: runs.map(({ at, clip, scrolls }) => ({ at, clip, scrolls })) });
+const readDocOf = (meta, d) => (meta.kind === "image" ? readScreen(d) : readPage(d, sizeOf(meta).w, pageHeight(meta)));
+
+// A frame's page, loaded out of sight just to be read, set up as showLive does.
+async function loadAndRead(meta) {
+  const frame = Object.assign(document.createElement("iframe"), { className: "find-reader", width: sizeOf(meta).w, height: pageHeight(meta), tabIndex: -1 });
+  frame.setAttribute("sandbox", "allow-same-origin");
+  frame.setAttribute("scrolling", "no");
+  frame.setAttribute("aria-hidden", "true");
+  try {
+    await new Promise((done, fail) => {
+      const late = setTimeout(() => fail(new Error("too slow")), 20000);
+      frame.addEventListener("load", () => {
+        try {
+          if (frame.contentDocument?.URL === "about:blank") return;
+        } catch {}
+        clearTimeout(late);
+        done();
+      });
+      if (STATIC) frame.srcdoc = STATIC.pages[meta.id] || "";
+      else frame.src = store.snapshotUrl(meta.id);
+      document.body.append(frame);
+    });
+    const d = frame.contentDocument;
+    settleMotion(d);
+    restoreFrameScroll(d);
+    void d.documentElement.scrollHeight; // laid out, so it knows which fonts it needs
+    await Promise.race([d.fonts?.ready, new Promise((done) => setTimeout(done, 1000))]);
+    return await readDocOf(meta, d);
+  } finally {
+    frame.remove();
+  }
+}
+
+let reading = 0;
+function readNext() {
+  if (!find.open) return;
+  while (reading < FIND_READERS) {
+    const onScreen = (id) => cardsEl.querySelector(`.card[data-id="${id}"]:not(.offscreen)`);
+    const left = find.order.filter((id) => !pageTexts.has(id));
+    const id = left.find(onScreen) || left[0];
+    const meta = id && snaps.get(id);
+    if (!meta) break;
+    pageTexts.set(id, null);
+    reading++;
+    const live = scrolledInside.has(id) && cardDoc(id);
+    (live ? Promise.resolve(readDocOf(meta, live)) : loadAndRead(meta))
+      .catch(() => ({ text: "", xy: [], runs: [] })) // can't be read: nothing to find in it
+      .then((page) => {
+        reading--;
+        if (pageTexts.get(id) === null) pageTexts.set(id, keepText(page)); // (else it has changed meanwhile)
+        findIn(id);
+        settleFind();
+        readNext();
+      });
+  }
+}
+// A frame's text has moved or changed: read it again if it's being searched.
+function forgetText(id) {
+  if (!pageTexts.delete(id)) return;
+  if (find.open) readNext();
+}
+
+// The run a character belongs to.
+function runAt(runs, i) {
+  let lo = 0;
+  let hi = runs.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (runs[mid].at <= i) lo = mid;
+    else hi = mid - 1;
+  }
+  return runs[lo];
+}
+
+// Where the search is in one frame: { at, boxes, away }. One box per line it runs over,
+// only what shows of it; `away`: none of it does until something is scrolled.
+function findIn(id) {
+  const page = pageTexts.get(id);
+  if (!page) return;
+  const hits = [];
+  const q = find.q;
+  for (let at = q ? page.text.indexOf(q) : -1; at >= 0 && hits.length < FIND_LIMIT; at = page.text.indexOf(q, at + q.length)) {
+    const boxes = [];
+    let scrolls = false;
+    for (let i = at; i < at + q.length; i++) {
+      const [l, t, r, b] = page.xy.subarray ? page.xy.subarray(i * 4, i * 4 + 4) : page.xy.slice(i * 4, i * 4 + 4);
+      if (r <= l || b <= t) continue; // a space
+      const run = runAt(page.runs, i);
+      scrolls ||= run.scrolls;
+      const c = crop(run.clip, { l, t, r, b });
+      if (c.r - c.l < 0.5 || c.b - c.t < 2) continue;
+      const last = boxes.at(-1);
+      if (last && Math.abs(last.t - c.t) < (c.b - c.t) / 2 && c.l >= last.l - 1) Object.assign(last, { r: Math.max(last.r, c.r), t: Math.min(last.t, c.t), b: Math.max(last.b, c.b) });
+      else boxes.push(c);
+    }
+    if (boxes.length || scrolls) hits.push({ at, boxes, away: !boxes.length });
+  }
+  find.hits.set(id, hits);
+}
+
+// The page's frames as you'd read them: row by row, left to right.
+function readingOrder() {
+  const all = Object.keys(doc.layout).filter((id) => snaps.has(id)).map((id) => ({ id, ...doc.layout[id], h: sizeOf(snaps.get(id)).h }));
+  all.sort((a, b) => a.y - b.y);
+  const rows = [];
+  for (const f of all) {
+    const row = rows.at(-1);
+    if (row && f.y < row[0].y + Math.min(row[0].h, f.h) / 2) row.push(f);
+    else rows.push([f]);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x).map((f) => f.id));
+}
+
+const matches = () => find.order.flatMap((id) => (find.hits.get(id) || []).map((hit) => ({ id, hit })));
+const curIndex = (all) => (find.cur ? all.findIndex((m) => m.id === find.cur.id && m.hit.at === find.cur.at) : -1);
+
+// The part of the window the canvas shows through, clear of the panels and bars.
+const findView = () => ({ l: (sidebarShown() ? sidebar.offsetWidth : 0) + 24, t: 64, r: viewport.clientWidth - panelWidth() - 24, b: viewport.clientHeight - 88 });
+function onScreenBox({ id, hit }) {
+  const at = doc.layout[id];
+  if (!at || !hit.boxes.length) return null;
+  const x = (n) => camera.x + (at.x + INSET.x + n) * camera.z;
+  const y = (n) => camera.y + (at.y + INSET.y + n) * camera.z;
+  const [b] = hit.boxes;
+  return { l: x(b.l), t: y(b.t), r: x(b.r), b: y(b.b) };
+}
+const inView = (m) => {
+  const b = onScreenBox(m);
+  const v = findView();
+  return !!b && b.l >= v.l && b.r <= v.r && b.t >= v.t && b.b <= v.b;
+};
+
+// New results: keep the current match if it still is one, else the next after it, else
+// the first you can see, else the first. Only moves the canvas if it's out of view.
+function settleFind() {
+  if (!find.open) return;
+  const all = matches();
+  if (find.cur && curIndex(all) < 0) {
+    const i = find.order.indexOf(find.cur.id);
+    const next = !pageTexts.get(find.cur.id) && find.q ? null : all.find((m) => (m.id === find.cur.id ? m.hit.at >= find.cur.at : find.order.indexOf(m.id) > i)) || all[0];
+    if (next) goTo(next);
+    else if (pageTexts.get(find.cur.id) || !find.q) find.cur = null;
+  } else if (!find.cur && all.length) {
+    // Not before the frames ahead of it are read (the ones you can see, if it's one of
+    // those): whichever happened to load first isn't the first match.
+    const seen = all.find(inView);
+    const m = seen || all[0];
+    const ahead = find.order.slice(0, find.order.indexOf(m.id)).filter((id) => !pageTexts.get(id));
+    if (!ahead.some((id) => !seen || cardsEl.querySelector(`.card[data-id="${id}"]:not(.offscreen)`))) goTo(m);
+  }
+  drawFind();
+}
+
+function drawFind() {
+  const all = find.open ? matches() : [];
+  const i = curIndex(all);
+  const waiting = find.open && find.q && find.order.some((id) => !pageTexts.get(id));
+  findCount.textContent = !find.q ? "" : i < 0 && waiting ? "…" : `${i + 1}/${all.length}`;
+  findBar.classList.toggle("none", !!find.q && !all.length && !waiting);
+  for (const b of findBar.querySelectorAll("[data-find]")) b.disabled = !all.length;
+  const path = (boxes, grow) => boxes.map((b) => `M${(b.l - grow).toFixed(1)} ${(b.t - grow).toFixed(1)}H${(b.r + grow).toFixed(1)}V${(b.b + grow).toFixed(1)}H${(b.l - grow).toFixed(1)}Z`).join("");
+  for (const card of cardsEl.children) {
+    const id = card.dataset.id;
+    const hits = (find.open && find.q && find.order.includes(id) && find.hits.get(id)) || [];
+    let layer = card.querySelector(".frame > svg.finds");
+    if (!hits.length) {
+      layer?.remove();
+      continue;
+    }
+    if (!layer) {
+      layer = svg("svg", { class: "finds", "aria-hidden": "true" });
+      layer.append(svg("path", {}), svg("path", { class: "current" }));
+      card.querySelector(".frame").append(layer);
+    }
+    const here = all[i]?.id === id ? all[i].hit : null;
+    layer.children[0].setAttribute("d", path(hits.flatMap((x) => (x === here ? [] : x.boxes)), 0));
+    layer.children[1].setAttribute("d", here ? path(here.boxes, 1) : "");
+  }
+}
+
+// Makes a match the current one and brings it into view. `read`: close enough to read.
+async function goTo(m, read = false) {
+  find.cur = { id: m.id, at: m.hit.at };
+  const live = m.hit.away || (scrolledInside.has(m.id) && findLive === m.id) ? m.id : null;
+  if (findLive !== live) (findLive = live), scheduleDetail();
+  drawFind();
+  if (m.hit.away) {
+    // Its frame first, so you see where you're being taken.
+    const at = doc.layout[m.id];
+    const { w, h } = sizeOf(snaps.get(m.id));
+    if (read) showBox({ l: at.x, t: at.y, r: at.x + w, b: at.y + h }, 0);
+    m = await scrollToMatch(m);
+    if (!m) return;
+    drawFind();
+  }
+  const at = doc.layout[m.id];
+  const [b] = m.hit.boxes;
+  if (!at || !b) return;
+  showBox({ l: at.x + INSET.x + b.l, t: at.y + INSET.y + b.t, r: at.x + INSET.x + b.r, b: at.y + INSET.y + b.b }, read ? Math.min(1, Math.max(LIVE_ZOOM, 15 / (b.b - b.t))) : 0); // (live: the page itself, not its picture)
+}
+
+// Scrolls a live page until the match shows, then reads where everything is now. Scrolls
+// each container itself: scrollIntoView would scroll the canvas too.
+async function scrollToMatch({ id, hit }) {
+  const still = () => find.open && find.cur?.id === id && find.cur.at === hit.at;
+  for (let i = 0; i < 100 && still(); i++) {
+    const frame = cardsEl.querySelector(`.card[data-id="${id}"] iframe`);
+    if (frameDoc(frame) && !frame.classList.contains("under")) break;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  const d = cardDoc(id);
+  const meta = snaps.get(id);
+  if (!d || !meta || !still()) return null;
+  const page = await readDocOf(meta, d);
+  if (!still()) return null;
+  const first = hit.at + (find.q[0] === " " ? 1 : 0);
+  const run = runAt(page.runs, first);
+  if (!run?.node) return null;
+  const range = run.doc.createRange();
+  range.setStart(run.node, page.src[first]);
+  range.setEnd(run.node, page.src[first] + 1);
+  const letter = () => range.getBoundingClientRect();
+  const middle = (r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+  for (let target = letter, el = run.node.parentElement; el; ) {
+    const win = el.ownerDocument.defaultView;
+    for (let box = el; box; box = box.parentElement) {
+      const root = box === box.ownerDocument.documentElement;
+      if (box === box.ownerDocument.body && !root && box.scrollHeight <= box.clientHeight) continue;
+      if (root && win.frameElement?.ownerDocument === document) continue; // the frame shows its whole page
+      const cs = win.getComputedStyle(box);
+      if (!root && !/auto|scroll/.test(cs.overflowY + cs.overflowX)) continue;
+      const r = root ? { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight } : box.getBoundingClientRect();
+      const p = target();
+      const to = middle(p);
+      const by = middle(r);
+      const dx = p.left < r.left || p.right > r.right ? to.x - by.x : 0;
+      const dy = p.top < r.top || p.bottom > r.bottom ? to.y - by.y : 0;
+      if (dx || dy) (root ? win : box).scrollBy({ left: dx, top: dy, behavior: "instant" });
+    }
+    const host = win.frameElement;
+    if (!host || host.ownerDocument === document) break; // reached the snapshot's own page
+    target = () => host.getBoundingClientRect();
+    el = host.parentElement;
+  }
+  scrolledInside.add(id);
+  const now = await readDocOf(meta, d);
+  if (!still()) return null;
+  pageTexts.set(id, keepText(now));
+  findIn(id);
+  renderInk(); // annotations follow their elements
+  const there = find.hits.get(id).find((x) => x.at === hit.at);
+  return there && !there.away ? { id, hit: there } : null;
+}
+
+// Slides the view so a box on the canvas shows, zooming in to at least `zoom`. Stays put
+// if it already does.
+function showBox(box, zoom) {
+  const v = findView();
+  const z = Math.max(camera.z, zoom);
+  const l = camera.x + box.l * camera.z;
+  const t = camera.y + box.t * camera.z;
+  const r = camera.x + box.r * camera.z;
+  const b = camera.y + box.b * camera.z;
+  const fits = l >= v.l && r <= v.r && t >= v.t && b <= v.b;
+  const big = r - l > v.r - v.l || b - t > v.b - v.t; // any of it will do
+  if (z === camera.z && (fits || (big && l < v.r && r > v.l && t < v.b && b > v.t))) return false;
+  const from = camera;
+  const to = { z, x: (v.l + v.r) / 2 - ((box.l + box.r) / 2) * z, y: (v.t + v.b) / 2 - ((box.t + box.b) / 2) * z };
+  const start = performance.now();
+  let last = camera;
+  const step = () => {
+    if (camera !== last) return; // you've moved it yourself
+    const p = reducedMotion() ? 1 : Math.min(1, (performance.now() - start) / 260);
+    const k = 1 - (1 - p) ** 3;
+    camera = last = p === 1 ? to : { z: from.z + (to.z - from.z) * k, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+    markMoving();
+    applyCamera();
+    if (p < 1) requestAnimationFrame(step);
+  };
+  step();
+  return true;
+}
+
+function nextMatch(by) {
+  const all = matches();
+  if (!all.length) return;
+  const i = curIndex(all);
+  // The first time, the match you're on may be too small to read, or out of view: go to it.
+  const m = all[i];
+  if (m && !find.cur.shown && by > 0) {
+    const b = onScreenBox(m);
+    if (!b || !inView(m) || b.b - b.t < 10 || camera.z < LIVE_ZOOM) {
+      goTo(m, true);
+      find.cur.shown = true;
+      return;
+    }
+  }
+  goTo(all[(i + by + all.length) % all.length], true);
+  find.cur.shown = true;
+}
+
+function search() {
+  find.q = foldText(findInput.value).replace(/ +/g, " ");
+  if (!find.q.trim()) find.q = "";
+  find.hits.clear();
+  if (!find.q) find.cur = null;
+  else if (find.cur) find.cur.shown = false;
+  for (const id of find.order) findIn(id);
+  settleFind();
+  readNext();
+}
+
+// Frames came, went or moved, or another page is showing.
+function refreshFind() {
+  if (!find.open) return;
+  const order = readingOrder();
+  if (order.join() !== find.order.join()) {
+    find.order = order;
+    if (find.cur && !order.includes(find.cur.id)) find.cur = null;
+    search();
+  } else drawFind();
+}
+
+function openFind() {
+  if (!find.open) {
+    find.open = true;
+    findBar.hidden = false;
+    find.order = readingOrder();
+    search();
+  }
+  findInput.focus();
+  findInput.select();
+}
+function closeFind() {
+  if (!find.open) return;
+  find.open = false;
+  findBar.hidden = true;
+  findInput.blur();
+  find.cur = null;
+  findLive = null;
+  drawFind();
+  scheduleDetail();
+}
+
+findInput.addEventListener("input", () => {
+  clearTimeout(find.wait);
+  find.wait = setTimeout(search, 80);
+});
+findBar.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeFind();
+  else if (e.key === "Enter" && e.target === findInput) {
+    if (foldText(findInput.value).replace(/ +/g, " ") !== find.q) (clearTimeout(find.wait), search()); // quicker than the wait
+    nextMatch(e.shiftKey ? -1 : 1);
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+findBar.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b?.id === "find-close") closeFind();
+  else if (b?.dataset.find) nextMatch(Number(b.dataset.find));
+});
+// ⌘F, and ⌘G / ⇧⌘G for the next and previous (Ctrl on other computers), wherever you're typing.
+addEventListener("keydown", (e) => {
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  if (e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey)) return;
+  const key = e.key.toLowerCase();
+  if (key === "f" && !e.shiftKey) openFind();
+  else if (key === "g" && find.open) nextMatch(e.shiftKey ? -1 : 1);
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 // ------------------------------------------------------------------ HTML trees
 //
