@@ -26,8 +26,9 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   if (!Array.isArray(ops) || ops.length > 500) return NextResponse.json({ error: "Expected up to 500 ops" }, { status: 400 });
   const result = await applyBatch(db, { projectId: id, userId, clientId, role, ops });
   if (result.accepted.length) await broadcast(id, "ops", { entries: result.accepted });
-  // New comments and replies: email the people in the conversation, after responding.
-  if (result.accepted.some((e: any) => e.op.entity === "comments")) {
+  // New comments, replies and resolved threads: email the people in the conversation,
+  // after responding.
+  if (result.accepted.some((e: any) => e.op.entity === "comments" || e.resolved)) {
     const origin = new URL(req.url).origin;
     after(() => emailNewComments(id, result.accepted, origin).catch((e) => console.error("comment emails failed", e)));
   }

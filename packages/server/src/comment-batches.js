@@ -19,7 +19,7 @@ const take = (q, userId, projectId) =>
  * Notes that someone should hear about these comments (what commentNotices gives).
  * `send`: notices to email now. `wait`: call sendBatch for them in WAIT_MINUTES.
  * @param {{ tx: Function }} db
- * @param {{ projectId: string, userId: string, notices: { commentId: string, kind: "comment" | "reply" | "tag" }[] }} what
+ * @param {{ projectId: string, userId: string, notices: { commentId: string, kind: "comment" | "reply" | "tag" | "resolved" }[] }} what
  * @returns {Promise<{ send: { id: string, comment_id: string, kind: string }[], wait: boolean }>}
  */
 export async function addNotices(db, { projectId, userId, notices }) {
@@ -39,12 +39,13 @@ export async function addNotices(db, { projectId, userId, notices }) {
     let added = 0;
     let tag = false;
     for (const n of notices) {
-      // An edit can tag someone in a comment they've heard about: that's news, once.
+      // An edit can tag someone in a comment they've heard about: that's news, once. A
+      // thread can be reopened and resolved again.
       const rows = await q(
         `insert into comment_notices (user_id, project_id, comment_id, kind) values ($1, $2, $3, $4)
-         on conflict (user_id, project_id, comment_id) do update set kind = 'tag', sent_at = null,
+         on conflict (user_id, project_id, comment_id) do update set kind = excluded.kind, sent_at = null,
              created_at = case when comment_notices.sent_at is null then comment_notices.created_at else now() end
-           where excluded.kind = 'tag' and comment_notices.kind <> 'tag'
+           where (excluded.kind = 'tag' and comment_notices.kind <> 'tag') or (excluded.kind = 'resolved' and comment_notices.sent_at is not null)
          returning 1`,
         [userId, projectId, n.commentId, n.kind],
       );

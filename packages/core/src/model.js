@@ -9,7 +9,7 @@
 //   placements:  { [snapshotId]: { id, pageId, x, y, sortKey, deleted? } },
 //   snapshots:   { [id]: { id, label, deleted? } }, // the mutable part; content is immutable
 //   annotations: { [id]: { id, pageId, type, at?, from?, to?, w?, h?, text?, deleted? } },
-//   threads:     { [id]: { id, pageId, at, author, createdAt, resolved?, deleted? } },
+//   threads:     { [id]: { id, pageId, at, author, createdAt, resolved?, resolvedBy?, resolvedAt?, deleted? } },
 //   comments:    { [id]: { id, threadId, text, mentions?, author, createdAt, editedAt?, deleted? } },
 // }
 //
@@ -32,7 +32,7 @@ export const ENTITIES = {
   placements: { fields: ["pageId", "x", "y", "sortKey"] },
   snapshots: { fields: ["label"] },
   annotations: { fields: ["pageId", "type", "at", "from", "to", "w", "h", "text"] },
-  threads: { fields: ["pageId", "at", "author", "createdAt", "resolved"] },
+  threads: { fields: ["pageId", "at", "author", "createdAt", "resolved", "resolvedBy", "resolvedAt"] },
   comments: { fields: ["threadId", "text", "mentions", "author", "createdAt", "editedAt"] },
 };
 export const MAX_COMMENT = 10000; // characters in one comment

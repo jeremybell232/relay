@@ -135,6 +135,42 @@ test("an edit that tags someone tells them, once; people without access never he
   assert.deepEqual(w.sent(), ["eve: alice tagged you in a comment on Checkout"]);
 });
 
+test("resolving a thread tells everyone in it, unless it's reopened first", async () => {
+  const w = await setup();
+  const resolve = (user, id, on = true) => w.run(user, [{ kind: "patch", entity: "threads", id, fields: { resolved: on || null } }]);
+  const flush = async () => {
+    await w.pass(10);
+    for (const { msg } of w.queue.splice(0)) await sendBatch(msg);
+    return w.sent().sort();
+  };
+  await w.thread("alice", "t1", "Fix the padding");
+  await w.reply("bob", "t1", "r1");
+  await flush();
+  await resolve("carol", "t1");
+  await resolve("carol", "t1"); // already is
+  assert.equal(w.mail.length, 0, "it waits, like any other");
+  await w.pass(10);
+  for (const { msg } of w.queue.splice(0)) await sendBatch(msg);
+  assert.ok(w.mail.every((m) => m.text.includes("Fix the padding") && m.text.includes("#comment=t1")));
+  assert.deepEqual(w.sent().sort(), ["alice: carol resolved your comment on Checkout", "bob: carol resolved a comment on Checkout"]);
+  // Reopened before it goes: no email. Resolved again later: another.
+  await resolve("alice", "t1", false);
+  await resolve("bob", "t1");
+  await resolve("bob", "t1", false);
+  assert.deepEqual(await flush(), []);
+  await resolve("bob", "t1");
+  assert.deepEqual(await flush(), ["alice: bob resolved your comment on Checkout"]);
+  // With other news on the file, in the same email.
+  await w.thread("alice", "t2", "Second");
+  await w.thread("bob", "t3", "Third");
+  await w.reply("bob", "t2", "r2", "Done");
+  await resolve("carol", "t2");
+  assert.deepEqual(await flush(), ["alice: bob and carol left 2 comments on Checkout and resolved 1", "bob: carol resolved a comment on Checkout"]);
+  // Who resolved it is the server's to say.
+  const r = await applyBatch(w.db, { projectId: w.file, userId: w.ids.bob, role: "editor", ops: [{ opId: "x", clientId: "t", kind: "patch", entity: "threads", id: "t3", fields: { resolved: true, resolvedBy: w.ids.alice } }] });
+  assert.deepEqual(r.rejected.map((x) => x.error), ["not allowed"]);
+});
+
 test("nothing is lost: a failed email is tried again, and a queue that's down sends now", async () => {
   const w = await setup();
   const quiet = console.error;

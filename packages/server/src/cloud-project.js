@@ -54,7 +54,9 @@ export function checkComment(op, state, { role, userId, now = new Date().toISOSt
   // patch
   if (op.entity === "threads") {
     const keys = Object.keys(f);
+    if ("resolvedBy" in f || "resolvedAt" in f) return "not allowed"; // set below
     if (keys.some((k) => k !== "resolved" && !(mine || manager))) return "not allowed"; // moving it: its author or an editor
+    if ("resolved" in f && !!f.resolved !== !!cur.resolved) op.fields = { ...f, resolvedBy: f.resolved ? userId : null, resolvedAt: f.resolved ? now : null };
     return null;
   }
   if (!mine) return "not allowed";
@@ -68,7 +70,7 @@ const mentionsOf = (f) => f.mentions.map(({ id, name }) => ({ id, name }));
 /**
  * @param {{ tx: (fn: (q: (sql: string, params?: unknown[]) => Promise<any[]>) => Promise<any>) => Promise<any> }} db
  * @param {{ projectId: string, userId?: string | null, clientId?: string, role: string, ops: any[] }} batch
- * @returns {Promise<{ accepted: { seq: number, op: any, tagged?: string[] }[], rejected: { opId?: string, error: string }[], seq: number }>}
+ * @returns {Promise<{ accepted: { seq: number, op: any, tagged?: string[], resolved?: boolean }[], rejected: { opId?: string, error: string }[], seq: number }>}
  */
 export async function applyBatch(db, { projectId, userId = null, clientId = "", role, ops }) {
   if (!Array.isArray(ops)) ops = [];
@@ -108,8 +110,9 @@ export async function applyBatch(db, { projectId, userId = null, clientId = "", 
       // Who an edit newly tags, so they hear about it and those tagged before don't again.
       const before = op.entity === "comments" && op.kind === "patch" ? (state.comments[op.id].mentions || []).map((m) => m.id) : [];
       const tagged = op.entity === "comments" && op.kind === "patch" ? (op.fields.mentions || []).map((m) => m.id).filter((id) => !before.includes(id)) : [];
+      const resolved = op.entity === "threads" && op.kind === "patch" && !!op.fields.resolvedBy; // just now, not again
       applyOp(state, clean);
-      accepted.push({ seq: ++seq, op: clean, ...(tagged.length ? { tagged } : {}) });
+      accepted.push({ seq: ++seq, op: clean, ...(tagged.length ? { tagged } : {}), ...(resolved ? { resolved } : {}) });
     }
     if (accepted.length) {
       // JSON goes in as text and is cast: postgres.js would otherwise encode the
@@ -143,11 +146,20 @@ export async function opsSince(db, projectId, since, limit = 2000) {
 // Who hears about a new comment (by email): on a new thread, the file's creator; on a
 // reply, everyone already in the thread (who started it, who replied, who was tagged).
 // Whoever the comment tags is in `tagged` instead, so they're told that; an edit tells
-// only those it newly tags. Never the person who wrote it. `state` is after the batch; `entries` the accepted ones. The caller
+// only those it newly tags. Resolving a thread tells everyone in it. Never the person who wrote it. `state` is after the batch; `entries` the accepted ones. The caller
 // still checks each person can see the file and wants these emails.
 export function commentNotices(state, entries, { creator = null } = {}) {
   const out = [];
-  for (const { op, tagged: added } of entries) {
+  const inThread = (t, comments) => [t.author, ...comments.flatMap((x) => [x.author, ...(x.mentions || []).map((m) => m.id)])].filter(Boolean);
+  for (const { op, tagged: added, resolved } of entries) {
+    if (resolved) {
+      const t = state.threads?.[op.id];
+      if (!t || t.deleted || !t.resolved) continue;
+      const to = new Set(inThread(t, Object.values(state.comments || {}).filter((x) => x.threadId === t.id && !x.deleted)));
+      to.delete(t.resolvedBy);
+      if (to.size) out.push({ commentId: `resolved:${t.id}`, threadId: t.id, author: t.resolvedBy, isResolved: true, to: [...to], tagged: [] });
+      continue;
+    }
     const isEdit = op.kind === "patch" && !!added?.length;
     if (op.entity !== "comments" || !(op.kind === "create" || isEdit)) continue;
     const c = state.comments?.[op.id];
@@ -157,7 +169,7 @@ export function commentNotices(state, entries, { creator = null } = {}) {
     const isReply = earlier.length > 0;
     const tagged = new Set(isEdit ? added : (c.mentions || []).map((m) => m.id));
     tagged.delete(c.author);
-    const to = new Set(isEdit ? [] : isReply ? [t.author, ...earlier.flatMap((x) => [x.author, ...(x.mentions || []).map((m) => m.id)])] : [creator]);
+    const to = new Set(isEdit ? [] : isReply ? inThread(t, earlier) : [creator]);
     for (const id of tagged) to.delete(id);
     to.delete(c.author);
     to.delete(null);
