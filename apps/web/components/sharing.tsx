@@ -451,7 +451,7 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
                 </span>
                 <span className="share-who">
                   <span className="share-name">{data.linkAccess === "view" ? "Anyone with the link" : "Only people invited"}</span>
-                  <span className="share-email">{data.linkAccess === "view" ? "Can view and see comments, no sign-in needed" : `All of ${data.team} and people added`}</span>
+                  <span className="share-email">{data.linkAccess === "view" ? "Can view and see comments, no sign-in needed" : `Everyone in ${data.team}, and anyone added above`}</span>
                 </span>
                 {canEdit && (
                   <Select
