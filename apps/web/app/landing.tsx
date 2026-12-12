@@ -1,13 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { DM_Sans } from "next/font/google";
-import localFont from "next/font/local";
+import { fonts } from "./fonts";
 import { Mark } from "./mark";
 import { LandingMotion } from "./landing-motion";
 import "./landing.css";
 
-const sans = DM_Sans({ subsets: ["latin"], weight: "variable", axes: ["opsz"], variable: "--dm" });
-const mono = localFont({ src: "./PaperMono-Variable.woff2", weight: "100 800", variable: "--pm" });
 const CHROME = "https://chromewebstore.google.com/detail/relay/hminfifaglcghcbgfkobbpibpkelnfne";
 const SIGN_UP = "/login?mode=signup";
 
@@ -96,7 +93,7 @@ const NOTES: [string, ReactNode, string][] = [
 // motion come from FreshCut's landing page, in greys and beiges.
 export function Landing() {
   return (
-    <div className={`landing ${sans.variable} ${mono.variable}`}>
+    <div className={`landing ${fonts}`}>
       <div className="pin"><div className="pin-stage">
         <header className="hero">
           <canvas className="hero-ascii" aria-hidden="true" />
