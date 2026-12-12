@@ -132,6 +132,19 @@ export function LoginForm(props: {
       <h1>{props.adding && mode !== "reset" ? "Add an account" : copy.title}</h1>
       <p className="lede">{props.adding && mode !== "reset" ? "You’ll stay signed in to the one you have." : copy.lede}</p>
       <form onSubmit={submit} noValidate>
+        {mode !== "reset" && providers.length > 0 && (
+          <>
+            <div className="alts">
+              {providers.map((p) => (
+                <button key={p} type="button" className="btn btn-alt" aria-label={`Continue with ${NAMES[p]}`} disabled={!!busy} onClick={() => oauth(p)}>
+                  <ProviderIcon provider={p} />
+                  {busy === p ? "Opening…" : NAMES[p]}
+                </button>
+              ))}
+            </div>
+            <div className="or">or use your email</div>
+          </>
+        )}
         <div className="field">
           <label htmlFor="email">Email</label>
           <div className="input">
@@ -174,19 +187,6 @@ export function LoginForm(props: {
         <button className="btn btn-primary" disabled={!!busy}>
           {busy === "form" ? <><span className="spinner" aria-hidden="true" />{copy.busy}</> : <>{copy.button}{icon(<><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>, "arrow", 2)}</>}
         </button>
-        {mode !== "reset" && providers.length > 0 && (
-          <>
-            <div className="or">or continue with</div>
-            <div className="alts">
-              {providers.map((p) => (
-                <button key={p} type="button" className="btn btn-alt" aria-label={`Continue with ${NAMES[p]}`} disabled={!!busy} onClick={() => oauth(p)}>
-                  <ProviderIcon provider={p} />
-                  {busy === p ? "Opening…" : NAMES[p]}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </form>
       <p className="switch">
         {mode === "signin" ? "New to relay?" : mode === "signup" ? "Already have an account?" : "Remembered it?"}{" "}
