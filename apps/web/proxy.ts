@@ -24,5 +24,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Not for static files or the canvas's own scripts.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon\\.svg|apple-icon|canvas\\.|camera\\.js|core/).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon\\.svg|apple-icon|canvas\\.|camera\\.js|core/|landing/).*)"],
 };

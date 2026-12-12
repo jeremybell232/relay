@@ -1,0 +1,7 @@
+// relay's R, as in the favicon (app/icon.svg).
+export const R = "M453 499V428C453 402 472 384 498 384H685C776 384 849 462 849 558V572C849 648 797 705 733 705H692C705 706 715 713 722 723L818 847C831 864 819 889 796 889H690C678 889 669 884 662 875L551 730C542 717 530 709.5 514 709.5H453V858C453 877 440 889 421 889H359C335 889 317 872 317 848V544C317 518 335 499 362 499ZM453 499V704H620C675 704 711.5 655 711.5 595C711.5 540 679 499 633 499Z";
+export const Mark = ({ className }: { className?: string }) => (
+  <svg className={className} viewBox="317 384 532 505" aria-hidden="true">
+    <path d={R} fill="currentColor" fillRule="evenodd" />
+  </svg>
+);
