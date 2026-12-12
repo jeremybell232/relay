@@ -596,3 +596,14 @@ a.bell-row:hover i, button.bell-row:hover i { background: #f5f5f5; }
 @media (max-width: 720px) { .bell-pop { right: 12px; left: auto; transform-origin: calc(100% - 17px) 0; } }
 /* Its menus open over the page, whose own sticky parts come later. */
 .dash-side:has(details[open]) { z-index: 30; }
+
+/* A file you can't open (app/p/[id]/no-access.tsx). */
+.shell.no-access { max-width: 440px; padding-top: 18vh; }
+.shell.no-access h1 { margin-bottom: 8px; font-weight: 500; letter-spacing: -0.01em; text-wrap: balance; }
+.shell.no-access .muted { margin: 0; line-height: 1.5; }
+.shell.no-access .row { margin-top: 20px; }
+.no-access-btn { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); font-size: 14px; font-weight: 500; text-decoration: none; }
+.no-access-who { display: grid; justify-items: start; gap: 8px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+.share-asks { flex: none; display: flex; gap: 4px; }
+.share-person .share-asks .share-primary { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.bell-row .bell-what > .bell-email { color: var(--muted); font-size: 11.5px; }

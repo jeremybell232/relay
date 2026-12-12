@@ -1,6 +1,6 @@
 // The bell on the projects page: new comments, replies, tags and resolved threads (who
-// hears about one is commentNotices' to say, as for the emails), and people accepting
-// your invites. Rows only point at things; `listNotifications` looks them up, and leaves
+// hears about one is commentNotices' to say, as for the emails), people accepting
+// your invites, and being given access you asked for. Rows only point at things; `listNotifications` looks them up, and leaves
 // out what's been deleted or what you can't open any more. `db` is as in cloud-project.js.
 
 import { commentNotices } from "./cloud-project.js";
@@ -69,7 +69,7 @@ export const listNotifications = (db, { userId }) =>
     );
     // Each file's comments and threads, once.
     const files = new Map();
-    for (const id of new Set(rows.filter((r) => r.kind !== "joined").map((r) => r.project_id))) {
+    for (const id of new Set(rows.filter((r) => r.kind !== "joined" && r.kind !== "granted").map((r) => r.project_id))) {
       const [f] = await q(
         `select p.state->'comments' as comments, p.state->'threads' as threads, r.threads as reads, r.since
            from projects p left join comment_reads r on r.project_id = p.id and r.user_id = $2 where p.id = $1`,
@@ -81,7 +81,7 @@ export const listNotifications = (db, { userId }) =>
     for (const r of rows) {
       const at = new Date(r.created_at).toISOString();
       const item = { id: String(r.id), kind: r.kind, at, unread: !r.read_at, actorId: r.actor, teamId: r.team_id, team: r.team, projectId: r.project_id, file: r.file, threadId: null, yours: false, role: r.role };
-      if (r.kind !== "joined") {
+      if (files.has(r.project_id) && r.kind !== "joined" && r.kind !== "granted") {
         const f = files.get(r.project_id);
         const c = r.kind === "resolved" ? null : f.comments[r.ref];
         const t = f.threads[r.kind === "resolved" ? r.ref.slice("resolved:".length) : c?.threadId];

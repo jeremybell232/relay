@@ -10,6 +10,7 @@
 // sharing migration).
 
 import { createHash, randomBytes } from "node:crypto";
+import { requestsOn } from "./access-requests.js";
 import { notifyJoined } from "./notifications.js";
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -182,7 +183,7 @@ export async function fileAccessList(q, { projectId, userId }) {
       )
     : [];
   const list = [...people.values()].sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
-  return { file: f.name, team: f.team, orgId: f.org_id, role: f.role, linkAccess: f.link_access, people: list, invites };
+  return { file: f.name, team: f.team, orgId: f.org_id, role: f.role, linkAccess: f.link_access, people: list, invites, requests: canEdit(f.role) ? await requestsOn(q, projectId) : [] };
 }
 
 /** Who the file's link opens it for: "invited" (people with access) or "view" (anyone, to view). Editors decide. */

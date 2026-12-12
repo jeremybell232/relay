@@ -1,9 +1,12 @@
 "use server";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
 import { sendInviteEmail } from "@/lib/email";
+import { emailGranted, emailRequest } from "@/lib/access-emails";
+import * as requests from "@relay/server/access-requests.js";
 import * as sharing from "@relay/server/sharing.js";
 
 // Sharing, from the projects page and the canvas: team members and file access. The
@@ -78,3 +81,25 @@ export const inviteLink = async (inviteId: string) =>
   });
 export const acceptInvite = async (inviteId: string) => asUser((userId) => db.tx((q) => sharing.acceptInvite(q, { inviteId, userId })));
 export const declineInvite = async (inviteId: string) => asUser((userId) => db.tx((q) => sharing.declineInvite(q, { inviteId, userId })));
+
+// Asking for access to a file you can't open, and answering (packages/server/src/access-requests.js).
+export const requestAccess = async (projectId: string) =>
+  asUser(async (userId) => {
+    const r = await db.tx((q) => requests.requestAccess(q, { projectId, userId }));
+    const link = `${await origin()}/p/${projectId}?share`;
+    if (r) after(() => emailRequest(r, link));
+  });
+export const answerRequest = async (requestId: string, yes: boolean) =>
+  asUser(async (userId) => {
+    const r = await db.tx((q) => requests.answerRequest(q, { requestId, userId, yes: yes === true }));
+    const link = `${await origin()}/p/${r.projectId}`;
+    if (r.granted && r.email) after(() => emailGranted(r, link));
+  });
+// Whether you can open a file now (the page that says you can't checks).
+export async function canOpen(projectId: string): Promise<boolean> {
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user || !/^[0-9a-f-]{36}$/.test(projectId)) return false;
+  const [p] = await db.q("select link_access, project_role_of(id, $2) as role from projects where id = $1 and deleted_at is null", [projectId, data.user.id]);
+  return !!p && (!!p.role || p.link_access === "view");
+}

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, renameTeam, setFileRole, setTeamLinkAccess, setTeamRole, teamPeople,
+  answerRequest, cancelInvite, fileAccess, inviteLink, setLinkAccess, inviteToFile, inviteToTeam, removeFromTeam, renameTeam, setFileRole, setTeamLinkAccess, setTeamRole, teamPeople,
   type Invited, type Result,
 } from "@/app/sharing/actions";
 import { snackbar } from "./snackbar";
@@ -337,8 +337,14 @@ function useMe() {
 // ---------------------------------------------------------------- one file
 
 export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string; onClose: () => void; onLeft?: () => void }) {
-  const [data, setData] = useState<{ file: string; team: string; role: Role; linkAccess: "invited" | "view"; people: Person[]; invites: Invite[] } | null>(null);
+  const [data, setData] = useState<{ file: string; team: string; role: Role; linkAccess: "invited" | "view"; people: Person[]; invites: Invite[]; requests: { id: string; name: string; email: string }[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const answer = async (id: string, yes: boolean) => {
+    setError(null);
+    const r = await answerRequest(id, yes);
+    if (!r.ok) setError(r.error);
+    load();
+  };
   // Invite by email, right at the top, like Figma's share dialog.
   const [emails, setEmails] = useState("");
   const [sending, setSending] = useState(false);
@@ -387,6 +393,26 @@ export function ShareDialog({ projectId, onClose, onLeft }: { projectId: string;
           <p className="share-muted">Loading…</p>
         ) : (
           <>
+            {data.requests.length > 0 && (
+              <div className="share-label">
+                <span>Asking for access</span>
+                <ul className="share-card share-people">
+                  {data.requests.map((r) => (
+                    <li key={r.id} className="share-person">
+                      <Avatar name={r.name} who={r.email} />
+                      <span className="share-who">
+                        <span className="share-name">{r.name}</span>
+                        <span className="share-email">{r.email}</span>
+                      </span>
+                      <span className="share-asks">
+                        <button type="button" className="share-text-btn" onClick={() => answer(r.id, false)}>Decline</button>
+                        <button type="button" className="share-primary" onClick={() => answer(r.id, true)}>Give access</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="share-label">
               <span>Who has access</span>
               <ul className="share-card share-people">

@@ -13,10 +13,15 @@ declare global {
 
 // Renders the canvas's markup, hands it a cloud store, then starts canvas.js (once:
 // the canvas owns this part of the page from then on).
-export function CanvasHost(props: { projectId: string; name: string; markup: string; supabaseUrl: string; anonKey: string; access: "edit" | "comment" | "link-comment" | "link-view" }) {
+export function CanvasHost(props: { projectId: string; name: string; markup: string; supabaseUrl: string; anonKey: string; access: "edit" | "comment" | "link-comment" | "link-view"; toShare?: boolean }) {
   const started = useRef(false);
   const [sharing, setSharing] = useState(false);
   useEffect(() => reloadOnSwitch(), []);
+  useEffect(() => {
+    if (!props.toShare) return;
+    history.replaceState(history.state, "", location.pathname + location.hash);
+    if (!props.access.startsWith("link-")) setSharing(true);
+  }, []);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
