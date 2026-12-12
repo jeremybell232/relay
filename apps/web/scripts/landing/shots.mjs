@@ -10,17 +10,17 @@ import sharp from "sharp";
 import { startRelay, launchChrome } from "../../../../tests/helpers.js";
 
 const APP = "https://freshcut-cyan.vercel.app";
-const D = { w: 1280, h: 800 }, P = { w: 390, h: 760 };
+const D = { w: 1280, h: 800 }, T = { w: 768, h: 1024 }, P = { w: 390, h: 760 };
 const pages = [
-  { id: "needs", view: "needs", label: "Needs you", size: D, x: 0, y: 0 },
-  { id: "home", view: "home", label: "Home", size: D, x: 1400, y: 0 },
-  { id: "takes", view: "takes", label: "Takes", size: D, x: 0, y: 980 },
-  { id: "phone-home", view: "home", label: "Home", size: P, x: 1400, y: 980 },
-  { id: "phone-needs", view: "needs", label: "Needs you", size: P, x: 1910, y: 980 },
-  { id: "fixed", view: "needs", label: "Needs you 2", size: D, x: 1400, y: 0, fixed: true }, // once Ana's comment has been dealt with
+  { id: "home", url: "/", label: "Home", size: D, x: 0, y: 0 },
+  { id: "tablet", url: "/", label: "Tablet", size: T, x: 1400, y: 0 },
+  { id: "phone", url: "/", label: "Phone", size: P, x: 2288, y: 0 },
+  { id: "signup", url: "/signup.html", label: "Sign up", size: D, x: 2798, y: 0 },
+  { id: "login", url: "/login.html", label: "Log in", size: D, x: 2798, y: 1000 },
+  { id: "fixed", url: "/", label: "Home 2", size: D, x: 1400, y: 0, fixed: true }, // once Ana's comment has been dealt with
 ];
 // What people talk about: [page, the element's tag, its text].
-const want = { publish: ["needs", "button", "Approve and publish"], held: ["takes", "span", "Held for approval"], hello: ["home", "h1", "Welcome, Alex"] };
+const want = { demo: ["home", "a", "Watch a demo"], copies: ["home", "h2", "One retake, every copy replaced"], updates: ["signup", "label", "Send me product updates"] };
 
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public/landing");
 await fs.mkdir(out, { recursive: true });
@@ -32,7 +32,7 @@ const site = http.createServer(async (req, res) => {
   const up = await fetch(APP + req.url);
   const type = up.headers.get("content-type") || "";
   let body = Buffer.from(await up.arrayBuffer());
-  if (type.includes("html")) body = body.toString().replace("</body>", `<script src="${r.base}/relay.js"></script></body>`);
+  if (type.includes("html") && !req.url.includes("product-demo")) body = body.toString().replace("</body>", `<script src="${r.base}/relay.js"></script></body>`);
   res.writeHead(up.status, { "Content-Type": type }).end(body);
 });
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
@@ -45,19 +45,25 @@ const save = async (name, png, width) => {
 };
 
 try {
-  await r.api("PUT", "/api/canvas", { version: 2, activePage: "p1", deletedPages: [], pages: [{ id: "p1", name: "Dashboard", camera: null, layout: {}, annotations: [] }] });
+  await r.api("PUT", "/api/canvas", { version: 2, activePage: "p1", deletedPages: [], pages: [{ id: "p1", name: "Website", camera: null, layout: {}, annotations: [] }] });
   const at = {};
   for (const p of pages) {
     const tab = await chrome.newPage();
     await size(tab, p.size.w, p.size.h);
-    await tab.goto(`${local}/dashboard.html#${p.view}`);
-    await sleep(2500);
+    await tab.cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await tab.goto(local + p.url);
+    await sleep(1500);
+    // Down the page and back, so everything that waits to be seen has arrived.
+    await tab.eval(async () => {
+      for (let y = 0; y < document.documentElement.scrollHeight; y += 500) { scrollTo({ top: y, behavior: "instant" }); await new Promise((r) => setTimeout(r, 250)); }
+      scrollTo({ top: 0, behavior: "instant" });
+    });
+    await sleep(1500);
     await tab.eval((fixed) => {
-      for (const el of document.querySelectorAll("body *")) if (!el.children.length && /^mockup/i.test(el.textContent.trim())) el.style.visibility = "hidden";
-      if (fixed) for (const b of document.querySelectorAll("button")) if (b.textContent.trim() === "Approve and publish") b.textContent = "Publish to Intercom";
+      if (fixed) for (const a of document.querySelectorAll("a")) if (a.textContent.trim() === "Watch a demo") a.lastChild.textContent = "Watch a 2-minute demo";
       window.bar = [...document.querySelectorAll("*")].find((el) => el.shadowRoot?.querySelector(".snap"));
     }, !!p.fixed);
-    if (p.id === "needs") await save("toolbar", await shot(tab), 2560);
+    if (p.id === "home") await save("toolbar", await shot(tab), 2560);
     const had = new Set((await r.api("GET", "/api/snapshots")).json.map((m) => m.id));
     await tab.eval(() => void window.bar.shadowRoot.querySelector(".snap").click());
     for (let i = 0; !p.snap; i++) {
@@ -67,7 +73,8 @@ try {
     }
     p.html = await fs.readFile(path.join(r.dir, "snaps", `${p.snap}.html`), "utf8");
     await tab.eval(() => window.bar.remove());
-    p.picture = "data:image/png;base64," + (await shot(tab)).toString("base64");
+    p.h = Math.max(p.size.h, await tab.eval(() => document.documentElement.scrollHeight)); // a frame is as long as its page
+    p.picture = "data:image/png;base64," + Buffer.from((await tab.cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: p.size.w, height: p.h, scale: 1 } })).data, "base64").toString("base64");
     // Where the elements are, in the snapshot itself.
     await tab.goto(`${r.base}/snaps/${p.snap}.html`);
     await sleep(800);
@@ -87,20 +94,20 @@ try {
 
   const when = (min) => new Date(Date.now() - min * 60000).toISOString();
   const said = [
-    ["publish", "ana", "Say where it’s going. I had to look for that.", 14], ["publish", "you", "Good call. “Publish to Intercom”?", 6],
-    ["held", "sam", "Can this open the review?", 48], ["hello", "ana", "Could this say what changed overnight?", 60],
+    ["demo", "ana", "The link further down says it’s 2 minutes. Say that here too.", 14], ["demo", "you", "Good call. “Watch a 2-minute demo”?", 6],
+    ["copies", "sam", "Can this one show Slack?", 48], ["updates", "sam", "Should this start unticked?", 60],
   ];
   const fileOf = (ids) => {
     const on = pages.filter((p) => ids.includes(p.id));
     const talk = said.filter(([k]) => ids.includes(want[k][0]));
     return {
-      metas: on.map((p) => ({ id: p.id, url: `${APP}/dashboard.html#${p.view}`, title: p.label, label: p.label, viewport: p.size, docHeight: p.size.h, preview: { v: 1, ...p.size, r: 2 }, createdAt: when(p.fixed ? 2 : 200) })),
+      metas: on.map((p) => ({ id: p.id, url: APP + p.url, title: p.label, label: p.label, viewport: p.size, docHeight: p.h, preview: { v: 1, w: p.size.w, h: p.h, r: 2 }, createdAt: when(p.fixed ? 2 : 200) })),
       html: Object.fromEntries(on.map((p) => [p.id, p.html])),
       picture: Object.fromEntries(on.map((p) => [p.id, p.picture])),
       people: { you: { name: "Kit", color: "#0f5c4a" }, ana: { name: "Ana", color: "#d6246e" }, sam: { name: "Sam", color: "#a14a06" } },
       state: {
         version: 3, project: {}, snapshots: {}, annotations: {},
-        pages: { pm: { id: "pm", name: "Dashboard", sortKey: "V" }, pn: { id: "pn", name: "Sign up", sortKey: "W" } },
+        pages: { pm: { id: "pm", name: "Website", sortKey: "V" }, pn: { id: "pn", name: "Dashboard", sortKey: "W" } },
         placements: Object.fromEntries(on.map((p) => [p.id, { id: p.id, pageId: "pm", x: p.x, y: p.y }])),
         threads: Object.fromEntries([...new Set(talk.map(([k]) => k))].map((k) => {
           const [, author, , m] = talk.find((c) => c[0] === k);
@@ -133,12 +140,12 @@ try {
     await tab.goto(r.base + "/");
     await tab.waitFor(() => document.querySelectorAll("#pins .cpin").length > 0, { timeout: 15000 });
     // Zoomed out, a phone frame is too narrow for its address as well as its name.
-    await tab.eval(() => document.head.insertAdjacentHTML("beforeend", `<style>.card:is([data-id="phone-home"], [data-id="phone-needs"]) header > :not(.label) { display: none !important }</style>`));
+    await tab.eval(() => document.head.insertAdjacentHTML("beforeend", `<style>.card:is([data-id="phone"], [data-id="tablet"]) header > :not(.label) { display: none !important }</style>`));
     await sleep(1500);
     return tab;
   };
   const openThread = async (tab) => {
-    await tab.eval(() => { location.hash = "comment=publish"; });
+    await tab.eval(() => { location.hash = "comment=demo"; });
     await tab.waitFor(() => document.querySelector("#thread-ink rect") && document.querySelector("#thread .thread-on"), { timeout: 15000 });
     await tab.eval(() => document.activeElement?.blur());
     await sleep(1200);
@@ -146,11 +153,11 @@ try {
 
   const all = pages.filter((p) => !p.fixed).map((p) => p.id);
   // The whole board.
-  await save("board", await shot(await canvas(1280, 800, { x: 268, y: 70, z: 0.355 }, all)), 2560);
+  await save("board", await shot(await canvas(1280, 800, { x: 262, y: 76, z: 0.243 }, all)), 2560);
   // Both versions.
-  await save("versions", await shot(await canvas(1280, 460, { x: 264, y: 70, z: 0.37 }, ["needs", "fixed"])), 2560);
+  await save("versions", await shot(await canvas(1280, 460, { x: 264, y: 70, z: 0.37 }, ["home", "fixed"])), 2560);
   // Close up, with a comment open on one button.
-  const hero = await canvas(1280, 800, { x: -60, y: 20, z: 0.9 }, ["needs", "home"]);
+  const hero = await canvas(1280, 800, { x: 262, y: 64, z: 1 }, all);
   await openThread(hero);
   await save("comment", await shot(hero), 2560);
   // What an agent gets.

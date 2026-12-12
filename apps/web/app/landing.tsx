@@ -21,70 +21,91 @@ function Letters({ text }: { text: string }) {
   ));
 }
 
-// The real canvas and toolbar, with FreshCut as the example app and made-up people:
-// scripts/landing/shots.mjs retakes the pictures.
-const SHOTS = [
+// The pictures are the real canvas and toolbar, with FreshCut as the example site and
+// made-up people: scripts/landing/shots.mjs retakes them.
+const FEATURES = [
   {
-    id: "canvas", name: "One canvas", src: "board", w: 2560, h: 1600,
-    alt: "A relay canvas holding five screens of FreshCut's dashboard, desktop and phone, with three comments pinned to them",
-    text: "Every screen side by side, at its true size, for the whole team.",
+    title: "Snap any page", src: "toolbar", w: 2560, h: 1600,
+    alt: "FreshCut's home page in a browser, with relay's toolbar in the bottom right corner",
+    text: "Press Snap and the page goes to your canvas with its text, fonts and layout intact. It works on localhost, on staging and behind a login.",
   },
   {
-    id: "snap", name: "Snap a page", src: "toolbar", w: 2560, h: 1600,
-    alt: "FreshCut's dashboard in a browser, with relay's toolbar in the bottom right corner",
-    text: "Press Snap in the toolbar and the page goes to your canvas with its text, fonts and layout intact. It works on localhost, on staging and behind a login. Passwords are never copied.",
-  },
-  {
-    id: "comment", name: "Comment on an element", src: "comment", w: 2560, h: 1600,
-    alt: "A comment thread attached to one button, which is outlined on the page and selected in the HTML tree",
+    title: "Comment on the element itself", src: "comment", w: 2560, h: 1600,
+    alt: "A comment thread attached to the Watch a demo button, which is outlined on the page and selected in the HTML tree",
     text: "Frames are still pages underneath. relay outlines whatever you point at, and your comment stays pinned to it.",
   },
   {
-    id: "agent", name: "Hand it to your agent", src: "agent", w: 1120, h: 1240,
+    title: "Hand the fix to your agent", src: "agent", w: 1120, h: 1240,
     alt: "relay's Copy for AI agent window: a screenshot with the button outlined, above the prompt",
-    text: "Copy the thread, the element’s HTML and styles, and a screenshot in one go. Paste it into Claude Code or whichever agent you use.",
-  },
-  {
-    id: "compare", name: "Compare the fix", src: "versions", w: 2560, h: 920,
-    alt: "Two versions of the same screen side by side. The button that read Approve and publish now reads Publish to Intercom",
-    text: "Snap it again and the new version sits beside the old one. Share the link and anyone can look, with or without an account.",
+    text: "Copy the thread, the element\u2019s HTML and styles, and a screenshot in one go. Paste it into Claude Code or whichever agent you use.",
   },
 ];
+const DETAILS = [
+  ["Desktop, tablet and phone", "Switch the size in the toolbar and snap each one."],
+  ["Everyone at once", "Frames move and replies arrive as they happen."],
+  ["No account to look", "Share a link and anyone can read the comments."],
+  ["Passwords stay out", "relay never copies what\u2019s in a password field."],
+];
 
-// What you see at relayhandoff.design when you're signed out: what relay is, which stays
-// put, beside pictures of it, which scroll.
+// What you see at relayhandoff.design when you're signed out.
 export function Landing() {
   return (
     <div className={`${s.page} ${grotesk.className}`}>
-      <header className={s.side}>
+      <header className={s.top}>
         <Link href="/" className={s.brand}><Mark className={s.logo} />relay</Link>
-        <div className={s.intro}>
+        <nav aria-label="Account">
+          <Link href="/login" className={s.quiet}>Log in</Link>
+          <Link href={SIGN_UP} className={s.button}>Sign up</Link>
+        </nav>
+      </header>
+
+      <main>
+        <section className={s.hero}>
           <h1 aria-label="Comment on the real thing"><span aria-hidden="true"><Letters text="Comment on the real thing" /></span></h1>
           <p>relay copies live pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.</p>
           <div className={s.actions}>
             <Link href={SIGN_UP} className={s.button}>Start a canvas</Link>
-            <Link href="/login" className={s.quiet}>Log in</Link>
+            <a href={CHROME} target="_blank" rel="noopener" className={s.second}>Add to Chrome</a>
           </div>
-        </div>
-        <nav className={s.index} aria-label="On this page">
-          {SHOTS.map((x) => <a key={x.id} href={`#${x.id}`}>{x.name}</a>)}
-        </nav>
-      </header>
+          <div className={s.picture}>
+            <img src="/landing/board.webp" width={2560} height={1600} fetchPriority="high" alt="A relay canvas holding FreshCut's whole home page at desktop, tablet and phone widths, beside its sign-up and login pages, with comments pinned to them" />
+          </div>
+        </section>
 
-      <main className={s.shots}>
-        {SHOTS.map((x, i) => (
-          <figure key={x.id} id={x.id}>
+        {FEATURES.map((x) => (
+          <section key={x.src} className={s.feature}>
+            <div className={s.words}><h2>{x.title}</h2><p>{x.text}</p></div>
             <div className={x.h > x.w ? `${s.picture} ${s.tall}` : s.picture}>
-              <img src={`/landing/${x.src}.webp`} width={x.w} height={x.h} alt={x.alt} loading={i ? "lazy" : undefined} fetchPriority={i ? undefined : "high"} />
+              <img src={`/landing/${x.src}.webp`} width={x.w} height={x.h} loading="lazy" alt={x.alt} />
             </div>
-            <figcaption><h2>{x.name}</h2><p>{x.text}</p></figcaption>
-          </figure>
+          </section>
         ))}
-        <footer className={s.foot}>
-          <a href={CHROME} target="_blank" rel="noopener">Chrome extension</a>
-          <Link href="/privacy">Privacy</Link>
-        </footer>
+
+        <section className={s.compare}>
+          <h2>See what changed</h2>
+          <p>Snap it again and the new version sits beside the old one.</p>
+          <div className={s.picture}>
+            <img src="/landing/versions.webp" width={2560} height={920} loading="lazy" alt="Two versions of FreshCut's home page side by side. The button that read Watch a demo now reads Watch a 2-minute demo" />
+          </div>
+          <ul className={s.details}>
+            {DETAILS.map(([name, text]) => <li key={name}><h3>{name}</h3><p>{text}</p></li>)}
+          </ul>
+        </section>
+
+        <section className={s.close}>
+          <h2>Start with the page you argue about most</h2>
+          <Link href={SIGN_UP} className={s.button}>Start a canvas</Link>
+        </section>
       </main>
+
+      <footer className={s.foot}>
+        <span className={s.brand}><Mark className={s.logo} />relay</span>
+        <nav aria-label="Footer">
+          <a href={CHROME} target="_blank" rel="noopener">Chrome extension</a>
+          <Link href="/login">Log in</Link>
+          <Link href="/privacy">Privacy</Link>
+        </nav>
+      </footer>
     </div>
   );
 }
