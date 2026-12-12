@@ -4973,8 +4973,9 @@ function renderThread(force = false) {
   const canDelete = !VIEW_ONLY && (isMine(t) || !NO_EDIT);
   if (!VIEW_ONLY) tools.append(iconButton(ICON_DOTS, "More options", (e) => threadMenu(e, t, canDelete)));
   if (!VIEW_ONLY) tools.append(iconButton(t.resolved ? ICON_RESOLVED : ICON_RESOLVE, t.resolved ? "Reopen" : "Resolve", () => {
-    postOps([{ kind: "patch", entity: "threads", id: t.id, fields: { resolved: t.resolved ? null : true } }]);
-    if (!t.resolved) closeThread(); // resolving puts it away, as in Figma
+    const resolving = !t.resolved; // (t changes with the op)
+    postOps([{ kind: "patch", entity: "threads", id: t.id, fields: { resolved: resolving || null } }]);
+    if (resolving && !(panelOpen && showResolved)) closeThread(); // put away, pin and all, unless you're looking at resolved ones
   }, t.resolved ? "resolved" : ""));
   tools.append(iconButton(ICON_CLOSE, "Close", closeThread));
   head.append(tools);

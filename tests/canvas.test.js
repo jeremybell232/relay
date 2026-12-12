@@ -723,6 +723,34 @@ test("⌘F finds text in every frame on the page, highlights it, and goes to it"
   assert.deepEqual(page.errors, []);
 });
 
+test("resolving a comment hides it at once, unless resolved ones are showing", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Me", color: "#333" } } }),`).replace("annotations: {} };", `annotations: {}, threads: {}, comments: {} };
+    for (const [i, id] of ["a", "b"].entries()) {
+      state.threads[id] = { id, pageId: "pm", at: { x: 60 + i * 150, y: 60 }, author: "me", createdAt: "2026-01-0" + (i + 1) + "T00:00:00.000Z" };
+      state.comments[id + "1"] = { id: id + "1", threadId: id, text: id, author: "me", createdAt: "2026-01-0" + (i + 1) + "T00:00:00.000Z" };
+    }`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelectorAll("#pins .cpin").length === 2);
+  await tab.key("c");
+  const resolve = (id) => tab.eval((id) => {
+    document.querySelector(`.cp-row[data-thread="${id}"]`).click();
+    document.querySelector('#thread [title="Resolve"]').click();
+    const ids = (sel) => [...document.querySelectorAll(sel)].map((x) => x.dataset.thread);
+    return [document.querySelector("#thread").hidden, ids("#pins .cpin"), ids(".cp-row")];
+  }, id);
+  assert.deepEqual(await resolve("a"), [true, ["b"], ["b"]]);
+  await tab.eval(() => {
+    document.querySelector("#comments-filter").click();
+    [...document.querySelectorAll("#comments-filter-menu button")].find((b) => b.textContent.includes("Show resolved")).click();
+  });
+  const [hidden, pins, rows] = await resolve("b");
+  assert.deepEqual([hidden, pins.sort(), rows.sort()], [false, ["a", "b"], ["a", "b"]]);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();
