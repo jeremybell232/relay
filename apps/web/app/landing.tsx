@@ -137,7 +137,7 @@ export function Landing() {
 
         <section className="bento" id="how" aria-labelledby="bento-heading">
           <header className="bento-head">
-            <h2 id="bento-heading">Feedback that stays attached to the page. <span>Everything on the canvas is a real copy of your site, so a comment always knows what it’s about.</span></h2>
+            <h2 id="bento-heading">Feedback that stays attached to the page. <span>Each frame is a copy of the page from the moment you snapped it, so a comment always matches what you saw.</span></h2>
           </header>
 
           <article className="bc bc-wide">
