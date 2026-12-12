@@ -544,3 +544,55 @@ body:has(.connect) { background: var(--card); }
 .connect-foot p { flex: 1; min-width: 0; margin: 0 8px 0 0; font-size: 12px; line-height: 1.4; }
 .connect-error { margin: 0; color: #d92d20; }
 .connect-empty { margin: 48px auto; max-width: 360px; text-align: center; color: var(--muted); }
+
+/* The bell beside your name, and what's in it. Fixed, like the account menu: the sidebar scrolls. */
+.dash-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; margin-bottom: 10px; }
+.dash-top .dash-account { margin: 0; min-width: 0; }
+.bell { flex: none; }
+.bell > summary { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--fg); }
+.bell > summary:hover, .bell[open] > summary { background: #ebebeb; }
+.bell summary:focus-visible, .bell button:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent); }
+.bell-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.bell > summary .bell-dot { position: absolute; top: 7px; right: 8px; box-shadow: 0 0 0 2px #f7f7f7; }
+.bell > summary:hover .bell-dot, .bell[open] > summary .bell-dot { box-shadow: 0 0 0 2px #ebebeb; }
+.bell-pop {
+  position: fixed; z-index: 20; margin-top: 4px; width: 384px; max-width: calc(100vw - 24px); box-sizing: border-box; border-radius: 14px; background: var(--card);
+  box-shadow: 0 0 0 0.5px #00000014, 0 2px 6px #0000000a, 0 16px 40px -8px #00000029; transform-origin: 17px 0; animation: dash-accounts-in 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.bell-head { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); }
+.bell-title, .bell-pick { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; }
+.bell-pick { position: relative; }
+.bell-pick summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 30px; margin-left: -8px; padding: 0 8px; box-sizing: border-box; border-radius: 7px; }
+.bell-pick summary:hover, .bell-pick[open] summary { background: #f3f3f3; }
+.bell-pick summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell-pick summary svg { flex: none; color: var(--muted); }
+.bell-pick .dash-menu { top: 34px; left: -8px; font-weight: 400; }
+.bell-btn { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--fg); cursor: pointer; }
+.bell-btn:hover { background: #f3f3f3; }
+.bell-btn:disabled { color: var(--muted); opacity: 0.5; background: none; cursor: default; }
+.bell-tabs { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.bell-tabs button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.bell-tabs button:hover { color: var(--fg); }
+.bell-tabs button[aria-pressed="true"] { background: #f0f0f0; color: var(--fg); font-weight: 500; }
+.bell-list { height: min(440px, calc(100vh - 170px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; box-sizing: border-box; }
+.bell-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; box-sizing: border-box; padding: 10px; border: 0; border-radius: 9px; background: none; color: var(--fg); font: inherit; font-size: 13px; line-height: 18px; text-align: left; text-decoration: none; }
+a.bell-row:hover, button.bell-row:hover, .bell-row:focus-visible { background: #f5f5f5; outline: none; }
+button.bell-row { cursor: pointer; }
+.bell-face { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: 1px; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 500; }
+.bell-face i { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--card); color: var(--fg); }
+a.bell-row:hover i, button.bell-row:hover i { background: #f5f5f5; }
+.bell-what { flex: 1; min-width: 0; display: grid; }
+.bell-what > strong, .bell-what > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell-what > strong { font-weight: 500; }
+.bell-what > span { color: var(--muted); }
+.bell-row.unread .bell-what > span { color: var(--fg); }
+.bell-row time { flex: none; color: var(--muted); font-size: 12px; }
+.bell-row > .bell-dot { margin-top: 5px; }
+.bell-what > .bell-answer { display: flex; gap: 6px; margin-top: 8px; overflow: visible; }
+.bell-answer button { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #f0f0f0; color: var(--fg); font: inherit; font-weight: 500; cursor: pointer; }
+.bell-answer button:first-child { background: var(--accent); color: #fff; }
+.bell-none { display: grid; place-items: center; height: 100%; margin: 0; color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .bell-pop { animation: none; } }
+@media (max-width: 720px) { .bell-pop { right: 12px; left: auto; transform-origin: calc(100% - 17px) 0; } }
+/* Its menus open over the page, whose own sticky parts come later. */
+.dash-side:has(details[open]) { z-index: 30; }

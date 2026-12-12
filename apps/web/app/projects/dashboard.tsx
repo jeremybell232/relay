@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
 import { Dialog, MembersDialog, SettingsHead, ShareDialog, TeamSettings, prefetchTeam, type SettingsTab } from "@/components/sharing";
 import { AccountSettings, type Account } from "@/components/account-settings";
+import { Notifications } from "@/components/notifications";
 import { announceAccount, reloadOnSwitch } from "@/lib/account-tabs";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
@@ -528,6 +529,7 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
   return (
     <div className="dash">
       <aside className="dash-side">
+        <div className="dash-top">
         <details className="dash-account">
           <summary>
             <span className="dash-avatar" style={{ background: avatarColor(account.email || account.name) }}>{account.name.slice(0, 1).toUpperCase()}</span>
@@ -557,6 +559,8 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
             </button>
           </div>
         </details>
+        <Notifications invites={invites.filter((i) => !answered.includes(i.id))} onAnswer={(i, yes) => answer(i as DashInvite, yes)} onTeam={(id) => teams.some((t) => t.id === id) && openSettings(id)} onSettings={openAccount} />
+        </div>
 
         <label className="dash-search">
           <Icon name="search" />

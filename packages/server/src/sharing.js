@@ -10,6 +10,7 @@
 // sharing migration).
 
 import { createHash, randomBytes } from "node:crypto";
+import { notifyJoined } from "./notifications.js";
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const ID = /^[0-9a-f-]{36}$/;
@@ -286,6 +287,7 @@ export async function acceptInvite(q, { inviteId, userId }) {
     );
   }
   await q("update invites set accepted_at = now() where id = $1", [inv.id]);
+  await notifyJoined(q, { invite: inv, userId });
   return inv.project_id ? { projectId: inv.project_id } : { orgId: inv.org_id };
 }
 
