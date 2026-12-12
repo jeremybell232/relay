@@ -757,7 +757,7 @@ function updateDetail() {
     if (moving && el.dataset.mode) continue; // swap pictures and live pages once the view settles
     // Annotations remember their element's box so they can draw over a picture; a
     // snapshot with annotations not measured yet (made before pictures) goes live once.
-    const unmeasured = !measured.has(id) && doc.annotations.some((a) => pointsOf(a).some((p) => p.snap === id && !p.box));
+    const unmeasured = !measured.has(id) && doc.annotations.some((a) => pointsOf(a).some((p) => p.snap === id && p.path?.length && !p.box));
     const must = liveCard === id || forcedLive.has(id) || expanded.has(id) || unmeasured;
     const want = must || (visible && z >= LIVE_ZOOM);
     const d = Math.hypot(x + (w * z) / 2 - vw / 2, y + (h * z) / 2 - vh / 2);
@@ -838,6 +838,9 @@ const svg = (tag, attrs) => {
 // iframes. `dx/dy` is the offset from the element's top-left corner. `rel` caches
 // the last resolved point relative to the card, for cards whose frame hasn't
 // loaded yet. Frozen pages never change, so the path stays valid forever.
+//
+// An empty path is the whole frame: an image, or a page annotated by its name or its
+// empty background. Its point is simply where it was put on the frame.
 
 const INSET = { x: 0, y: HEADER }; // the header sits above the frozen page; frames have no border
 
@@ -858,7 +861,15 @@ const childPath = (el) => {
 const walk = (d, path) => path.reduce((el, i) => el?.children[i], d.documentElement);
 // An element's name for hover labels and pins: the label an image snapshot's element
 // box carries ("Button · Sign in"), else its tag with its id or first class.
-const describe = (el) => el.dataset?.label || el.localName + (el.id ? `#${el.id}` : el.classList?.[0] ? `.${el.classList[0]}` : "");
+const describe = (el) => !el ? "Frame" : el.dataset?.label || el.localName + (el.id ? `#${el.id}` : el.classList?.[0] ? `.${el.classList[0]}` : "");
+
+const wholeFrame = (snap) => ({ snap, path: [], el: null, label: snaps.get(snap)?.kind === "image" ? "Image" : "Frame" });
+
+// What's under the pointer: the whole frame when it's on the frame's name.
+function targetAt(e) {
+  const name = e.target.closest?.(".card header");
+  return name ? { ...wholeFrame(name.closest(".card").dataset.id), byName: true } : elementAt(toWorld(e));
+}
 
 // The element under a world point, descending into frozen iframes.
 function elementAt(w) {
@@ -870,14 +881,16 @@ function elementAt(w) {
     let x = w.x - at.x - INSET.x;
     let y = w.y - at.y - INSET.y;
     if (x < 0 || y < 0 || x > sizeOf(m).w || y > sizeOf(m).h - HEADER) continue;
+    if (m.kind === "image" && !m.image?.elements) return wholeFrame(id); // nothing inside to pick
     let d = cardDoc(id);
     if (!d) return null;
     const path = [];
     for (;;) {
       const el = d.elementFromPoint(x, y) || d.documentElement;
+      if (!path.length && (el === d.documentElement || el === d.body || (m.kind === "image" && el.localName === "img"))) return wholeFrame(id);
       path.push(childPath(el));
       const inner = el.localName === "iframe" && frameDoc(el);
-      if (!inner) return { snap: id, path, el };
+      if (!inner) return { snap: id, path, el, label: describe(el) };
       const r = el.getBoundingClientRect();
       x -= r.left + el.clientLeft;
       y -= r.top + el.clientTop;
@@ -909,6 +922,7 @@ function anchorBox(p) {
 // World-space box of an anchored element, or null while its card's frame isn't loaded.
 function locate(snap, path) {
   const at = doc.layout[snap];
+  if (!path.length) return at && snaps.has(snap) ? { x: at.x, y: at.y, ...sizeOf(snaps.get(snap)), el: null } : null;
   let d = cardDoc(snap);
   if (!at || !d) return null;
   let ox = at.x + INSET.x;
@@ -932,13 +946,17 @@ function anchorAt(w) {
   const b = hit && locate(hit.snap, hit.path);
   if (!b) return { x: w.x, y: w.y };
   const at = doc.layout[hit.snap];
-  return { snap: hit.snap, path: hit.path, dx: w.x - b.x, dy: w.y - b.y, label: describe(hit.el), rel: { x: w.x - at.x, y: w.y - at.y } };
+  return { snap: hit.snap, path: hit.path, dx: w.x - b.x, dy: w.y - b.y, label: hit.label, rel: { x: w.x - at.x, y: w.y - at.y } };
 }
 
 function resolve(p) {
   if (!p.snap) return { x: p.x, y: p.y };
   const at = doc.layout[p.snap];
   if (!at) return { x: 0, y: 0 };
+  if (!p.path?.length) {
+    const on = p.rel || { x: p.dx || 0, y: p.dy || 0 };
+    return { x: at.x + on.x, y: at.y + on.y };
+  }
   const b = locate(p.snap, p.path);
   if (b) p.rel = { x: b.x + p.dx - at.x, y: b.y + p.dy - at.y };
   return p.rel ? { x: at.x + p.rel.x, y: at.y + p.rel.y } : { x: at.x, y: at.y };
@@ -998,7 +1016,8 @@ function layoutNotes(notes) {
       continue;
     }
     // The dot sits on the element's edge facing the annotation, at its vertical centre.
-    const b = anchorBox(a.at);
+    // (On the whole frame, it sits right where it was put.)
+    const b = a.at.path?.length ? anchorBox(a.at) : null;
     const anchor = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : resolve(a.at);
     // Whichever side of the frame the element is closer to.
     const side = b
@@ -1107,11 +1126,13 @@ function outline(target, cls) {
   const b = locate(target.snap, target.path);
   if (!b) return [];
   const z = camera.z;
+  const box = svg("rect", { x: b.x, y: b.y, width: b.w, height: b.h, class: cls, "stroke-width": 1.5 / z });
+  if (!target.path.length) return [box]; // a whole frame already has its name there
   const label = target.label || describe(b.el);
   const fs = 12 / z;
   const tw = (label.length * 7 + 12) / z;
   return [
-    svg("rect", { x: b.x, y: b.y, width: b.w, height: b.h, class: cls, "stroke-width": 1.5 / z }),
+    box,
     svg("rect", { x: b.x, y: b.y - 20 / z, width: tw, height: 18 / z, rx: 3 / z, class: "tag-bg" }),
     Object.assign(svg("text", { x: b.x + 6 / z, y: b.y - 7 / z, "font-size": fs, class: "tag-text" }), { textContent: label }),
   ];
@@ -1377,7 +1398,9 @@ viewport.addEventListener("pointerdown", (e) => {
 
   if (tool === "note") {
     // Annotations belong to elements; a click on empty canvas does nothing.
-    const at = anchorAt(start);
+    const hit = targetAt(e);
+    // By its name: at the frame's top corner.
+    const at = hit?.byName ? { snap: hit.snap, path: [], dx: 0, dy: 0, label: hit.label, rel: { x: 0, y: 0 } } : anchorAt(start);
     if (!at.snap) return;
     pushHistory();
     const a = { id: uid(), type: "note", at, text: "" };
@@ -1459,8 +1482,8 @@ function dragTo(e) {
         if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
         scheduleDetail();
       }
-      const hit = elementAt(toWorld(e));
-      setHover(hit && { snap: hit.snap, path: hit.path, label: describe(hit.el) });
+      const hit = targetAt(e);
+      setHover(hit && { snap: hit.snap, path: hit.path, label: hit.label });
       viewport.classList.toggle("no-target", !hit); // faded cursor off the snapshots
     }
   }
@@ -1585,7 +1608,7 @@ function endGesture() {
       const b = hit && locate(hit.snap, hit.path);
       const PAD = 4;
       if (b) {
-        const at = { snap: hit.snap, path: hit.path, dx: -PAD, dy: -PAD, label: describe(hit.el) };
+        const at = { snap: hit.snap, path: hit.path, dx: -PAD, dy: -PAD, label: hit.label };
         a = { id: uid(), type: "box", at, w: b.w + PAD * 2, h: b.h + PAD * 2 };
       }
     }
@@ -1726,23 +1749,26 @@ async function pasteAnnotation(target) {
     let hit = null;
     for (let i = 0; i < 40 && !(hit = elementAt(target.world)); i++) await new Promise((r) => setTimeout(r, 100));
     if (!hit) return showToast("Couldn't find an element there");
-    target = hit;
+    target = { ...hit, spot: target.world };
   }
   const b = locate(target.snap, target.path);
   const at = doc.layout[target.snap];
   if (!b || !at) return showToast("That element isn't loaded yet");
-  const label = describe(target.el);
+  const label = target.label;
   const point = (dx, dy) => ({ snap: target.snap, path: target.path, dx, dy, label, rel: { x: b.x + dx - at.x, y: b.y + dy - at.y } });
   const src = c.annotation;
+  // The middle of an element; on a whole frame, where you right-clicked.
+  const mid = { x: b.w / 2, y: b.h / 2 };
+  if (!target.path.length && target.spot) Object.assign(mid, { x: Math.min(b.w, Math.max(0, target.spot.x - b.x)), y: Math.min(b.h, Math.max(0, target.spot.y - b.y)) });
   let a;
-  if (src.type === "note") a = { id: uid(), type: "note", at: point(b.w / 2, b.h / 2), text: src.text || "" };
+  if (src.type === "note") a = { id: uid(), type: "note", at: point(mid.x, mid.y), text: src.text || "" };
   else if (src.type === "box") {
     const PAD = 4;
     a = { id: uid(), type: "box", at: { snap: target.snap, path: target.path, dx: -PAD, dy: -PAD, label }, w: b.w + PAD * 2, h: b.h + PAD * 2 };
   } else {
     const vec = c.vec || { x: -80, y: -80 };
-    const to = point(b.w / 2, b.h / 2);
-    a = { id: uid(), type: "arrow", from: anchorAt({ x: b.x + b.w / 2 - vec.x, y: b.y + b.h / 2 - vec.y }), to };
+    const to = point(mid.x, mid.y);
+    a = { id: uid(), type: "arrow", from: anchorAt({ x: b.x + mid.x - vec.x, y: b.y + mid.y - vec.y }), to };
   }
   pushHistory();
   doc.annotations.push(a);
@@ -2202,8 +2228,9 @@ viewport.addEventListener("contextmenu", (e) => {
   let pasteAt = null;
   if (kind === "snap" && readAnnClip()?.annotation) {
     const w = toWorld(e);
-    pasteAt = elementAt(w) || { card: hit.dataset.id, world: w };
-    if (!pasteAt.el) {
+    pasteAt = targetAt(e) || { card: hit.dataset.id, world: w };
+    pasteAt.spot = w;
+    if (pasteAt.world) {
       forcedLive.add(hit.dataset.id);
       scheduleDetail();
     }

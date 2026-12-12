@@ -327,6 +327,45 @@ test("notes: add one, undo removes it, redo brings it back", { skip }, async () 
   assert.deepEqual(await notes(), ["Fix this"]);
 });
 
+test("annotate a whole frame by its name, and an image where you click", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Whole", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  const annotate = async (sel, dx, dy, text) => {
+    await page.key("y");
+    const at = await page.eval((sel, dx, dy) => {
+      const b = document.querySelector(sel).getBoundingClientRect();
+      return { x: b.x + dx, y: b.y + dy };
+    }, sel, dx, dy);
+    await page.mouse("mouseMoved", at.x, at.y, { buttons: 0 });
+    await page.mouse("mousePressed", at.x, at.y);
+    await page.mouse("mouseReleased", at.x, at.y);
+    await page.waitFor(() => document.querySelector("#notes [contenteditable=true]"));
+    await page.eval((text) => {
+      const el = document.querySelector("#notes [contenteditable=true]");
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      el.blur();
+    }, text);
+    await settle();
+    await page.key("Escape");
+    return (await savedDoc()).pages[0].annotations.find((x) => x.text === text).at;
+  };
+  const whole = await annotate(`.card[data-id="${a.id}"] header .label`, 4, 6, "On the frame");
+  assert.deepEqual([whole.snap, whole.path, whole.rel], [a.id, [], { x: 0, y: 0 }]);
+
+  await giveFiles("paste", [{ name: "Photo.png", w: 400, h: 300 }]);
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2 && !document.querySelector(".adding"));
+  await settle();
+  const img = (await r.api("GET", "/api/snapshots")).json.find((m) => m.kind === "image").id;
+  await page.key("f"); // fit it on screen
+  await settle(600);
+  const on = await annotate(`.card[data-id="${img}"] .frame`, 60, 40, "On the image");
+  assert.deepEqual([on.snap, on.path, on.label], [img, [], "Image"]);
+  assert.ok(on.rel.x > 0 && on.rel.x < 200 && on.rel.y > 0 && on.rel.y < 150);
+  assert.deepEqual(page.errors, []);
+});
+
 test("the exported canvas.html opens view-only from disk", { skip }, async () => {
   await fresh();
   const a = await r.snap({ label: "Exported", page: "p1" });
