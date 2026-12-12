@@ -3,8 +3,8 @@ import { supabaseForUser } from "@/lib/supabase/server";
 import { Landing } from "./landing";
 
 export const metadata = {
-  title: "relay: one shared canvas for the product you're building",
-  description: "Copy real pages onto a shared canvas, comment on the exact element you mean, and hand the fix to your coding agent.",
+  title: "relay: comment on the real thing",
+  description: "relay copies live pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.",
 };
 
 // Signed in: your files. Otherwise what relay is.

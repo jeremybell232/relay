@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sailings</title><style>@font-face{font-family:Inter;src:url(inter.woff2) format("woff2");font-weight:100 900;font-display:swap}html{overflow:hidden}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.45 "Inter",system-ui,sans-serif;color:#17302f;background:#fbf7f0;-webkit-font-smoothing:antialiased}
+button{font:inherit;border:0;cursor:pointer}
+header{display:flex;align-items:center;gap:28px;height:68px;padding:0 48px;border-bottom:1px solid #e9e0d1}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;letter-spacing:-.02em;margin-right:auto}
+.logo svg{width:24px;height:24px}
+header a{color:#5c706d;font-size:14px}
+header .me{width:30px;height:30px;border-radius:50%;background:#17302f;color:#fff;font-size:12px;font-weight:600;display:grid;place-items:center}
+main{padding:40px 48px}
+h1{font-size:34px;line-height:1.1;letter-spacing:-.03em;font-weight:650}
+.sub{color:#5c706d;margin-top:8px}
+.btn{height:40px;padding:0 18px;border-radius:20px;background:#e4572e;color:#fff;font-weight:600;font-size:14px}
+.btn.quiet{background:#efe6d8;color:#17302f}
+.days{display:flex;gap:8px;margin:26px 0 18px}
+.day{flex:1;padding:10px 14px;border-radius:12px;background:#f3ebde;font-size:13px;color:#5c706d}
+.day b{display:block;color:#17302f;font-size:15px}
+.day.on{background:#17302f;color:#b9d3cf}.day.on b{color:#fff}
+.sail{display:flex;align-items:center;gap:28px;padding:18px 22px;background:#fff;border:1px solid #ece3d4;border-radius:16px;margin-bottom:12px}
+.sail .t{font-size:22px;font-weight:650;letter-spacing:-.02em;width:150px}
+.sail .r{flex:1;color:#5c706d;font-size:14px}.sail .r b{display:block;color:#17302f;font-size:15px;font-weight:600}
+.sail .p{font-size:18px;font-weight:650}
+.tag{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:10px;background:#dff0e6;color:#1d6b46;font-size:12px;font-weight:600}
+.tag.low{background:#fde6da;color:#b2401c}
+.split{display:grid;grid-template-columns:1fr 380px;gap:40px;margin-top:28px}
+.card{background:#fff;border:1px solid #ece3d4;border-radius:18px;padding:24px}
+label{display:block;font-size:13px;color:#5c706d;margin-bottom:16px}
+.in{height:44px;margin-top:6px;border:1px solid #dfd4c2;border-radius:10px;background:#fff;display:flex;align-items:center;padding:0 14px;font-size:15px;color:#17302f}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.line{display:flex;justify-content:space-between;padding:9px 0;color:#5c706d}.line.sum{border-top:1px solid #ece3d4;margin-top:8px;padding-top:16px;color:#17302f;font-weight:650;font-size:18px}
+.sea{display:block;width:100%;border-radius:14px;margin-bottom:18px}
+.empty{text-align:center;padding:70px 0}.empty svg{width:280px;margin-bottom:22px}
+.phone{padding:0}.phone header{padding:0 20px;height:60px}.phone main{padding:22px 20px}.phone h1{font-size:26px}
+.ticket{margin-top:20px;border-radius:22px;background:#17302f;color:#fff;overflow:hidden}
+.ticket .in2{padding:22px}.ticket .times{display:flex;justify-content:space-between;font-size:28px;font-weight:650;letter-spacing:-.02em}
+.ticket small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:#b9d3cf}
+.bars{display:flex;gap:3px;height:74px;margin-top:22px;padding:14px;background:#fff;border-radius:12px}.bars i{background:#17302f}
+.phone .sail{flex-wrap:wrap;gap:6px 14px;padding:16px}.phone .sail .t{width:auto;flex:1;font-size:19px}.phone .sail .r{flex-basis:100%;order:3}
+</style></head><body class="phone"><header><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#e4572e" stroke-width="2.6" stroke-linecap="round"><path d="M2 9c3.300-3 6.700-3 10 0s6.700 3 10 0M2 16c3.300-3 6.700-3 10 0s6.700 3 10 0"/></svg>Tideline</div><span class="me">KL</span></header><main><h1>Oban to Craignure</h1><p class="sub">Sat 15 March</p><br><article class="sail"><div class="t">07:25</div><div class="r"><b>Isle of Mull</b>46 min</div><div class="p">£38</div><button class="btn book">Book</button></article><article class="sail"><div class="t">09:55</div><div class="r"><b>Loch Frisa<span class="tag ">Cheapest</span></b>50 min</div><div class="p">£34</div><button class="btn book">Book</button></article><article class="sail"><div class="t">12:10</div><div class="r"><b>Isle of Mull<span class="tag low">4 left</span></b>46 min</div><div class="p">£42</div><button class="btn book">Book</button></article><article class="sail"><div class="t">16:00</div><div class="r"><b>Loch Frisa</b>50 min</div><div class="p">£38</div><button class="btn book">Book</button></article></main></body></html>

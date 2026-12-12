@@ -1,12 +1,13 @@
 // Retakes the landing page's pictures (public/landing/*.webp) from the real canvas, agent
-// window and toolbar, with a made-up file and people. Needs Chrome:
+// window and toolbar, with a made-up file and people, and writes the live frames at its top
+// (public/landing/frames/*.html; their font, inter.woff2, is Google Fonts' latin Inter). Needs Chrome:
 //   node apps/web/scripts/landing/shots.mjs
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { startRelay, launchChrome } from "../../../../tests/helpers.js";
-import { pages } from "./sample.mjs";
+import { fixed, pages } from "./sample.mjs";
 
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public/landing");
 await fs.mkdir(out, { recursive: true });
@@ -19,6 +20,7 @@ const save = async (name, png, width) => {
   const i = await sharp(png).resize({ width, withoutEnlargement: true }).webp({ quality: 88 }).toFile(path.join(out, `${name}.webp`));
   console.log(name, `${i.width}x${i.height}`, `${Math.round(i.size / 1024)} KB`);
 };
+const SELF_INTER = `@font-face{font-family:Inter;src:url(inter.woff2) format("woff2");font-weight:100 900;font-display:swap}`;
 const INTER = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">`;
 
 try {
@@ -26,6 +28,16 @@ try {
   const pin = (sel) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); const b = el.getBoundingClientRect(); const path = []; for (let e = el; e.parentElement; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e)); return { path: [path], dx: b.width * 0.8, dy: 6, rel: { x: b.x + b.width * 0.8, y: b.y + 6 }, label: el.localName + [...el.classList].map((c) => "." + c).join("") }; })()`;
   const want = { cheap: ["sailings", ".sail:nth-of-type(2) .book"], low: ["sailings", ".tag.low"], pay: ["checkout", ".pay"], calm: ["empty", ".empty"] };
   const at = {};
+  await fs.mkdir(path.join(out, "frames"), { recursive: true });
+  for (const p of pages) await fs.writeFile(path.join(out, "frames", `${p.id}.html`), p.html.replace("<style>", `<style>${SELF_INTER}html{overflow:hidden}`));
+  for (const [name, html] of [["before", pages[0].html], ["after", fixed]]) {
+    const tab = await chrome.newPage();
+    await size(tab, 1280, 800);
+    await tab.goto("data:text/html;charset=utf-8," + encodeURIComponent(html.replace("<style>", `${INTER}<style>`)));
+    await tab.eval(() => document.fonts.ready.then(() => true));
+    await save(name, await shot(tab), 1800);
+    await tab.close();
+  }
   for (const p of pages) {
     const tab = await chrome.newPage();
     await size(tab, p.size.w, p.size.h);
@@ -42,7 +54,7 @@ try {
     metas: pages.map((p) => ({ id: p.id, url: `https://tideline.example/${p.id}`, title: p.label, label: p.label, viewport: p.size, docHeight: p.size.h, preview: { v: 1, ...p.size, r: 2 }, createdAt: when(200) })),
     html: Object.fromEntries(pages.map((p) => [p.id, p.html])),
     picture: Object.fromEntries(pages.map((p) => [p.id, p.picture])),
-    people: { you: { name: "Kit", color: "#0f5c4a" }, ana: { name: "Ana", color: "#7c3aed" }, sam: { name: "Sam", color: "#c2410c" } },
+    people: { you: { name: "Kit", color: "#0f5c4a" }, ana: { name: "Ana", color: "#d6246e" }, sam: { name: "Sam", color: "#a14a06" } },
     state: {
       version: 3, project: {}, snapshots: {}, annotations: {},
       pages: { pm: { id: "pm", name: "Booking", sortKey: "V" }, pn: { id: "pn", name: "Account", sortKey: "W" } },
@@ -92,9 +104,6 @@ try {
   const hero = await canvas(1280, 800, { x: 280, y: 90, z: 0.46 });
   await openThread(hero);
   await save("comment", await shot(hero), 2560);
-  // The whole board.
-  const board = await canvas(1280, 800, { x: 268, y: 70, z: 0.355 });
-  await save("board", await shot(board), 2560);
   // What an agent gets.
   await hero.eval(() => {
     document.querySelector('#thread [title="More options"]').click();
