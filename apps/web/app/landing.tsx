@@ -12,7 +12,6 @@ const CHROME = "https://chromewebstore.google.com/detail/relay/hminfifaglcghcbgf
 const SIGN_UP = "/login?mode=signup";
 
 const icon = (d: ReactNode) => <svg viewBox="0 0 24 24" aria-hidden="true">{d}</svg>;
-const Ok = ({ className = "" }) => <svg className={`ok ${className}`} viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" /><path d="m4.8 8.3 2.1 2.1 4.3-4.6" /></svg>;
 const Avatar = ({ who, c }: { who: string; c: string }) => <i className="av" style={{ background: c }}>{who}</i>;
 const ANA = "#8c6a5a", KIT = "#6b7263", SAM = "#8a7a56";
 
@@ -75,7 +74,9 @@ const PLACES: [string, ReactNode][] = [
   ["Behind a login", <g key=""><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></g>],
   ["Phone sizes", <g key=""><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.500h2" /></g>],
 ];
-const SNAPPED: [string, string, string][] = [["Home", "ghl", "2 comments"], ["Pricing", "grg", "1 comment"], ["Sign up", "lhl", "3 comments"], ["Settings", "rlr", "No comments"], ["Members", "lrg", "1 comment"], ["Billing", "hgl", "No comments"]];
+// The pages on the canvas, what each is mostly made of, and which size has a comment.
+const ROWS: [string, string, string][][] = [[["Home", "hero", "desk"], ["Pricing", "cols", "tab"]], [["Sign up", "form", "phone"], ["Members", "list", "desk"], ["Billing", "cols", ""]]];
+const SIZES = [["desk", 1280], ["tab", 768], ["phone", 390]] as const;
 const USES = [
   ["Exploration", "Snap every direction you’re trying and lay them out side by side. The team says what works, right on the design."],
   ["Handoff", "Annotate the design with what a picture can’t say: states, sizes, behavior. Every note is tied to its element, and any comment copies to your coding agent as a prompt."],
@@ -145,16 +146,24 @@ export function Landing() {
           <article className="bc bc-wide">
             <div className="bc-head"><div><h2>Your whole site on one canvas</h2><p className="bc-sub">Snap each page once. Text, fonts and layout come with it, at every screen size you choose.</p></div></div>
             <div className="bc-art art-map" aria-hidden="true"><i className="field" />
-              <div className="map-pill">
-                <span className="mp-ico"><svg className="mp-spin" viewBox="0 0 20 20">{[[10, 2.5], [15.3, 4.7], [17.5, 10], [15.3, 15.3], [10, 17.5], [4.7, 15.3], [2.5, 10], [4.7, 4.7]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.6" opacity={1 - i * .12} />)}</svg><Ok className="mp-ok" /></span>
-                <span className="mp-txt"><span className="mp-run">Snapping <b>staging.acme.app</b> <em><span data-count="18">18</span>/18</em></span><span className="mp-done"><b>6 pages</b> in <b>3 sizes</b></span></span>
+              <div className="board"><div className="world">{ROWS.map((row, r) => (
+                <div key={r} className="row">{row.map(([name, art, said], p) => (
+                  <div key={name} className="sizes">{SIZES.map(([size, width], i) => (
+                    <figure key={size} style={{ "--i": r * 4 + p * 3 + i } as React.CSSProperties}>
+                      <figcaption>{size === "desk" && <b>{name}</b>}{width}</figcaption>
+                      <span className={`ph ${size} ${art}`}><i /><i /><i /></span>
+                      {said === size && <i className={`cpin ${art}`}>{"AKS"[r + p]}</i>}
+                    </figure>
+                  ))}</div>
+                ))}</div>
+              ))}</div></div>
+              <div className="dock">
+                {icon(<path d="m5 4 6.5 15 2.2-6.300L20 10.500z" />)}
+                {icon(<path d="M8 12V6.500a1.5 1.5 0 0 1 3 0V11V5a1.5 1.5 0 0 1 3 0v6V6.500a1.5 1.5 0 0 1 3 0V15a5.5 5.5 0 0 1-10 3l-3-4.500a1.5 1.5 0 0 1 2.5-1.500z" />)}
+                {icon(<path d="M5 5h14v14H5z" />)}
+                {icon(<path d="M4 19.500V12a8 8 0 1 1 8 8H4.500z" />)}
+                <span>42%</span>
               </div>
-              <ul className="map-flows">{SNAPPED.map(([name, art, said], i) => (
-                <li key={name} className="mf" style={{ "--i": i } as React.CSSProperties}>
-                  <span className="mf-th">{[...art].map((k, j) => <span key={j}><i className={`ph ${k}`}>{Array.from({ length: { g: 4, r: 2, l: 3, h: 1 }[k]! }, (_, n) => <b key={n} />)}</i></span>)}</span>
-                  <span className="mf-ft"><span><b>{name}</b><small>{said}</small></span></span>
-                </li>
-              ))}</ul>
             </div>
             <span className="bc-ring" aria-hidden="true"><i /></span>
           </article>

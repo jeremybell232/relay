@@ -144,14 +144,7 @@ export function LandingMotion() {
     page.classList.add("js");
     for (const card of $$(".bc")) {
       $$(".rows li", card).forEach((li, i) => li.style.setProperty("--i", String(i)));
-      const play = () => {
-        card.classList.add("in");
-        if (still) return;
-        for (const el of $$("[data-count]", card)) {
-          const to = +el.dataset.count!, t0 = performance.now() + 550;
-          loop((now) => { const k = Math.min(1, Math.max(0, (now - t0) / 1600)); el.textContent = String(Math.round(to * (1 - (1 - k) ** 3))); return k < 1; }).start();
-        }
-      };
+      const play = () => card.classList.add("in");
       if (still) play();
       else { const o = seen(card, (on) => { if (on) { o.disconnect(); play(); } }, 0.3); }
       const art = $$(".bc-art", card)[0], blob = $$(".bc-ring i", card)[0], G = 6;
