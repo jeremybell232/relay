@@ -182,7 +182,7 @@ export function LandingMotion() {
       for (const p of panels) $$(".rows li", p).forEach((li, i) => li.style.setProperty("--i", String(i)));
       const bar = (i: number) => $$(".prog", tabs[i])[0];
       const show = (i: number, focus = false) => {
-        cur = i; elapsed = 0;
+        cur = i; elapsed = 0; started = true; // a tab picked before the section is fully in view stays picked
         tabs.forEach((t, k) => { t.setAttribute("aria-selected", String(k === i)); t.tabIndex = k === i ? 0 : -1; if (!still) bar(k).style.transform = "scaleX(0)"; });
         panels.forEach((p, k) => { p.hidden = k !== i; p.classList.remove("in"); });
         void panels[i].offsetWidth; // so the panel plays from its start
@@ -211,7 +211,7 @@ export function LandingMotion() {
       sec.addEventListener("focusout", (e) => { if (!sec.contains(e.relatedTarget as Node)) hold(false); }, { signal });
       document.addEventListener("visibilitychange", run, { signal });
       if (still) panels[0].classList.add("in");
-      seen(sec, (v) => { on = v; if (v && !started) { started = true; show(0); } run(); }, 0.35);
+      seen(sec, (v) => { on = v; if (v && !started) show(0); run(); }, 0.35);
     }
 
     // Soft shapes moving through a screen of dots, kept clear of the copy.
