@@ -101,8 +101,9 @@ export function LandingMotion() {
         copy.style.visibility = ""; card.style.height = "";
         ext.style.top = `${hero.offsetHeight - 1}px`;
         if (phone.matches) { ext.style.height = `${1 + Math.max(0, shot.offsetTop + shot.offsetHeight - hero.offsetHeight)}px`; return; }
+        // As tall as fits under the bar, but never so tall that the picture loses its right side.
         const under = nav.offsetTop + nav.offsetHeight + 12;
-        card.style.height = `${Math.round(Math.min(innerWidth * 0.72, innerHeight - under - (shot.offsetHeight - card.offsetHeight)))}px`;
+        card.style.height = `${Math.round(Math.min(card.offsetWidth * (1616 / 2688), innerHeight - under - (shot.offsetHeight - card.offsetHeight)))}px`;
         lift = Math.max(0, shot.getBoundingClientRect().bottom - stage.getBoundingClientRect().bottom - 1);
         end = shot.offsetTop + shot.offsetHeight - lift;
         update();
