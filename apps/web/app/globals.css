@@ -180,14 +180,14 @@ body:has(.dash) { background: var(--card); }
 .dash-card-when { margin-top: 1px; color: #8f8f8f; font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
 .dash-card .dash-thumb { margin: 0 4px 4px; aspect-ratio: 16 / 9; border-radius: 4px; }
 
-/* The preview: a board with the page's shape, as large as fits the box. */
+/* The preview: a project's first frames, as large as fit the box. */
 .dash-thumb { position: relative; display: grid; place-items: center; background: #efefef; overflow: hidden; container-type: size; }
 .dash-thumb-board {
   position: relative;
   width: min(100cqw * 0.88, 100cqh * 0.88 * var(--ratio));
   height: min(100cqh * 0.88, 100cqw * 0.88 / var(--ratio));
 }
-.dash-thumb-snap { position: absolute; background: #fff; box-shadow: 0 0 0 0.5px #00000014; overflow: hidden; }
+.dash-thumb-snap { position: absolute; border-radius: 2px; background: #fff; box-shadow: 0 0 0 0.5px #00000014; overflow: hidden; }
 .dash-thumb-snap img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 
 .dash-list { display: grid; border-top: 1px solid var(--border); }

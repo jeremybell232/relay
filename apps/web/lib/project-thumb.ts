@@ -1,34 +1,49 @@
-// A project's preview: its first page, as the canvas lays it out, scaled to fit.
+// A project's preview: the frames at the top of its first page that has any, side by side
+// and cropped to what was on screen, so they can be recognised at card size.
 // Used by the projects page and the Connect window the toolbar/extension opens.
 
 export type Thumb = { w: number; h: number; items: { x: number; y: number; w: number; h: number; src: string | null }[] };
 
-// How many snapshots a preview draws at most (each is a full picture).
-const THUMB_MAX = 16;
+// Frames are added while the preview stays no wider than this for its height: one desktop
+// page, or a few phones.
+const MAX_RATIO = 2.4;
+const MAX_FRAMES = 4;
 
 export function thumbOf(projectId: string, state: any, snaps: any[]): Thumb | null {
-  const pages = Object.values(state?.pages || {}).filter((p: any) => !p.deleted) as any[];
-  if (!pages.length) return null;
+  const pages = (Object.values(state?.pages || {}) as any[]).filter((p) => !p.deleted);
   pages.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
   const byId = new Map(snaps.map((s) => [s.id, s]));
-  const placed = (Object.values(state?.placements || {}) as any[])
-    .filter((p) => !p.deleted && p.pageId === pages[0].id && byId.has(p.id))
+  const placements = (Object.values(state?.placements || {}) as any[]).filter((p) => !p.deleted && byId.has(p.id));
+  const page = pages.find((pg) => placements.some((p) => p.pageId === pg.id));
+  if (!page) return null;
+
+  const frames = placements
+    .filter((p) => p.pageId === page.id)
     .map((p) => {
       const s = byId.get(p.id);
       const m = s.meta || {};
       const w = m.viewport?.w || 1280;
-      const h = m.pageHeight || m.docHeight || m.viewport?.h || 800;
-      const src = s.picture_sha && m.preview?.v ? `/api/projects/${projectId}/pictures/${encodeURIComponent(s.id)}?v=${m.preview.v}` : null;
+      const full = m.pageHeight || m.docHeight || m.viewport?.h || 800;
+      const h = Math.min(full, m.viewport?.h || full, w * 2.2);
+      // The picture's version is its hash, as on the canvas (snapshotMeta in project.ts).
+      const src = s.picture_sha ? `/api/projects/${projectId}/pictures/${encodeURIComponent(s.id)}?v=${s.picture_sha.slice(0, 12)}` : null;
       return { x: p.x, y: p.y, w, h, src };
-    })
-    .sort((a, b) => a.y - b.y || a.x - b.x)
-    .slice(0, THUMB_MAX);
-  if (!placed.length) return null;
-  const x0 = Math.min(...placed.map((p) => p.x));
-  const y0 = Math.min(...placed.map((p) => p.y));
-  const w = Math.max(...placed.map((p) => p.x + p.w)) - x0;
-  const h = Math.max(...placed.map((p) => p.y + p.h)) - y0;
-  return { w, h, items: placed.map((p) => ({ ...p, x: p.x - x0, y: p.y - y0 })) };
+    });
+  const pictured = frames.filter((f) => f.src);
+  const from = (pictured.length ? pictured : frames).sort((a, b) => a.y - b.y || a.x - b.x);
+  const row = from.filter((f) => f.y < from[0].y + from[0].h / 2).sort((a, b) => a.x - b.x);
+
+  const items: Thumb["items"] = [];
+  let w = 0;
+  let h = 0;
+  for (const f of row.slice(0, MAX_FRAMES)) {
+    const x = items.length ? w + Math.round(f.w * 0.06) : 0;
+    if (items.length && (x + f.w) / Math.max(h, f.h) > MAX_RATIO) break;
+    items.push({ ...f, x, y: 0 });
+    w = x + f.w;
+    h = Math.max(h, f.h);
+  }
+  return { w, h, items };
 }
 
 // Previews for these projects (each { id, state }), read as the signed-in user.
