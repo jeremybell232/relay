@@ -75,3 +75,16 @@ export async function setCommentEmails(on: boolean): Promise<boolean> {
   await db.q("update profiles set comment_emails = $2 where id = $1", [data.user.id, !!on]);
   return true;
 }
+
+// Your name, as everyone sees it: on comments, in the emails relay sends, in teams and
+// in Share. Returns the name as saved, or null if there was nothing to save.
+export async function setMyName(value: string): Promise<string | null> {
+  const name = String(value ?? "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 60).trim();
+  if (!name) return null;
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  await db.q("update profiles set name = $2 where id = $1", [data.user.id, name]);
+  revalidatePath("/projects");
+  return name;
+}

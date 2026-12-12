@@ -6,7 +6,7 @@ import { MembersDialog, ShareDialog, TeamSettings, prefetchTeam } from "@/compon
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { avatarColor } from "@/lib/avatar-color";
-import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, setCommentEmails, signOut, trashFile } from "./actions";
+import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, setCommentEmails, setMyName, signOut, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
 export type DashTeam = { id: string; name: string; role: Role };
@@ -72,6 +72,19 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   const [addingTeam, setAddingTeam] = useState(false);
   const teamPick = useRef<HTMLDetailsElement>(null);
   const [commentEmails, setCommentEmailsOn] = useState(user.commentEmails);
+  // Your name: edited in the account menu.
+  const [myName, setMyNameTo] = useState(user.name);
+  const [naming, setNaming] = useState(false);
+  const saveName = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const was = myName;
+    const next = String(new FormData(e.currentTarget).get("name") || "").trim();
+    closeMenus();
+    if (!next || next === was) return;
+    setMyNameTo(next);
+    const failed = () => (setMyNameTo(was), say("Couldn't save your name"));
+    setMyName(next).then((saved) => (saved ? setMyNameTo(saved) : failed()), failed);
+  };
   const closeMenus = () => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => (d.open = false));
   // The sidebar's menus close when you click elsewhere or press Escape.
   useEffect(() => {
@@ -295,14 +308,22 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   return (
     <div className="dash">
       <aside className="dash-side">
-        <details className="dash-account">
+        <details className="dash-account" onToggle={(e) => e.currentTarget.open || setNaming(false)}>
           <summary>
-            <span className="dash-avatar" style={{ background: avatarColor(user.email || user.name) }}>{user.name.slice(0, 1).toUpperCase()}</span>
-            <span className="dash-account-name">{user.name}</span>
+            <span className="dash-avatar" style={{ background: avatarColor(user.email || user.name) }}>{myName.slice(0, 1).toUpperCase()}</span>
+            <span className="dash-account-name">{myName}</span>
             <Icon name="chevron" size={14} />
           </summary>
           <div className="dash-menu">
             <div className="dash-menu-email">{user.email}</div>
+            {naming ? (
+              <form className="dash-menu-form dash-name-form" onSubmit={saveName}>
+                <input name="name" defaultValue={myName} placeholder="Your name" required maxLength={60} aria-label="Your name" autoFocus autoComplete="name" onFocus={(e) => e.currentTarget.select()} />
+                <button>Save</button>
+              </form>
+            ) : (
+              <button type="button" title="Shown on your comments, in emails and to your team" onClick={() => setNaming(true)}>Change name</button>
+            )}
             <button
               type="button"
               role="switch"
