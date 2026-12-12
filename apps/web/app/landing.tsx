@@ -108,7 +108,7 @@ export function Landing() {
             </nav>
             <div className="hero-body">
               <h1 aria-label="Skip the screenshot. Comment on the real thing."><Line text="Skip the screenshot." from={0} /><Line text="Comment on the real thing." from={14} /></h1>
-              <p className="sub">relay copies live pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.</p>
+              <p className="sub">relay copies real pages onto a canvas your team shares. Pin a comment to the exact button you mean, then hand the fix to your coding agent.</p>
               <div className="hero-ctas">
                 <Link className="pill" href={SIGN_UP}>Start a canvas</Link>
                 <a className="btn-line" href={CHROME} target="_blank" rel="noopener">Add to Chrome</a>
@@ -141,7 +141,7 @@ export function Landing() {
           </header>
 
           <article className="bc bc-wide">
-            <div className="bc-head"><div><h2>Your whole site on one canvas</h2><p className="bc-sub">Snap each page once. Text, fonts and layout come with it, at every screen size you choose.</p></div></div>
+            <div className="bc-head"><div><h2>Your whole site on one canvas</h2><p className="bc-sub">Snap a page and its text, fonts and layout come with it, at every screen size you choose.</p></div></div>
             <div className="bc-art art-map" aria-hidden="true"><i className="field" />
               <div className="board"><div className="world">{ROWS.map((row, r) => (
                 <div key={r} className="row">{row.map(([name, art, said], p) => (
