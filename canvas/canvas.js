@@ -282,12 +282,26 @@ function applyOwn(ops) {
   return inv;
 }
 
+// Trashing and restoring a snapshot's files. The canvas doesn't wait for a trash: the
+// snapshot goes from view at once. Requests about the same snapshot go one at a time, in
+// order, so undoing (or pasting what was cut) straight after can't overtake it.
+const fileWork = new Map(); // id -> the last request about it
+function queueFiles(id, work) {
+  const p = (fileWork.get(id) || Promise.resolve()).then(work);
+  const settled = p.then(() => {}, () => {}).then(() => fileWork.get(id) === settled && fileWork.delete(id));
+  fileWork.set(id, settled);
+  return p;
+}
+// keepalive: it finishes even if you leave or reload right after.
+const trashSnap = (id, why) => queueFiles(id, () => store.trash(id, why, { keepalive: true }));
+const restoreSnap = (id) => queueFiles(id, () => store.restore(id));
+
 async function runFx(fx, forward) {
   const { type, id } = fx;
   if (type === "label") return setLabel(id, forward ? fx.to : fx.from, false);
   const trash = (type === "trash") === forward;
   if (trash) {
-    await store.trash(id, forward ? "redo" : "undo");
+    trashSnap(id, forward ? "redo" : "undo");
     if (snaps.has(id)) {
       snaps.delete(id);
       selectedSnaps.delete(id);
@@ -295,7 +309,7 @@ async function runFx(fx, forward) {
       if (liveCard === id) liveCard = null;
     }
   } else {
-    const meta = await store.restore(id);
+    const meta = await restoreSnap(id);
     if (meta) snaps.set(meta.id, meta);
   }
 }
@@ -798,17 +812,7 @@ function renderCards() {
   }
   scheduleDetail();
   for (const el of [...cardsEl.children]) {
-    if (seen.has(el.dataset.id) || el.classList.contains("leaving") || el.classList.contains("dup-ghost")) continue;
-    if (snaps.has(el.dataset.id)) {
-      el.remove(); // still exists, just not on this page (switching pages): no animation
-      continue;
-    }
-    // A deleted snapshot fades out rather than vanishing. It stops being "the card for
-    // this id" straight away, so an undo can put a fresh one in its place.
-    el.classList.add("leaving");
-    el.removeAttribute("data-id");
-    if (reducedMotion()) el.remove();
-    else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(() => el.remove());
+    if (!seen.has(el.dataset.id) && !el.classList.contains("dup-ghost")) el.remove(); // deleted, or on another page
   }
   // Nothing at all yet: how to add the toolbar.
   const empty = $("#empty");
@@ -1858,7 +1862,7 @@ async function pasteSnapshots(from = null, offset = null, at = null) {
   const reuse = c.mode === "cut" && c.pastes === 0; // the first paste after a cut moves
   for (const it of c.items) {
     let meta = null;
-    if (reuse && !snaps.has(it.id)) meta = await store.restore(it.id);
+    if (reuse && !snaps.has(it.id)) meta = await restoreSnap(it.id);
     if (!meta) meta = await store.duplicate(it.id);
     if (!meta) continue;
     recordFx({ type: "create", id: meta.id });
@@ -1885,22 +1889,15 @@ async function pasteSnapshots(from = null, offset = null, at = null) {
   if (!idMap.size) showToast("Nothing to paste");
 }
 
-async function deleteSnapshots(ids, why = "delete") {
+// Deleting a snapshot moves it to the trash; undo restores it.
+function deleteSnapshots(ids, why = "delete") {
   if (!ids.length) return;
-  pushHistory();
+  pushHistory(); // ⌘Z brings them back, annotations and all
   for (const id of ids) {
     recordFx({ type: "trash", id });
-    await store.trash(id, why);
-    removeSnap(id);
+    trashSnap(id, why);
   }
-}
-
-// Deleting a snapshot moves it to the trash; undo restores it.
-async function deleteSnapshot(id) {
-  pushHistory(); // ⌘Z brings it back, annotations and all
-  recordFx({ type: "trash", id });
-  await store.trash(id);
-  removeSnap(id);
+  removeSnaps(ids);
 }
 
 // Right-click an annotation or a snapshot for a small menu with Delete.
@@ -2900,7 +2897,7 @@ async function deletePage(id) {
   flush();
   // Then its snapshots go to the trash, together; keepalive lets them finish even if
   // the page is reloaded meanwhile.
-  await Promise.all(gone.map((sid) => store.trash(sid, "page deleted", { keepalive: true })));
+  await Promise.all(gone.map((sid) => trashSnap(sid, "page deleted")));
 }
 
 // A snapshot's label: the name on its card and in the frame list.
@@ -3601,16 +3598,18 @@ function addSnap(meta, focus = false) {
   }
 }
 
-function removeSnap(id) {
-  snaps.delete(id);
-  for (const p of doc.pages) {
-    delete p.layout[id];
-    p.annotations = p.annotations.filter((a) => !snapsOf(a).includes(id));
+const removeSnap = (id) => removeSnaps([id]);
+function removeSnaps(ids) {
+  const gone = new Set(ids);
+  for (const id of gone) {
+    snaps.delete(id);
+    for (const p of doc.pages) delete p.layout[id];
+    selectedSnaps.delete(id);
+    if (liveCard === id) liveCard = null;
   }
+  for (const p of doc.pages) p.annotations = p.annotations.filter((a) => !snapsOf(a).some((id) => gone.has(id)));
   // Others stay selected; the primary moves to one of them.
-  selectedSnaps.delete(id);
-  if (selection?.id === id) selection = selectedSnaps.size ? { kind: "snap", id: [...selectedSnaps].pop() } : null;
-  if (liveCard === id) liveCard = null;
+  if (gone.has(selection?.id)) selection = selectedSnaps.size ? { kind: "snap", id: [...selectedSnaps].pop() } : null;
   render();
   save();
 }
@@ -3838,9 +3837,9 @@ function positionThread() {
   const w = threadEl.offsetWidth;
   const h = threadEl.offsetHeight;
   // Right of the pin, its top level with the pin's top; flips left near the edge.
-  let x = sx + 48;
+  let x = sx + 44;
   if (x + w > innerWidth - 12) x = sx - w - 16;
-  const y = Math.max(12, Math.min(sy - 36, innerHeight - h - 12));
+  const y = Math.max(12, Math.min(sy - 32, innerHeight - h - 12));
   threadEl.style.left = `${Math.max(12, x)}px`;
   threadEl.style.top = `${y}px`;
 }

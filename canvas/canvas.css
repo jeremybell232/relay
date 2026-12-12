@@ -552,8 +552,8 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 #pins { position: absolute; left: 0; top: 0; z-index: 3; }
 .cpin {
   --ease-open: cubic-bezier(0.32, 0.72, 0, 1);
-  position: absolute; left: 0; top: 0; width: 36px; height: 36px; padding: 0; border: 0;
-  border-radius: 18px 18px 18px 0; background: var(--thread-bg); color: var(--thread-fg);
+  position: absolute; left: 0; top: 0; width: 32px; height: 32px; padding: 0; border: 0;
+  border-radius: 16px 16px 16px 0; background: var(--thread-bg); color: var(--thread-fg);
   filter: drop-shadow(0 0 0.5px #00000040) drop-shadow(0 2px 5px #00000038);
   transform-origin: 0 0; cursor: pointer; pointer-events: auto; text-align: left;
   transition: opacity 160ms ease, z-index 0s 220ms; /* stays on top until it has closed */
@@ -565,21 +565,21 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
    corner, and cut down to the teardrop until you hover: opening moves the cut, so it
    grows smoothly whatever the comment's length, and only what shows takes the pointer. */
 .cpin-card {
-  position: absolute; left: 0; bottom: 0; width: 240px; min-height: 36px; padding: 12px 16px 12px 46px;
-  background: var(--thread-bg); clip-path: inset(calc(100% - 36px) calc(100% - 36px) 0 0 round 18px 18px 18px 0);
+  position: absolute; left: 0; bottom: 0; width: 240px; min-height: 32px; padding: 12px 16px 12px 46px;
+  background: var(--thread-bg); clip-path: inset(calc(100% - 32px) calc(100% - 32px) 0 0 round 16px 16px 16px 0);
   transition: clip-path 200ms var(--ease-open);
 }
 .cpin-avatar {
-  position: absolute; left: 6px; top: calc(100% - 30px); width: 24px; height: 24px; border-radius: 50%;
+  position: absolute; left: 4px; top: calc(100% - 28px); width: 24px; height: 24px; border-radius: 50%;
   display: grid; place-items: center; color: #fff; font: 500 11px/1 var(--font-sans); pointer-events: none;
-  transform: scale(1.25); transition: left 200ms var(--ease-open), top 200ms var(--ease-open), transform 200ms var(--ease-open);
+  transition: left 200ms var(--ease-open), top 200ms var(--ease-open);
 }
 /* One small text size throughout; the name is only a little heavier, the time and reply
    count only lighter in colour. */
 .cpin-preview { display: block; min-width: 0; pointer-events: none; font: 400 12px/16px var(--font-sans); opacity: 0; transition: opacity 80ms ease; }
 .cpin:hover:not(.open):not(.draft) { z-index: 1; opacity: 1; transition: opacity 160ms ease, z-index 0s; }
-.cpin:hover:not(.open):not(.draft) .cpin-card { clip-path: inset(0 0 0 0 round 18px 18px 18px 0); transition-duration: 320ms; }
-.cpin:hover:not(.open):not(.draft) .cpin-avatar { left: 12px; top: 14px; transform: none; transition-duration: 320ms; }
+.cpin:hover:not(.open):not(.draft) .cpin-card { clip-path: inset(0 0 0 0 round 16px 16px 16px 0); transition-duration: 320ms; }
+.cpin:hover:not(.open):not(.draft) .cpin-avatar { left: 12px; top: 14px; transition-duration: 320ms; }
 .cpin:hover:not(.open):not(.draft) .cpin-preview { opacity: 1; transition: opacity 180ms ease 70ms; }
 @media (prefers-reduced-motion: reduce) { .cpin-card, .cpin-avatar { transition: none !important; } }
 .cpin-meta { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; min-width: 0; }
