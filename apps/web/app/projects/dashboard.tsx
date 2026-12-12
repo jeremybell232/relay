@@ -321,7 +321,7 @@ export function Dashboard({ user, others, teams, projects, invites }: { user: Ac
   return (
     <div className="dash">
       <aside className="dash-side">
-        <details className={`dash-account${inAccount ? " on" : ""}`}>
+        <details className="dash-account">
           <summary>
             <span className="dash-avatar" style={{ background: avatarColor(account.email || account.name) }}>{account.name.slice(0, 1).toUpperCase()}</span>
             <span className="dash-account-name">{account.name}</span>
@@ -402,7 +402,7 @@ export function Dashboard({ user, others, teams, projects, invites }: { user: Ac
               <button className={view === current.id ? "on" : ""} onClick={() => go(current.id)}>
                 <Icon name="files" /> Files
               </button>
-              <button className={inSettings && !inAccount ? "on" : ""} onPointerEnter={() => prefetchTeam(current.id)} onFocus={() => prefetchTeam(current.id)} onClick={() => openSettings(current.id)}>
+              <button className={inSettings ? "on" : ""} onPointerEnter={() => prefetchTeam(current.id)} onFocus={() => prefetchTeam(current.id)} onClick={() => openSettings(current.id)}>
                 <Icon name="settings" /> Settings
               </button>
             </nav>

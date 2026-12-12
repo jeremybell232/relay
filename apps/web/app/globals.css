@@ -95,7 +95,7 @@ body:has(.dash) { background: var(--card); }
 
 .dash-account { position: relative; margin-bottom: 10px; }
 .dash-account summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; height: 34px; padding: 0 8px 0 5px; border-radius: 8px; font-size: 13.5px; font-weight: 500; letter-spacing: -0.005em; transition: background 120ms; }
-.dash-account summary:hover, .dash-account[open] summary, .dash-account.on summary { background: #ebebeb; }
+.dash-account summary:hover, .dash-account[open] summary { background: #ebebeb; }
 .dash-account summary svg { flex: none; color: var(--muted); transition: transform 150ms; }
 .dash-account[open] summary svg { transform: rotate(180deg); }
 .dash-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
