@@ -1,3 +1,4 @@
+import { otherAccounts } from "@/lib/accounts";
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { thumbsFor } from "@/lib/project-thumb";
@@ -44,7 +45,8 @@ export default async function Projects() {
   const meta = auth.user.user_metadata || {};
   const name = profile?.name || meta.full_name || meta.name || auth.user.email?.split("@")[0] || "You";
 
+  const others = await otherAccounts(auth.user.id);
   const incoming: DashInvite[] = invites.map((i: any) => ({ id: i.id, role: i.role, team: i.team, file: i.file, by: i.invited_by }));
 
-  return <Dashboard user={{ name, email: auth.user.email || "", commentEmails: profile?.comment_emails !== false }} teams={teams} projects={list} invites={incoming} />;
+  return <Dashboard others={others} user={{ id: auth.user.id, name, email: auth.user.email || "", commentEmails: profile?.comment_emails !== false }} teams={teams} projects={list} invites={incoming} />;
 }

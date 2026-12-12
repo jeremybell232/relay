@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { supabaseForUser } from "@/lib/supabase/server";
+import { stashIfAdding } from "@/lib/accounts";
 
 // Where every sign-in comes back: Google, Microsoft or Slack, and the links in
 // confirmation and password-reset emails. Accepts either a PKCE `code` (sign-in
@@ -20,6 +21,7 @@ export async function GET(req: Request) {
     const why = /access_denied|cancel/i.test(refused) ? "Sign-in was cancelled." : `Couldn't sign in: ${refused}`;
     return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(why)}&next=${encodeURIComponent(dest)}`, url.origin));
   }
+  if ((tokenHash && type) || code) await stashIfAdding();
   if (tokenHash && type) {
     const { error } = await (await supabaseForUser()).auth.verifyOtp({ token_hash: tokenHash, type });
     if (!error) return NextResponse.redirect(new URL(dest, url.origin));

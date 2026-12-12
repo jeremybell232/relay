@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { keepCurrentAccount } from "./actions";
 
 export type Provider = "google" | "azure" | "slack_oidc";
 type Mode = "signin" | "signup" | "reset";
@@ -17,6 +18,7 @@ export function LoginForm(props: {
   initialMode: Mode;
   initialError?: string;
   googleSignIn?: boolean;
+  adding?: boolean; // to the account you're already signed in to
 }) {
   const { url, anonKey, next, providers } = props;
   const [mode, setMode] = useState<Mode>(props.initialMode);
@@ -36,7 +38,7 @@ export function LoginForm(props: {
     const { error } = await supabase().auth.signInWithOAuth({
       provider,
       // Microsoft only shares the address when asked for it.
-      options: { redirectTo: callback(), ...(provider === "azure" ? { scopes: "email" } : {}) },
+      options: { redirectTo: callback(), ...(provider === "azure" ? { scopes: "email", ...(props.adding ? { queryParams: { prompt: "select_account" } } : {}) } : {}) },
     });
     if (error) {
       setBusy(null);
@@ -48,6 +50,14 @@ export function LoginForm(props: {
     e.preventDefault();
     setBusy("form");
     setError("");
+    if (props.adding && mode !== "reset") {
+      try {
+        await keepCurrentAccount();
+      } catch {
+        setBusy(null);
+        return setError("Something went wrong. Try again.");
+      }
+    }
     const auth = supabase().auth;
     if (mode === "signin") {
       const { error } = await auth.signInWithPassword({ email, password });
@@ -91,7 +101,7 @@ export function LoginForm(props: {
       </div>
     );
 
-  const title = mode === "signup" ? "Create your relay account" : mode === "reset" ? "Reset your password" : "Sign in to relay";
+  const title = mode === "signup" ? "Create your relay account" : mode === "reset" ? "Reset your password" : props.adding ? "Add an account" : "Sign in to relay";
   return (
     <div className="auth-card">
       <h1>{title}</h1>
@@ -150,6 +160,7 @@ export function LoginForm(props: {
           </>
         )}
       </p>
+      {props.adding && <p className="muted auth-switch"><a href="/projects">Cancel</a></p>}
     </div>
   );
 }

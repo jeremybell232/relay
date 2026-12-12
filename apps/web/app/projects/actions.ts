@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { supabaseForUser } from "@/lib/supabase/server";
 import { db } from "@/lib/db";
+import { endOthers, startAdding, switchTo, switchToNext } from "@/lib/accounts";
 import { revokeUserCaptureTokens } from "@relay/server/capture-tokens.js";
 import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "@relay/server/project-files.js";
 
@@ -37,12 +38,36 @@ export async function createProject(form: FormData): Promise<string | null> {
 
 // Signs out everywhere, and disconnects the toolbars and extension too: their capture
 // tokens are separate from the session, so they would otherwise keep snapping.
+// Signs this account out, and carries on as the next one signed in here, if any.
 export async function signOut() {
   const supabase = await supabaseForUser();
   const { data } = await supabase.auth.getUser();
   if (data.user) await revokeUserCaptureTokens(db.q, data.user.id).catch((e) => console.warn("[relay] couldn't revoke capture tokens", e));
   await supabase.auth.signOut();
+  redirect(data.user && (await switchToNext(data.user.id)) ? "/projects" : "/login");
+}
+
+export async function signOutAll() {
+  const supabase = await supabaseForUser();
+  const { data } = await supabase.auth.getUser();
+  const ids = await endOthers(data.user?.id ?? "");
+  if (data.user) ids.push(data.user.id);
+  for (const id of ids) await revokeUserCaptureTokens(db.q, id).catch((e) => console.warn("[relay] couldn't revoke capture tokens", e));
+  await supabase.auth.signOut();
   redirect("/login");
+}
+
+// The account menu: sign in to another account as well, or switch to one (see
+// lib/accounts.ts). Both return where to go; the page then loads it afresh, so nothing
+// of the other account's is left on it.
+export async function addAccount(): Promise<string> {
+  await startAdding();
+  return "/login";
+}
+export async function switchAccount(id: string): Promise<string> {
+  if (await switchTo(String(id))) return "/projects";
+  await startAdding();
+  return `/login?error=${encodeURIComponent("That account was signed out. Sign in to it again.")}`;
 }
 
 // Right-click on a file: duplicate, delete (to the trash), restore, delete for good.

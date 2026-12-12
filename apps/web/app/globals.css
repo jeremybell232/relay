@@ -93,8 +93,11 @@ body:has(.dash) { background: var(--card); }
 .dash-side summary { list-style: none; cursor: pointer; }
 .dash-side summary::-webkit-details-marker { display: none; }
 
-.dash .dash-account { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; height: 34px; margin-bottom: 10px; padding: 0 10px 0 5px; border: 0; border-radius: 8px; background: none; color: var(--fg); font-size: 13.5px; font-weight: 500; letter-spacing: -0.005em; text-align: left; cursor: pointer; transition: background 120ms; }
-.dash .dash-account:hover, .dash .dash-account.on { background: #ebebeb; }
+.dash-account { position: relative; margin-bottom: 10px; }
+.dash-account summary { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; height: 34px; padding: 0 8px 0 5px; border-radius: 8px; font-size: 13.5px; font-weight: 500; letter-spacing: -0.005em; transition: background 120ms; }
+.dash-account summary:hover, .dash-account[open] summary, .dash-account.on summary { background: #ebebeb; }
+.dash-account summary svg { flex: none; color: var(--muted); transition: transform 150ms; }
+.dash-account[open] summary svg { transform: rotate(180deg); }
 .dash-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #0f5c4a; color: #fff; font-size: 11.5px; font-weight: 600; }
 .dash-menu {
@@ -416,3 +419,13 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 .dash .tset-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--fg); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
 .dash .tset-btn:hover { background: #f5f5f5; }
 .tset-row form { margin: 0; }
+
+/* The account menu: who's signed in on this browser. */
+.dash-menu.dash-accounts { min-width: 240px; }
+.dash-menu .dash-account-row { height: 44px; gap: 10px; padding: 0 10px 0 8px; }
+.dash-account-row svg { flex: none; color: var(--muted); }
+.dash-account-who { flex: 1; min-width: 0; display: grid; line-height: 16px; }
+.dash-account-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-account-who > span + span { color: var(--muted); font-size: 12px; }
+.dash-menu button:disabled { opacity: 0.5; cursor: default; }
+.tset-btns { display: flex; gap: 8px; }

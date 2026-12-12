@@ -1,4 +1,6 @@
 import { LoginForm, type Provider } from "./login-form";
+import { isAdding } from "@/lib/accounts";
+import { supabaseForUser } from "@/lib/supabase/server";
 import { env, googleClientId, googleClientSecret } from "@/lib/env";
 
 // Supabase says which sign-in methods are switched on (Authentication › Sign In /
@@ -16,6 +18,8 @@ async function enabledProviders(): Promise<Provider[]> {
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; mode?: string }> }) {
   const { next, error, mode } = await searchParams;
+  // Adding an account to the one you're signed in to (the account menu's "Add account").
+  const adding = (await isAdding()) && !!(await (await supabaseForUser()).auth.getUser()).data.user;
   return (
     <main className="shell auth">
       <LoginForm
@@ -25,6 +29,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         providers={await enabledProviders()}
         initialMode={mode === "signup" ? "signup" : "signin"}
         initialError={error}
+        adding={adding}
         googleSignIn={!!(googleClientId && googleClientSecret)}
       />
     </main>

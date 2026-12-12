@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { cloudStore } from "@/components/cloud-store";
 import { ShareDialog } from "@/components/sharing";
+import { reloadOnSwitch } from "@/lib/account-tabs";
 
 declare global {
   interface Window {
@@ -15,6 +16,7 @@ declare global {
 export function CanvasHost(props: { projectId: string; name: string; markup: string; supabaseUrl: string; anonKey: string; access: "edit" | "comment" | "link-comment" | "link-view" }) {
   const started = useRef(false);
   const [sharing, setSharing] = useState(false);
+  useEffect(() => reloadOnSwitch(), []);
   useEffect(() => {
     if (started.current) return;
     started.current = true;

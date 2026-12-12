@@ -1,11 +1,11 @@
 "use client";
 // The Account tab in Settings: your name, comment emails, password and signing out.
 import { useState } from "react";
-import { setCommentEmails, setMyName, signOut } from "@/app/projects/actions";
+import { setCommentEmails, setMyName, signOut, signOutAll } from "@/app/projects/actions";
 
-export type Account = { name: string; email: string; commentEmails: boolean };
+export type Account = { id: string; name: string; email: string; commentEmails: boolean };
 
-export function AccountSettings({ account, onChange }: { account: Account; onChange: (a: Partial<Account>) => void }) {
+export function AccountSettings({ account, others, onChange }: { account: Account; others: number; onChange: (a: Partial<Account>) => void }) {
   const [name, setName] = useState(account.name);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,8 +65,14 @@ export function AccountSettings({ account, onChange }: { account: Account; onCha
           <a className="tset-btn" href="/account/password?next=/projects?account">Change password</a>
         </div>
         <div className="tset-row">
-          <span className="tset-label">Sign out of relay</span>
-          <form action={signOut}><button className="tset-btn">Sign out</button></form>
+          <span>
+            <span className="tset-label">Sign out of relay</span>
+            {others > 0 && <span className="tset-desc">You're signed in to {others + 1} accounts on this browser.</span>}
+          </span>
+          <form action={signOut} className="tset-btns">
+            <button className="tset-btn">{others > 0 ? "Sign out of this account" : "Sign out"}</button>
+            {others > 0 && <button className="tset-btn" formAction={signOutAll}>Sign out of all</button>}
+          </form>
         </div>
       </div>
     </>

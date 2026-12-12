@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
 import { MembersDialog, SettingsHead, ShareDialog, TeamSettings, prefetchTeam, type SettingsTab } from "@/components/sharing";
 import { AccountSettings, type Account } from "@/components/account-settings";
+import { announceAccount, reloadOnSwitch } from "@/lib/account-tabs";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { avatarColor } from "@/lib/avatar-color";
-import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, trashFile } from "./actions";
+import { addAccount, createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, switchAccount, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
 export type DashTeam = { id: string; name: string; role: Role };
@@ -63,7 +64,7 @@ const ago = (iso: string) => {
 
 const ROLE_NAME: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };
 
-export function Dashboard({ user, teams, projects, invites }: { user: { name: string; email: string; commentEmails: boolean }; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
+export function Dashboard({ user, others, teams, projects, invites }: { user: Account; others: { id: string; email: string; name: string }[]; teams: DashTeam[]; projects: DashProject[]; invites: DashInvite[] }) {
   const [sharing, setSharing] = useState<string | null>(null); // a file's id
   const [members, setMembers] = useState<string | null>(null); // a team's id
   // The sidebar shows one team at a time; which one is remembered on this device.
@@ -74,6 +75,20 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   const teamPick = useRef<HTMLDetailsElement>(null);
   const [account, setAccount] = useState<Account>(user);
   const [tab, setTab] = useState<SettingsTab>("members");
+  // Switching to another account, or going to sign in to one more.
+  const [switching, setSwitching] = useState(false);
+  const leaveFor = async (where: Promise<string>) => {
+    setSwitching(true);
+    try {
+      location.assign(await where);
+    } catch {
+      setSwitching(false);
+      say("Couldn't switch accounts. Try again.");
+    }
+  };
+  // Tells this browser's other relay tabs who's signed in now, so they reload as them.
+  useEffect(() => announceAccount(user.id), [user.id]);
+  useEffect(() => reloadOnSwitch(), []);
   const closeMenus = () => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => (d.open = false));
   // The sidebar's menus close when you click elsewhere or press Escape.
   useEffect(() => {
@@ -306,10 +321,35 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   return (
     <div className="dash">
       <aside className="dash-side">
-        <button className={`dash-account${inAccount ? " on" : ""}`} title="Your account" onClick={openAccount}>
-          <span className="dash-avatar" style={{ background: avatarColor(account.email || account.name) }}>{account.name.slice(0, 1).toUpperCase()}</span>
-          <span className="dash-account-name">{account.name}</span>
-        </button>
+        <details className={`dash-account${inAccount ? " on" : ""}`}>
+          <summary>
+            <span className="dash-avatar" style={{ background: avatarColor(account.email || account.name) }}>{account.name.slice(0, 1).toUpperCase()}</span>
+            <span className="dash-account-name">{account.name}</span>
+            <Icon name="chevron" size={14} />
+          </summary>
+          <div className="dash-menu dash-accounts">
+            {[account, ...others].map((a, i) => (
+              <button key={a.id} className="dash-account-row" aria-current={i === 0 || undefined} disabled={switching} onClick={() => (i === 0 ? closeMenus() : leaveFor(switchAccount(a.id)))}>
+                <span className="dash-avatar" style={{ background: avatarColor(a.email || a.name) }}>{a.name.slice(0, 1).toUpperCase()}</span>
+                <span className="dash-account-who">
+                  <span>{a.name}</span>
+                  <span>{a.email}</span>
+                </span>
+                {i === 0 && <Icon name="check" size={14} />}
+              </button>
+            ))}
+            {others.length < 5 && (
+              <button className="dash-menu-sep" disabled={switching} onClick={() => leaveFor(addAccount())}>
+                <span className="dash-menu-check"><Icon name="plus" size={14} /></span>
+                <span className="dash-menu-label">Add account</span>
+              </button>
+            )}
+            <button onClick={() => (closeMenus(), openAccount())}>
+              <span className="dash-menu-check"><Icon name="settings" size={14} /></span>
+              <span className="dash-menu-label">Account settings</span>
+            </button>
+          </div>
+        </details>
 
         <label className="dash-search">
           <Icon name="search" />
@@ -392,7 +432,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             }} />
             {inAccount || !current ? (
               <div className="tset-body">
-                <AccountSettings account={account} onChange={(a) => setAccount((was) => ({ ...was, ...a }))} />
+                <AccountSettings account={account} others={others.length} onChange={(a) => setAccount((was) => ({ ...was, ...a }))} />
               </div>
             ) : (
               <TeamSettings key={current.id} orgId={current.id} teamName={current.name} tab={tab as "members" | "settings"} onChanged={() => router.refresh()} />

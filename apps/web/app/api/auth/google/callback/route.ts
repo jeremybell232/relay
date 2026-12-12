@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { googleClientId, googleClientSecret } from "@/lib/env";
 import { COOKIE, COOKIE_PATH, callbackUrl, safeNext } from "@/lib/google-auth";
 import { supabaseForUser } from "@/lib/supabase/server";
+import { stashIfAdding } from "@/lib/accounts";
 
 // Google sends the browser back here with a one-time code. It's swapped for Google's ID
 // token, which Supabase checks and turns into a session (set as cookies).
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
     console.warn("[relay] Google code exchange failed", res.status, out.error);
     return fail("Google didn't accept that sign-in. Try again.");
   }
+  await stashIfAdding();
   const { error } = await (await supabaseForUser()).auth.signInWithIdToken({ provider: "google", token: out.id_token });
   if (error) return fail(error.message);
   return NextResponse.redirect(new URL(next, req.url));
