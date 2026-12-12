@@ -841,8 +841,11 @@ body.comments-open:not(.ui-hidden) .find { right: calc(var(--comments-w) + 12px)
 .agent-prompt { flex: 1 1 200px; min-height: 80px; max-height: 240px; margin: 12px 18px 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: var(--thread-field); font: 400 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .agent-prompt:empty { display: none; }
 .agent footer { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
-.agent footer button { height: 32px; min-width: 116px; padding: 0 12px; border: 1px solid var(--thread-rule); border-radius: 8px; background: none; color: inherit; font: 500 13px var(--font-sans); cursor: pointer; }
-.agent footer button:hover:not(:disabled) { background: var(--thread-hover); }
-.agent footer button.primary { border-color: transparent; background: var(--thread-blue); color: #fff; }
+/* The Share button's black; on the dark theme's window it's the other way round, to stand out. */
+.agent footer button { height: 32px; min-width: 116px; padding: 0 12px; border: 0; border-radius: 8px; background: #1e1e1e; color: #fff; font: 500 13px var(--font-sans); cursor: pointer; }
+.agent footer button:hover:not(:disabled) { background: #000; }
+:root[data-theme="dark"] .agent footer button { background: #fff; color: #1e1e1e; }
+:root[data-theme="dark"] .agent footer button:hover:not(:disabled) { background: #e6e6e6; }
+.agent footer button:focus-visible { outline: 2px solid var(--figma-blue, #0d99ff); outline-offset: 2px; }
 .agent footer button:disabled { opacity: 0.45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .agent[open], .agent-shot.loading { animation: none; } }

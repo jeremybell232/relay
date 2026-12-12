@@ -5420,7 +5420,7 @@ async function showForAgent(t) {
     if (!shot) return navigator.clipboard.writeText(pre.textContent);
     return navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([pre.textContent], { type: "text/plain" }), "image/png": shot })]);
   };
-  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy prompt", className: "primary", disabled: true });
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy prompt", disabled: true });
   let back;
   button.addEventListener("click", async () => {
     clearTimeout(back);
