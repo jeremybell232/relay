@@ -1,23 +1,58 @@
-:root { --bg: #f5f5f5; --card: #fff; --fg: #1e1e1e; --muted: #6b6b6b; --border: #e3e3e3; --accent: #0d99ff; font-family: Inter, system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-body { margin: 0; }
-main { max-width: 560px; margin: 0 auto; padding: 48px 24px; }
-h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
-.lead { margin: 0 0 24px; color: var(--muted); }
-h2 { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
-ol { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px 16px 16px 36px; margin: 0 0 24px; line-height: 1.6; font-size: 14px; }
-section { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 14px; line-height: 1.5; }
-section p { margin: 0 0 12px; }
-.muted { color: var(--muted); font-size: 13px; }
-kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; background: var(--bg); }
-button { height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--fg); color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 140ms; }
-button:hover { background: color-mix(in oklab, var(--fg) 90%, white); }
-button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
-button.secondary:hover { background: var(--bg); }
-button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in oklab, var(--accent) 65%, transparent); }
-.sites { list-style: none; margin: 0; padding: 0; }
-.sites li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
-.sites li:first-child { border-top: 0; }
+/* The extension's welcome and settings page, in the sign-in page's colours and type
+   (apps/web/app/login/login.css). */
+@font-face { font-family: "DM Sans"; src: url(dm-sans.woff2) format("woff2"); font-weight: 100 1000; }
+:root {
+  --ink: #1e1b16; --ink-2: #5d564b; --ink-3: #746c60; --paper: #f7f5f1; --line: #e0dad0; --line-2: #d0c8bb; --accent: #6b5c43;
+  background: var(--paper); color: var(--ink); color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* on the body: Chrome gives extension pages a small system font there */
+body { position: relative; margin: 0; font: 15px/1.5 "DM Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+/* a soft pool of warm light and a faint grid behind the heading */
+body::before {
+  content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: 520px; pointer-events: none;
+  background: radial-gradient(45% 60% at 50% 30%, rgba(214, 196, 160, .26), transparent 70%), linear-gradient(rgba(107, 92, 67, .07) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgba(107, 92, 67, .07) 1px, transparent 1px) 50% 0 / 24px 24px;
+  mask-image: radial-gradient(50% 75% at 50% 25%, #000 20%, transparent 90%);
+}
+main { max-width: 640px; margin: 0 auto; padding: 56px 24px 72px; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.brand svg { display: block; height: 24px; }
+h1 { margin: 48px 0 0; font-size: 34px; font-weight: 500; line-height: 1.1; letter-spacing: -.02em; text-wrap: balance; }
+
+ol { list-style: none; counter-reset: step; display: grid; gap: 14px; margin: 28px 0 48px; padding: 0; color: var(--ink-2); }
+ol li { position: relative; padding-left: 38px; counter-increment: step; }
+ol li::before { content: counter(step); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #e9e2d5; color: var(--ink); font-size: 13px; font-weight: 500; }
+b { font-weight: 600; color: var(--ink); }
+kbd { padding: 2px 6px; border: 1px solid var(--line-2); border-radius: 6px; background: #fff; color: var(--ink); font: 12.5px ui-monospace, Menlo, monospace; white-space: nowrap; }
+
+.settings { border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+section { padding: 24px; }
+section + section { border-top: 1px solid var(--line); }
+h2 { margin: 0 0 6px; font-size: 17px; font-weight: 500; letter-spacing: -.01em; }
+section p { margin: 0; color: var(--ink-2); text-wrap: pretty; }
+.state { margin-top: 10px; font-size: 14px; color: var(--ink-3); }
+.state.on { color: #4c6b52; }
+
+button { height: 40px; margin-top: 16px; padding: 0 16px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s; }
+button:hover { background: #faf8f4; border-color: #b9af9f; }
+button.primary { border-color: var(--ink); background: var(--ink); color: #fff; }
+button.primary:hover { border-color: #000; background: #000; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sites { list-style: none; margin: 12px 0 0; padding: 0; }
+.sites li { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.sites li:last-child { padding-bottom: 0; }
+.sites .none { padding: 0; border: 0; font-size: 14px; color: var(--ink-3); }
 .sites .site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.sites .typed { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
-.sites .typed input { accent-color: var(--accent); margin: 0; }
-button.small { height: 28px; padding: 0 10px; font-size: 13px; }
+.sites .typed { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.sites .typed input { width: 15px; height: 15px; margin: 0; accent-color: var(--ink); }
+.sites button { height: 32px; margin: 0; padding: 0 12px; border-radius: 8px; font-size: 14px; }
+@media (max-width: 480px) {
+  main { padding: 32px 16px 48px; }
+  h1 { margin-top: 36px; font-size: 28px; }
+  section { padding: 20px; }
+  .sites li { flex-wrap: wrap; }
+  .sites .site { flex-basis: 100%; }
+  .sites .typed { flex: 1; }
+}

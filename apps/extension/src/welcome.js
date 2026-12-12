@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 async function render() {
   const all = await chrome.permissions.contains(ALL);
   $("perm-state").textContent = all ? "On: relay can copy files from other sites into snapshots." : "Off: snapshots may be missing styles, fonts or images from other sites.";
+  $("perm-state").classList.toggle("on", all);
   $("allow").hidden = all;
   $("revoke").hidden = !all;
   const { connection: c } = await chrome.storage.local.get("connection");
@@ -13,7 +14,8 @@ async function render() {
     : "Not connected. Click Snap on any page to pick a project.";
   $("disconnect").hidden = !live;
   const files = await chrome.extension.isAllowedFileSchemeAccess();
-  $("files-state").textContent = files ? "On: you can snap local files." : "Off: relay can't snap local files yet.";
+  $("files-state").textContent = files ? "On: you can snap local files." : "Off: relay can’t snap local files yet.";
+  $("files-state").classList.toggle("on", files);
   $("files-open").hidden = files;
   await renderSites();
 }
@@ -23,7 +25,7 @@ async function renderSites() {
   const list = $("sites");
   const origins = Object.keys(sites || {}).sort();
   if (!origins.length) {
-    list.replaceChildren(Object.assign(document.createElement("li"), { className: "muted", textContent: "None yet." }));
+    list.replaceChildren(Object.assign(document.createElement("li"), { className: "none", textContent: "None yet." }));
     return;
   }
   list.replaceChildren(
@@ -34,7 +36,7 @@ async function renderSites() {
       const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: !!sites[origin].keepTyped });
       box.addEventListener("change", () => chrome.runtime.sendMessage({ type: "site", origin, allow: true, keepTyped: box.checked }));
       typed.append(box, " Include typed text");
-      const forget = Object.assign(document.createElement("button"), { className: "secondary small", textContent: "Forget" });
+      const forget = Object.assign(document.createElement("button"), { textContent: "Forget" });
       forget.addEventListener("click", () => chrome.runtime.sendMessage({ type: "site", origin, forget: true }));
       li.append(name, typed, forget);
       return li;

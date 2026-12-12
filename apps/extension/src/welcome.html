@@ -2,13 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
     <title>relay</title>
     <link rel="stylesheet" href="welcome.css" />
   </head>
   <body>
     <main>
-      <h1>relay</h1>
-      <p class="lead">Snap any page onto your team's relay canvas.</p>
+      <div class="brand">
+        <svg viewBox="317 384 532 505" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M453 499V428C453 402 472 384 498 384H685C776 384 849 462 849 558V572C849 648 797 705 733 705H692C705 706 715 713 722 723L818 847C831 864 819 889 796 889H690C678 889 669 884 662 875L551 730C542 717 530 709.5 514 709.5H453V858C453 877 440 889 421 889H359C335 889 317 872 317 848V544C317 518 335 499 362 499ZM453 499V704H620C675 704 711.5 655 711.5 595C711.5 540 679 499 633 499Z" /></svg>
+        relay
+      </div>
+      <h1>Snap any page onto your team’s canvas</h1>
 
       <ol>
         <li>Open the page you want to snap.</li>
@@ -16,38 +20,40 @@
         <li>Click <b>Snap</b>. The first time, pick the project your snapshots go to.</li>
       </ol>
 
-      <section>
-        <h2>Styles, fonts and images from other sites</h2>
-        <p>
-          Most sites load their stylesheets, fonts and images from other domains (a CDN). To copy those into the snapshot, relay needs
-          to read them, which takes permission to read all sites. relay only reads them when you click Snap, and only the files that page uses.
-        </p>
-        <p id="perm-state" class="muted"></p>
-        <button id="allow" hidden>Allow</button>
-        <button id="revoke" class="secondary" hidden>Turn off</button>
-      </section>
+      <div class="settings">
+        <section>
+          <h2>Styles, fonts and images from other sites</h2>
+          <p>
+            Most sites load their stylesheets, fonts and images from other domains (a CDN). To copy those into the snapshot, relay needs
+            to read them, which takes permission to read all sites. relay only reads them when you click Snap, and only the files that page uses.
+          </p>
+          <p id="perm-state" class="state"></p>
+          <button id="allow" class="primary" hidden>Allow</button>
+          <button id="revoke" hidden>Turn off</button>
+        </section>
 
-      <section id="files">
-        <h2>Local files</h2>
-        <p>
-          To snap pages opened from your computer (file:// addresses), turn on <b>Allow access to file URLs</b> on relay's card in
-          Chrome's extensions page. relay reads a local page's styles, fonts and images only when you click Snap.
-        </p>
-        <p id="files-state" class="muted"></p>
-        <button id="files-open" hidden>Open extension settings</button>
-      </section>
+        <section id="files">
+          <h2>Local files</h2>
+          <p>
+            To snap pages opened from your computer (file:// addresses), turn on <b>Allow access to file URLs</b> on relay’s card in
+            Chrome’s extensions page. relay reads a local page’s styles, fonts and images only when you click Snap.
+          </p>
+          <p id="files-state" class="state"></p>
+          <button id="files-open" hidden>Open extension settings</button>
+        </section>
 
-      <section>
-        <h2>Sites you snap</h2>
-        <p class="muted">relay asks the first time you snap a site. Text typed into forms is included; untick it to leave it out for a site. Passwords never are.</p>
-        <ul id="sites" class="sites"></ul>
-      </section>
+        <section>
+          <h2>Sites you snap</h2>
+          <p>relay asks the first time you snap a site. Text typed into forms is included; untick it to leave it out for a site. Passwords never are.</p>
+          <ul id="sites" class="sites"></ul>
+        </section>
 
-      <section>
-        <h2>Project</h2>
-        <p id="conn-state" class="muted">Not connected. Click Snap on any page to pick a project.</p>
-        <button id="disconnect" class="secondary" hidden>Disconnect</button>
-      </section>
+        <section>
+          <h2>Project</h2>
+          <p id="conn-state">Not connected. Click Snap on any page to pick a project.</p>
+          <button id="disconnect" hidden>Disconnect</button>
+        </section>
+      </div>
     </main>
     <script src="welcome.js" type="module"></script>
   </body>
