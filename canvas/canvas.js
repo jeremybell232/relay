@@ -1448,7 +1448,8 @@ viewport.addEventListener("pointerdown", (e) => {
   if (tool === "comment") {
     e.preventDefault();
     if (commentClickClosed) return void (commentClickClosed = false); // that click put a thread away
-    startDraft(commentAnchor(start));
+    const hit = targetAt(e);
+    startDraft(hit?.byName ? { snap: hit.snap, path: [], whole: true, dx: 0, dy: 0, label: hit.label, rel: { x: 0, y: 0 } } : commentAnchor(start));
     return;
   }
 
@@ -1522,19 +1523,14 @@ viewport.addEventListener("pointermove", dragTo);
 function dragTo(e) {
   if (!gesture || gesture.type === "draw") {
     // Drawing tools highlight the element an annotation would attach to.
-    if (tool === "comment" && !spaceDown) {
-      // A comment attaches to the element under it: that needs the live page.
+    // Annotating and commenting outline what they'd go on; the Hand tool shows nothing. Not
+    // with a comment open: the next click only puts that one away.
+    const aiming = tool === "note" || (tool === "comment" && !openThread && !e.target.closest?.(".cpin"));
+    if (tool === "comment" && !aiming) setHover(null);
+    if (aiming && !spaceDown) {
       const under = e.target.closest?.(".card")?.dataset.id;
       if (under && !forcedLive.has(under)) {
-        forcedLive.add(under);
-        if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
-        scheduleDetail();
-      }
-    }
-    if (tool === "note" && !spaceDown) { // only annotating outlines elements; the Hand tool shows nothing
-      const under = e.target.closest?.(".card")?.dataset.id;
-      if (under && !forcedLive.has(under)) {
-        forcedLive.add(under); // annotating needs the live page to find elements
+        forcedLive.add(under); // finding elements needs the live page
         if (forcedLive.size > 3) forcedLive.delete(forcedLive.values().next().value);
         scheduleDetail();
       }
@@ -3342,7 +3338,36 @@ function treeRows(id) {
     rows.push(end);
   };
   add(html, 0);
+  tagTreeComments(id);
   return rows;
+}
+
+// Elements with comments carry a bubble on their line; clicking it opens the newest one.
+let treeThreads = new Map(); // snapshot id -> [{ id, at }], the threads whose pins show
+let treeThreadsKey = "";
+function setTreeThreads(threads) {
+  const on = threads.filter((t) => onElement(t.at));
+  const key = JSON.stringify(on.map((t) => [t.id, t.at.snap, t.at.path]));
+  if (key === treeThreadsKey) return;
+  treeThreadsKey = key;
+  treeThreads = Map.groupBy ? Map.groupBy(on, (t) => t.at.snap) : on.reduce((m, t) => m.set(t.at.snap, [...(m.get(t.at.snap) || []), t]), new Map());
+  for (const b of framesEl.querySelectorAll(".el-comments")) b.remove();
+  for (const id of expanded.keys()) tagTreeComments(id);
+}
+function tagTreeComments(id) {
+  const byRow = new Map();
+  for (const t of treeThreads.get(id) || []) {
+    const row = rowOf.get(locate(id, t.at.path)?.el);
+    if (row) byRow.set(row, [...(byRow.get(row) || []), t.id]);
+  }
+  for (const [row, ids] of byRow) {
+    const label = ids.length > 1 ? `${ids.length} comments` : "Open comment";
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "el-comments", title: label, innerHTML: ICON_BUBBLE });
+    b.setAttribute("aria-label", label);
+    b.dataset.thread = ids.at(-1);
+    if (ids.length > 1) b.append(String(ids.length));
+    row.append(b);
+  }
 }
 
 // Re-render one snapshot's tree in place (opening a branch, its page loading).
@@ -3379,10 +3404,10 @@ function selectInTree(target) {
   rowOf.get(el)?.scrollIntoView({ block: "nearest" });
 }
 
-// Pointing at an element on the canvas (Annotate tool): expand its snapshot, open its
+// Pointing at an element on the canvas (Annotate and Comment tools): expand its snapshot, open its
 // ancestors and bring its line into view.
 function revealInTree(target) {
-  if (!target || tool !== "note") return markTreeHover();
+  if (!target || (tool !== "note" && tool !== "comment")) return markTreeHover();
   if (openTreeTo(target)) markTreeHover()?.scrollIntoView({ block: "nearest" });
 }
 function openTreeTo(target) {
@@ -3416,24 +3441,26 @@ document.getElementById("frames").addEventListener("click", (e) => {
   e.stopPropagation();
   const id = row._snap;
   const state = expanded.get(id);
+  const bubble = e.target.closest(".el-comments");
+  if (bubble) return goToThread(bubble.dataset.thread);
   if (e.target.closest("[data-toggle]")) {
     state.open.has(row._el) ? state.open.delete(row._el) : state.open.add(row._el);
     return renderTree(id);
   }
   if (VIEW_ONLY) return;
-  // Click a line to annotate that element (with any tool), like clicking it on the
-  // canvas with the Annotate tool; the line stays selected.
+  // Click a line to comment on that element with the Comment tool, or annotate it with any
+  // other, like clicking it on the canvas; the line stays selected.
   const path = pathOfElement(row._el);
   const b = locate(id, path);
   const at = doc.layout[id];
   if (!b || !at) return;
+  const on = { snap: id, path, dx: b.w / 2, dy: b.h / 2, label: describe(row._el), rel: { x: b.x + b.w / 2 - at.x, y: b.y + b.h / 2 - at.y } };
+  if (tool === "comment") {
+    bringIntoView(on);
+    return startDraft(on);
+  }
   pushHistory();
-  const a = {
-    id: uid(),
-    type: "note",
-    at: { snap: id, path, dx: b.w / 2, dy: b.h / 2, label: describe(row._el), rel: { x: b.x + b.w / 2 - at.x, y: b.y + b.h / 2 - at.y } },
-    text: "",
-  };
+  const a = { id: uid(), type: "note", at: on, text: "" };
   doc.annotations.push(a);
   setTool("select");
   select(null);
@@ -4490,6 +4517,7 @@ let threadDraftTags = []; // who's been picked with @ in it: [{ id, name }]
 let threadDraftText = ""; // what's typed in the reply or new-comment box (kept across redraws)
 
 const ICON_DOTS = icon('<circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />');
+const ICON_BUBBLE = icon('<path d="M4 20v-8a8 8 0 1 1 8 8z" />');
 const ICON_RESOLVE = icon('<circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />');
 const ICON_RESOLVED = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" /><path d="m9 12 2 2 4-4" fill="none" stroke="var(--thread-bg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>';
 const ICON_CLOSE = icon('<path d="M18 6 6 18" /><path d="m6 6 12 12" />');
@@ -4745,21 +4773,38 @@ function renderComments() {
     }
   }
   for (const el of [...pinsEl.children]) if (!seen.has(el.dataset.thread)) el.remove();
+  setTreeThreads(threads);
   outlineThread();
   if (openThread && openThread !== "draft" && !liveThread(openThread)) closeThread();
   else if (openThread) renderThread();
 }
 
-// The element the open comment is about, outlined. (Its name is in the thread's header.)
+// What the open comment is about, an element or a whole frame: outlined here, named in the
+// thread's header, and an element's line selected in the sidebar's HTML tree.
+let threadLine = null; // that line, as selectInTree has it
+let threadLineKey = "";
+const aboutOf = (at) => (onElement(at) ? at.label || "" : at?.snap ? snaps.get(at.snap)?.label || snaps.get(at.snap)?.title || "" : "");
 const onElement = (at) => !!at?.snap && !!at.path?.length;
 function outlineThread() {
   const at = openThread === "draft" ? draft?.at : openThread && !heldAt(openThread) ? liveThread(openThread)?.at : null;
-  const on = onElement(at) && doc.layout[at.snap] ? at : null;
-  if (threadLive !== (on?.snap ?? null)) {
-    threadLive = on?.snap ?? null;
+  const on = at?.snap && doc.layout[at.snap] && snaps.has(at.snap) ? { ...at, path: at.path || [] } : null;
+  const el = onElement(on) ? on : null;
+  if (threadLive !== (el?.snap ?? null)) {
+    threadLive = el?.snap ?? null;
     scheduleDetail();
   }
   threadInkEl.replaceChildren(...(on ? outline(on, "outline").slice(0, 1) : []));
+  // (The line can be found once the page is live; until then this tries again.)
+  const key = el ? JSON.stringify([openThread, el.snap, el.path]) : "";
+  if (key === threadLineKey || (el && !threadInkEl.firstChild)) return;
+  threadLineKey = key;
+  if (el) {
+    selectInTree(el);
+    threadLine = treeSel;
+  } else {
+    if (treeSel && treeSel === threadLine) selectInTree(null);
+    threadLine = null;
+  }
 }
 
 function closeThread() {
@@ -4777,6 +4822,7 @@ function openComment(id) {
   threadDraftTags = [];
   openThread = id;
   threadEl.replaceChildren();
+  setHover(null);
   renderComments();
   if (!VIEW_ONLY) threadEl.querySelector("textarea")?.focus({ preventScroll: true });
 }
@@ -4786,6 +4832,7 @@ function startDraft(at) {
   threadDraftTags = [];
   openThread = "draft";
   threadEl.replaceChildren();
+  setHover(null); // outlined as the comment's now
   renderComments();
   threadEl.querySelector("textarea")?.focus({ preventScroll: true });
 }
@@ -5050,7 +5097,7 @@ function renderThread(force = false) {
   const t = liveThread(openThread);
   if (!t) return;
   const comments = core.commentsOf(rep.state, t.id);
-  const key = JSON.stringify([t.resolved, t.at?.label, comments.map((c) => [c.id, c.text, c.editedAt, c.author, personOf(c.author).name]), editingComment, me]);
+  const key = JSON.stringify([t.resolved, aboutOf(t.at), comments.map((c) => [c.id, c.text, c.editedAt, c.author, personOf(c.author).name]), editingComment, me]);
   if (!force && threadEl.dataset.key === key && threadEl.querySelector(".thread-head")) return positionThread();
   if (!force && typing && threadEl.querySelector(".thread-head") && !editingComment) {
     // Keep the box being typed in; only the list above it changes.
@@ -5062,7 +5109,8 @@ function renderThread(force = false) {
   threadEl.className = "thread";
   const head = Object.assign(document.createElement("div"), { className: "thread-head" });
   head.innerHTML = `<span class="thread-title">Comment</span>`;
-  if (onElement(t.at) && t.at.label) head.append(Object.assign(document.createElement("span"), { className: "thread-on", textContent: t.at.label, title: t.at.label }));
+  const about = aboutOf(t.at);
+  if (about) head.append(Object.assign(document.createElement("span"), { className: "thread-on", textContent: about, title: about }));
   const tools = Object.assign(document.createElement("div"), { className: "thread-tools" });
   const canDelete = !VIEW_ONLY && (isMine(t) || !NO_EDIT);
   if (!VIEW_ONLY) tools.append(iconButton(ICON_DOTS, "More options", (e) => threadMenu(e, t, canDelete)));
@@ -5505,8 +5553,12 @@ function goToThread(id) {
   const t = liveThread(id);
   if (!t) return;
   if (t.pageId !== doc.page.id) showPage(t.pageId, { push: true });
-  // Slide there only if the pin isn't comfortably in view; the zoom stays as it is.
-  const p = pinPoint(t.at);
+  bringIntoView(t.at);
+  openComment(id);
+}
+// Slides there only if the spot isn't comfortably in view; the zoom stays as it is.
+function bringIntoView(at) {
+  const p = pinPoint(at);
   if (p) {
     const left = sidebarShown() ? sidebar.offsetWidth : 0;
     const right = viewport.clientWidth - panelWidth();
@@ -5514,7 +5566,6 @@ function goToThread(id) {
     const y = p.y * camera.z + camera.y;
     if (x < left + 24 || x > right - 60 || y < 60 || y > viewport.clientHeight - 100) slideView((left + right) / 2 - 160 - x, viewport.clientHeight / 3 - y);
   }
-  openComment(id);
 }
 
 $("#comments-close").addEventListener("click", () => showCommentsPanel(false));

@@ -463,7 +463,7 @@ body.is-view-only #add-page, body.is-comment-only #add-page { display: none; }
 /* Scrolling fast, a line passes the pointer quicker than the fade: show hover at once. */
 .frames-section.scrolling .el-row { transition: none; }
 .el-row.hovered { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 12%, transparent); }
-/* The element being (or last) annotated: selected, a stronger blue. */
+/* The element being (or last) annotated or commented on: selected, a stronger blue. */
 .el-row.selected, .el-row.selected:hover { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 24%, transparent); }
 .el-row .t { color: var(--side-fg); font-weight: 500; }
 .el-row .p, .el-row .an { color: var(--side-muted); }
@@ -485,6 +485,13 @@ body.is-view-only #add-page, body.is-comment-only #add-page { display: none; }
   display: inline-block; margin-left: 6px; padding: 0 6px; height: 16px; line-height: 14px; vertical-align: 1px; border-radius: 8px;
   border: 1px solid var(--side-rule); color: var(--side-muted); font: 500 10px/14px var(--font-sans);
 }
+/* An element with comments: a bubble at the line's end, kept in view however long the line. */
+.el-row .el-comments {
+  position: sticky; right: 4px; display: inline-flex; align-items: center; gap: 3px; height: 18px; margin: 3px 0 3px 6px; padding: 0 4px; vertical-align: top;
+  border: 0; border-radius: 5px; background: var(--figma-blue, #0d99ff); color: #fff; font: 500 10px/18px var(--font-sans); cursor: pointer;
+}
+.el-row .el-comments:hover { background: color-mix(in oklab, var(--figma-blue, #0d99ff) 85%, #000); }
+.el-row .el-comments svg { width: 12px; height: 12px; stroke-width: 2.25; }
 
 /* ---- drag to reorder (sidebar): the lifted row and a Figma-blue drop line */
 /* Opaque, so the row it passes over doesn't show through. */

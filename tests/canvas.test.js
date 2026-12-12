@@ -912,6 +912,74 @@ test("a comment for an AI agent: its element outlined, named and described, and 
   await tab.close();
 });
 
+test("commenting aims like annotating: outlines, follows in the element tree, and starts from it", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  const page = `<!doctype html><html><body style="margin:0"><main><button id="buy" style="position:absolute;left:100px;top:200px;width:120px;height:40px;margin:0">Buy</button><a id="more" style="position:absolute;left:300px;top:200px;width:80px;height:20px">More</a></main></body></html>`;
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Jo", color: "#333333" } } }),`)
+    .replace(/const html = .*;/, () => `const html = ${JSON.stringify(page)};`)
+    .replace('snapshotUrl: () => "data:text/html," + encodeURIComponent(html)', 'snapshotUrl: () => (window.__page ??= URL.createObjectURL(new Blob([html], { type: "text/html" })))'));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"] iframe')?.contentDocument?.querySelector("#buy"));
+  await new Promise((res) => setTimeout(res, 400));
+  const at = (x, y) => tab.eval((x, y) => {
+    const b = document.querySelector('#cards .card[data-id="mem1"] .frame').getBoundingClientRect();
+    const k = b.width / 800;
+    return { x: Math.round(b.x + x * k), y: Math.round(b.y + y * k) };
+  }, x, y);
+  const hover = async (p) => tab.mouse("mouseMoved", p.x, p.y, { buttons: 0 });
+  const click = async (p) => (await hover(p), await tab.mouse("mousePressed", p.x, p.y), await tab.mouse("mouseReleased", p.x, p.y));
+  const look = () => tab.eval(() => {
+    const box = (sel) => ((r) => r && ["x", "y", "width", "height"].map((k) => +r.getAttribute(k)).join())(document.querySelector(sel));
+    const line = (sel) => document.querySelector(sel)?._el?.id || null;
+    return { hover: box("#hover rect"), thread: box("#thread-ink rect"), hovered: line(".el-row.hovered"), selected: line(".el-row.selected"), open: !document.querySelector("#thread").hidden };
+  });
+  await tab.key("c");
+  // Pointing outlines the element and shows its line; on the empty page, the frame.
+  await hover(await at(160, 230));
+  assert.deepEqual(await look(), { hover: "100,200,120,40", thread: null, hovered: "buy", selected: null, open: false });
+  await hover(await at(600, 500));
+  assert.equal((await look()).hover, "0,0,800,600");
+  // Commenting on it: outlined and its line selected, as long as the comment's open.
+  await click(await at(160, 230));
+  assert.deepEqual(await look(), { hover: null, thread: "100,200,120,40", hovered: null, selected: "buy", open: true });
+  await hover(await at(340, 210));
+  assert.equal((await look()).hover, null, "not aiming: a click would only close this one");
+  await tab.key("Escape");
+  assert.deepEqual([(await look()).selected, (await look()).thread], [null, null]);
+  // A line in the tree starts a comment on its element.
+  await tab.key("c");
+  const clickLine = (id, what = "") => tab.eval((id, what) => {
+    const row = [...document.querySelectorAll(".el-row")].find((l) => l._el?.id === id);
+    const el = what ? row.querySelector(what) : row;
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    el.click();
+  }, id, what);
+  await clickLine("more");
+  assert.deepEqual(await look(), { hover: null, thread: "300,200,80,20", hovered: null, selected: "more", open: true });
+  await tab.eval(() => {
+    const ta = document.querySelector("#thread textarea");
+    ta.value = "Say where it goes";
+    ta.dispatchEvent(new Event("input"));
+    document.querySelector("#thread .send").click();
+  });
+  await tab.waitFor(() => document.querySelector(".el-comments"));
+  const sent = await tab.eval(() => window.__memLog.map((e) => e.op).find((o) => o.entity === "threads").fields.at);
+  assert.deepEqual([sent.snap, sent.path, sent.dx, sent.dy, sent.label], ["mem1", [[1, 0, 1]], 40, 10, "a#more"]);
+  // Its line has a bubble that opens it, with any tool.
+  await tab.key("Escape");
+  await tab.eval(() => document.querySelector('[data-tool="select"]').click());
+  await tab.eval(() => document.querySelector('#thread [title="Close"]')?.click());
+  assert.equal((await look()).open, false);
+  await clickLine("more", ".el-comments");
+  assert.deepEqual([(await look()).open, (await look()).selected], [true, "more"]);
+  // Other tools still annotate from the tree.
+  await clickLine("buy");
+  assert.equal(await tab.eval(() => [document.querySelector("#thread").hidden, document.querySelectorAll("#notes .note").length].join()), "true,1");
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();
