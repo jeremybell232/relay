@@ -1210,8 +1210,9 @@ function drawInk() {
     const p = notePos.get(a.id);
     const el = notesEl.querySelector(`[data-id="${a.id}"]`);
     const { x, y } = p;
-    el.style.transform = `translate(${x}px, ${y}px) scale(${noteScale()})`;
-    el.style.setProperty("--k", noteScale()); // keeps the selection ring a constant width
+    el.style.translate = `${x}px ${y}px`;
+    el.style.setProperty("--k", noteScale()); // its size (canvas.css), and the selection ring's constant width
+    el.style.setProperty("--ox", p.side === "left" ? "100%" : "0%"); // hovered, it grows away from its line
     if (!a.at.snap) continue;
     const pin = p.pin || resolve(a.at);
     const edge = pin.x > x + p.w / 2 ? x + p.w : x;

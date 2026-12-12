@@ -157,6 +157,16 @@ kbd { font: 500 11px var(--font-sans); opacity: 0.5; }
   background: var(--note-bg); color: var(--note-fg); border: 1px solid var(--note-border);
   font: 400 16px/1.5 var(--font-sans); box-shadow: 0 1px 3px #0000001a, 0 10px 30px #0000001f; cursor: default;
 }
+/* Placed with `translate` (canvas.js). Hovered, it grows a little from the side its line
+   meets; --lift alone animates, so zooming the canvas never lags. */
+@property --lift { syntax: "<number>"; inherits: false; initial-value: 1; }
+.note {
+  transform: scale(var(--k, 1)) translate(var(--ox, 0%), 50%) scale(var(--lift)) translate(calc(-1 * var(--ox, 0%)), -50%);
+  transition: --lift 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.note:hover:not(:has([contenteditable="true"])) { --lift: 1.06; z-index: 1; }
+#viewport.panning .note, #viewport.moving .note { --lift: 1; }
+@media (prefers-reduced-motion: reduce) { .note { transition: none; } }
 #viewport:not([data-tool="select"]) .note { pointer-events: none; }
 /* For a moment, while a right-click looks for the annotation under it (canvas.js). */
 #viewport.hit-all .hit, #viewport.hit-all .pin-hit, #viewport.hit-all .note { pointer-events: auto; }
