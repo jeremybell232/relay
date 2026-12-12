@@ -600,6 +600,36 @@ html:has(.landing) { scroll-behavior: smooth; }
   .ft-grid { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
   @media (max-width: 900px) { .ft-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (prefers-reduced-motion: reduce) { h1 .letter { animation: none; } }
+
+  /* Phones: 64px between sections, 24px from a heading to what it introduces. */
+  @media (max-width: 640px) {
+    nav { padding-block: 20px; }
+    .hero-body { padding-block: 44px calc(var(--overlap) + 40px); }
+    .sub { margin-top: 20px; }
+    .hero-ctas { margin-top: 28px; }
+    .proof { margin-top: 20px; text-wrap: balance; }
+    .brands { margin-bottom: 0; padding-block: 48px 28px; }
+    .brands-track { margin-top: 8px; }
+    .bento { padding-block: 64px 32px; }
+    .bento-head { margin-bottom: 8px; }
+    .bc-head { padding: 24px 20px 0; }
+    .bc-sub { margin-top: 8px; }
+    .bc-art { margin-top: 20px; padding-block: 16px 24px; }
+    .art-docs { padding-top: 4px; }
+    .ui-app { padding-bottom: 24px; }
+    .route { gap: 24px; padding-block: 32px; }
+    .route-tabs { margin-top: 24px; }
+    /* Sized for the tallest step, so the page below holds still as they play. */
+    .route-copy { min-height: 464px; }
+    .route-stage { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 472px; padding-block: 16px 24px; }
+    .cta { padding-block: 32px 64px; }
+    .closer { padding-block: 48px; }
+    .closer .hero-ctas { margin-top: 24px; }
+    .site-footer { padding-block: 48px 24px; }
+    .ft-grid { row-gap: 32px; }
+    .ft-bottom { margin-top: 32px; }
+    .ft-bottom .ft-links { padding: 0; }
+  }
 }
 
 @keyframes ld-letter { from { opacity: 0; transform: translateY(-.1em); } }
