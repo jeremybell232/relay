@@ -650,10 +650,10 @@ export function TeamSettings({ orgId, teamName, tab, onChanged }: { orgId: strin
             <p className="share-error">{error}</p>
           ) : (
             <div className="tset-skeleton" aria-hidden>
-              <div className="tset-bar"><span className="sk" style={{ width: 90 }} /><span className="sk" style={{ width: 132, height: 34, borderRadius: 7 }} /></div>
+              <div className="tset-bar"><span className="sk" style={{ width: 90 }} /><span className="sk" style={{ width: 132, height: 32, borderRadius: 7 }} /></div>
               {[0, 1, 2].map((i) => (
                 <div className="tset-sk-row" key={i}>
-                  <span className="sk" style={{ width: 40, height: 40, borderRadius: "50%" }} />
+                  <span className="sk" style={{ width: 32, height: 32, borderRadius: "50%" }} />
                   <span className="tset-sk-who"><span className="sk" style={{ width: 120 }} /><span className="sk" style={{ width: 180, height: 10 }} /></span>
                   <span className="sk" style={{ width: 56 }} />
                   <span className="sk" style={{ width: 70 }} />
