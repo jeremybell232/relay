@@ -421,11 +421,23 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 .tset-row form { margin: 0; }
 
 /* The account menu: who's signed in on this browser. */
-.dash-menu.dash-accounts { min-width: 240px; }
-.dash-menu .dash-account-row { height: 44px; gap: 10px; padding: 0 10px 0 8px; }
-.dash-account-row svg { flex: none; color: var(--muted); }
-.dash-account-who { flex: 1; min-width: 0; display: grid; line-height: 16px; }
+/* Fixed, where it falls below the name: the sidebar scrolls, so it would clip it. */
+.dash-menu.dash-accounts { position: fixed; top: auto; left: auto; margin-top: 6px; width: max-content; min-width: 240px; max-width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 6px; border-radius: 14px; box-shadow: 0 0 0 0.5px #00000014, 0 2px 6px #0000000a, 0 16px 40px -8px #00000029; transform-origin: 24px 0; animation: dash-accounts-in 160ms cubic-bezier(0.2, 0, 0, 1); }
+@keyframes dash-accounts-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .dash-menu.dash-accounts { animation: none; } }
+/* One column for the avatars and icons, so every label starts on the same line. */
+.dash-menu.dash-accounts button { height: 32px; gap: 10px; padding: 0 10px 0 8px; border-radius: 8px; transition: background 100ms; }
+.dash-menu.dash-accounts button:hover, .dash-menu.dash-accounts button:focus-visible { background: #f5f5f5; outline: none; }
+.dash-menu.dash-accounts .dash-account-row { height: 46px; }
+.dash-accounts .dash-avatar { width: 28px; height: 28px; font-size: 12px; }
+.dash-accounts .dash-menu-check { width: 28px; margin: 0; }
+.dash-accounts .dash-account-row svg { flex: none; color: var(--fg); }
+.dash-account-who { flex: 1; min-width: 0; display: grid; gap: 1px; line-height: 16px; }
 .dash-account-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-account-who > span + span { color: var(--muted); font-size: 12px; }
+.dash-account-who > span + span { color: var(--muted); font-size: 11.5px; line-height: 15px; }
+.dash-account-row[aria-current] .dash-account-who > span:first-child { font-weight: 500; }
+.dash-menu.dash-accounts .dash-menu-sep { margin-top: 13px; }
+.dash-menu.dash-accounts .dash-menu-sep::before { top: -7px; left: 8px; right: 8px; }
+.dash-account summary:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent); }
 .dash-menu button:disabled { opacity: 0.5; cursor: default; }
 .tset-btns { display: flex; gap: 8px; }
