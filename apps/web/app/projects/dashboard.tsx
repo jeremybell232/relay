@@ -68,12 +68,35 @@ const leftOf = (iso: string) => {
 const ROLE_NAME: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };
 
 export function Dashboard({ user, others, teams, projects: saved, folders: savedFolders, pins: savedPins, invites }: { user: Account; others: { id: string; email: string; name: string }[]; teams: DashTeam[]; projects: DashProject[]; folders: DashFolder[]; pins: string[]; invites: DashInvite[] }) {
-  // Moves and pins show at once; what the server has takes over when it comes back.
-  const [moves, setMoves] = useState<Record<string, string | null>>({}); // a file's or folder's id → the folder it's in
+  const router = useRouter();
+  // Moving, deleting and restoring show at once, before the server answers: what changed
+  // about a file or folder, by its id, laid over what the server last sent.
+  type Change = { folderId?: string | null; deletedAt?: string | null; gone?: boolean };
+  const [changes, setChanges] = useState<Record<string, Change>>({});
+  const saving = useRef<Record<string, number>>({}); // how many changes to each are on their way
+  // Fresh data takes over, except for what's still being saved (deleting a second file
+  // mustn't be undone for a moment by the answer to the first).
+  useEffect(() => setChanges((c) => Object.fromEntries(Object.entries(c).filter(([id]) => saving.current[id]))), [saved, savedFolders]);
+  const change = async <R extends { ok: boolean; error?: string }>(what: Record<string, Change>, call: () => Promise<R>): Promise<R | { ok: false; error: string }> => {
+    const ids = Object.keys(what);
+    setChanges((c) => ({ ...c, ...Object.fromEntries(ids.map((id) => [id, { ...c[id], ...what[id] }])) }));
+    for (const id of ids) saving.current[id] = (saving.current[id] || 0) + 1;
+    const r = await call().catch(() => ({ ok: false as const, error: "Couldn't reach relay. Try again." }));
+    for (const id of ids) saving.current[id]--;
+    if (!r.ok) setChanges((c) => Object.fromEntries(Object.entries(c).filter(([id]) => !ids.includes(id)))); // back as it was
+    router.refresh();
+    return r;
+  };
+  const projects = useMemo(
+    () => saved.filter((p) => !changes[p.id]?.gone).map((p) => {
+      const { folderId = p.folderId, deletedAt = p.deletedAt } = changes[p.id] ?? {};
+      return { ...p, folderId, deletedAt };
+    }),
+    [saved, changes],
+  );
+  const folders = useMemo(() => savedFolders.filter((f) => !changes[f.id]?.gone).map((f) => ({ ...f, parentId: changes[f.id]?.folderId !== undefined ? changes[f.id].folderId! : f.parentId })), [savedFolders, changes]);
   const [pins, setPins] = useState(savedPins);
-  useEffect(() => (setMoves({}), setPins(savedPins)), [saved, savedFolders, savedPins]);
-  const projects = useMemo(() => saved.map((p) => (p.id in moves ? { ...p, folderId: moves[p.id] } : p)), [saved, moves]);
-  const folders = useMemo(() => savedFolders.map((f) => (f.id in moves ? { ...f, parentId: moves[f.id] } : f)), [savedFolders, moves]);
+  useEffect(() => setPins(savedPins), [savedPins]);
   const [sharing, setSharing] = useState<string | null>(null); // a file's id
   const [members, setMembers] = useState<string | null>(null); // a team's id
   // The sidebar shows one team at a time; which one is remembered on this device.
@@ -124,7 +147,6 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const search = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
-  const router = useRouter();
   // Right-click on a file or a folder: a menu at the pointer, kept on the page. `side`
   // is for a file in the sidebar.
   type Menu = { x: number; y: number; side?: boolean } & ({ p: DashProject; f?: undefined } | { f: DashFolder; p?: undefined });
@@ -245,13 +267,21 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
     />
   );
   const duplicate = (p: DashProject) => run(`Duplicated “${p.name}”`, () => duplicateFile(p.id));
+  // These say it's done right away, and say so if it turns out it couldn't be.
+  const now = async (done: string, what: Record<string, Change>, call: () => Promise<{ ok: boolean; error?: string }>, undo?: () => void) => {
+    setMenu(null);
+    setSelected(null);
+    say(done, undo);
+    const r = await change(what, call);
+    if (!r.ok) say(r.error || "Something went wrong");
+  };
+  const restore = (p: DashProject) => now(`Restored “${nameOf(p)}”`, { [p.id]: { deletedAt: null } }, () => restoreFile(p.id));
   const remove = (p: DashProject) =>
-    run(`Moved “${p.name}” to the trash`, () => trashFile(p.id), () => run(`Restored “${p.name}”`, () => restoreFile(p.id)));
-  const restore = (p: DashProject) => run(`Restored “${p.name}”`, () => restoreFile(p.id));
+    now(`Moved “${nameOf(p)}” to the trash`, { [p.id]: { deletedAt: new Date().toISOString() } }, () => trashFile(p.id), () => restore(p));
   const removeForever = (p: DashProject) => {
     setMenu(null);
-    if (!confirm(`Delete “${p.name}” for good?\n\nIts snapshots, pages and annotations are deleted too. This can't be undone.`)) return;
-    run(`Deleted “${p.name}”`, () => deleteFileForever(p.id));
+    if (!confirm(`Delete “${nameOf(p)}” for good?\n\nIts snapshots, pages and annotations are deleted too. This can't be undone.`)) return;
+    now(`Deleted “${nameOf(p)}”`, { [p.id]: { gone: true } }, () => deleteFileForever(p.id));
   };
   // Opened with a full page load, like a card: the canvas page expects a fresh one.
   const newFile = async (org: string) => {
@@ -307,29 +337,26 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
     setMenu(null);
     const from = whereIs(item);
     if (from === to || item.id === to) return;
-    const put = (where: string | null) => {
-      setMoves((m) => ({ ...m, [item.id]: where }));
-      return isFolder(item) ? moveFolder(item.id, where) : moveFile(item.id, where);
-    };
-    const r = await put(to);
-    if (!r.ok) {
-      setMoves((m) => ({ ...m, [item.id]: from }));
-      return say(r.error);
-    }
-    router.refresh();
+    const put = (where: string | null) => change({ [item.id]: { folderId: where } }, () => (isFolder(item) ? moveFolder(item.id, where) : moveFile(item.id, where)));
     say(`Moved “${nameOf(item)}” to ${to ? `“${nameOf(folderIn(to)!)}”` : "Files"}`, async () => {
       const back = await put(from);
-      if (!back.ok) say(back.error);
-      router.refresh();
+      if (!back.ok) say(back.error || "Couldn't move it back");
     });
+    const r = await put(to);
+    if (!r.ok) say(r.error || "Couldn't move it");
   };
-  const removeFolder = async (f: DashFolder) => {
+  const removeFolder = (f: DashFolder) => {
     setMenu(null);
     const full = projects.some((p) => p.folderId === f.id && !p.deletedAt) || folders.some((x) => x.parentId === f.id);
     const up = folderIn(f.parentId);
     const place = up ? `“${nameOf(up)}”` : "Files";
     if (full && !confirm(`Delete the folder “${nameOf(f)}”?\n\nWhat's in it isn't deleted. It moves to ${place}.`)) return;
-    run(full ? `Deleted “${nameOf(f)}”. What was in it is in ${place}` : `Deleted “${nameOf(f)}”`, () => deleteFolder(f.id));
+    const inIt = [...projects.filter((p) => p.folderId === f.id), ...folders.filter((x) => x.parentId === f.id)];
+    now(
+      full ? `Deleted “${nameOf(f)}”. What was in it is in ${place}` : `Deleted “${nameOf(f)}”`,
+      { [f.id]: { gone: true }, ...Object.fromEntries(inIt.map((x) => [x.id, { folderId: f.parentId }])) },
+      () => deleteFolder(f.id),
+    );
   };
   const pin = async (p: DashProject, on: boolean) => {
     setMenu(null);
