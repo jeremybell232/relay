@@ -191,14 +191,13 @@ html:has(.landing) { scroll-behavior: smooth; }
   .wide .inner { max-width: none; }
   .shot { position: relative; z-index: 2; margin-top: calc(-1 * var(--overlap)); will-change: transform; }
   .shot-frame {
-    position: relative; padding: 11px 11px 0; border-radius: 24px 24px 0 0;
+    position: relative; margin-inline: auto; padding: 11px 11px 0; border-radius: 24px 24px 0 0;
     background: linear-gradient(180deg, #ffffff 0%, #f6f3ef 40%, #ebe5dd 100%);
     box-shadow: 0 0 0 1px rgba(29, 26, 22, .08), inset 0 1px 1px rgba(255, 255, 255, .8),
       0 24px 60px -20px rgba(68, 61, 51, .22), 0 0 120px -30px rgba(213, 208, 200, .35);
     clip-path: inset(-240px -240px 0 -240px);
   }
-  .shot-card { position: relative; height: min(72vw, calc(100vh - 131px)); border-radius: 14px 14px 0 0; overflow: hidden; background: #fcfbf9; }
-  .shot-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 78%, rgba(246, 243, 239, .7) 100%); }
+  .shot-card { position: relative; aspect-ratio: 139 / 90; border-radius: 14px 14px 0 0; overflow: hidden; background: #fcfbf9; }
   .shot-demo { display: block; width: 100%; height: 100%; border: 0; background: #fcfbf9; }
   @media (max-width: 520px) {
     .shot-frame { padding: 6px 6px 0; border-radius: 16px 16px 0 0; }
@@ -207,7 +206,6 @@ html:has(.landing) { scroll-behavior: smooth; }
   @media (prefers-reduced-motion: reduce) {
     .pin { height: auto; }
     .pin-stage { position: static; height: auto; overflow: visible; }
-    .shot-card { height: auto; aspect-ratio: 16 / 9; }
   }
   @media (max-width: 1100px) {
     .hero-mark { display: none; }
@@ -215,7 +213,6 @@ html:has(.landing) { scroll-behavior: smooth; }
   @media (max-width: 640px) {
     .pin { height: auto; }
     .pin-stage { position: static; height: auto; overflow: visible; }
-    .shot-card { height: auto; aspect-ratio: 16 / 9; }
   }
   @media (max-width: 520px) {
     .nav-r .login { display: none; }
@@ -523,7 +520,6 @@ html:has(.landing) { scroll-behavior: smooth; }
   .nav-r .login { display: inline-flex; }
   @media (max-width: 960px) { .bc-art, .rpanel { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 520px) { h1 { font-size: clamp(24px, 7.4vw, 32px); line-height: 1.04; } .nav-r .login { height: 36px; padding-inline: 12px; font-size: 14px; } }
-  .shot-demo { object-fit: cover; object-position: 0 0; }
   .brands-row svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   /* a page in miniature, and the comment pinned to it */
   .pg { position: absolute; inset: 14% 14% 0; display: grid; align-content: start; justify-items: start; gap: 7%; padding: 8% 9%; background: #fff; border-radius: 6px 6px 0 0; box-shadow: 0 0 0 1px rgba(30, 27, 22, .07), 0 12px 28px -14px rgba(60, 50, 35, .4); }

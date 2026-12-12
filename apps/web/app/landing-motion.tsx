@@ -83,7 +83,7 @@ export function LandingMotion() {
 
     // Scrolling slides the picture up over the hero while the headline fades.
     if (!still) {
-      const pin = $(".pin"), stage = $(".pin-stage"), shot = $(".shot"), card = $(".shot-card"), nav = $(".hero nav"), ext = $(".hero-ext");
+      const pin = $(".pin"), stage = $(".pin-stage"), shot = $(".shot"), card = $(".shot-card"), frame = $(".shot-frame"), nav = $(".hero nav"), ext = $(".hero-ext");
       const phone = matchMedia("(max-width: 640px)");
       let lift = 0, end = 0, queued = false;
       const update = () => {
@@ -98,12 +98,13 @@ export function LandingMotion() {
       };
       const measure = () => {
         for (const el of [shot, copy, mark]) { el.style.transform = ""; el.style.opacity = ""; }
-        copy.style.visibility = ""; card.style.height = "";
+        copy.style.visibility = ""; frame.style.width = "";
         ext.style.top = `${hero.offsetHeight - 1}px`;
         if (phone.matches) { ext.style.height = `${1 + Math.max(0, shot.offsetTop + shot.offsetHeight - hero.offsetHeight)}px`; return; }
-        // As tall as fits under the bar, but never so tall that the picture loses its right side.
+        // As wide as it can be with the whole video, controls included, under the bar.
         const under = nav.offsetTop + nav.offsetHeight + 12;
-        card.style.height = `${Math.round(Math.min(card.offsetWidth * (1616 / 2688), innerHeight - under - (shot.offsetHeight - card.offsetHeight)))}px`;
+        const room = innerHeight - under - (shot.offsetHeight - card.offsetHeight);
+        if (card.offsetHeight > room) frame.style.width = `${Math.round(room * (card.offsetWidth / card.offsetHeight) + frame.offsetWidth - card.offsetWidth)}px`;
         lift = Math.max(0, shot.getBoundingClientRect().bottom - stage.getBoundingClientRect().bottom - 1);
         end = shot.offsetTop + shot.offsetHeight - lift;
         update();

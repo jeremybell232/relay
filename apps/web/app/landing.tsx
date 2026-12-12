@@ -120,7 +120,7 @@ export function Landing() {
         <div className="hero-ext" aria-hidden="true" />
         <section className="wrap wide shot" aria-label="Product preview"><div className="inner">
           <div className="shot-frame"><div className="shot-card">
-            <img className="shot-demo" src="/landing/board.webp" width={2688} height={1616} fetchPriority="high" alt="A relay canvas with FreshCut’s home page at desktop, tablet and phone widths, its sign-up and login pages, and comments pinned to them" />
+            <iframe className="shot-demo" src="https://www.loom.com/embed/16cdb4b92963441d8d033e0de3f86351?hide_owner=true&hide_share=true&hide_title=true&hideEmbedTopBar=true" title="A two-minute tour of relay (video)" allow="fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowFullScreen />
           </div></div>
         </div></section>
       </div></div>
