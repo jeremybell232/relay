@@ -285,7 +285,7 @@ body.is-view-only .toolbar .tidy, body.is-comment-only .toolbar .tidy { display:
 }
 body.sidebar-closed, body.ui-hidden { --sidebar-w: 0px; }
 /* ⌘. : only the canvas (and its annotations and comments). */
-body.ui-hidden :is(.sidebar, .sidebar-open, .toolbar, .share-btn, .view-only) { display: none; }
+body.ui-hidden :is(.sidebar, .sidebar-open, .comments-panel, .toolbar, .share-btn, .view-only) { display: none; }
 /* Registered so things centred beside the sidebar can glide when --sidebar-w changes. */
 @property --sidebar-w { syntax: "<length>"; inherits: true; initial-value: 240px; }
 body { transition: --sidebar-w var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1); }
@@ -618,7 +618,7 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .thread[hidden] { display: none; }
 @keyframes thread-in { from { opacity: 0; transform: translateY(4px); } }
 .thread-head { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; border-bottom: 0.5px solid var(--thread-rule); }
-.thread-title { color: var(--thread-muted); }
+.thread-title { color: var(--thread-fg); }
 .thread-tools { display: flex; align-items: center; gap: 2px; }
 .thread .icon-btn {
   width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
@@ -699,6 +699,59 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .tag-row[aria-selected="true"] { background: var(--thread-hover); }
 .tag-none { padding: 10px; color: var(--thread-muted); font-size: 13px; }
 .comment-text .tag { color: var(--thread-blue); }
+
+/* The comments panel: on the right while the Comment tool is on, in the left sidebar's
+   style. The Share button moves over to make room. */
+:root { --comments-w: 260px; }
+.comments-panel {
+  position: fixed; right: 0; top: 0; bottom: 0; z-index: 5; width: var(--comments-w); display: flex; flex-direction: column;
+  background: var(--side-bg); border-left: 1px solid var(--side-rule); color: var(--side-fg);
+  font: 400 13px/18px var(--font-sans); letter-spacing: -0.003em;
+  transform: translateX(12px); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.4, 0, 1, 1), opacity 160ms ease, visibility 0s 200ms;
+}
+body.comments-open .comments-panel {
+  transform: none; opacity: 1; visibility: visible; pointer-events: auto;
+  transition: transform var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1), opacity var(--dur-slow, 250ms) ease, visibility 0s;
+}
+.share-btn { transition: background var(--dur-fast), right var(--dur-slow, 250ms) cubic-bezier(0.2, 0, 0, 1); }
+body.comments-open .share-btn { right: calc(var(--comments-w) + 12px); }
+@media (prefers-reduced-motion: reduce) { .comments-panel, body.comments-open .comments-panel, .share-btn { transition: none; } }
+.comments-panel .side-head { justify-content: space-between; }
+.comments-panel .icon-btn svg { width: 15px; height: 15px; stroke-width: 1.5; }
+.comments-panel .icon-btn { color: var(--side-muted); }
+.comments-panel .icon-btn:hover { color: var(--side-fg); }
+.comments-panel .icon-btn.on { color: var(--thread-blue); }
+.cp-title { font-weight: 500; }
+.cp-bar { position: relative; flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 12px; }
+.cp-search { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; background: var(--side-active); color: var(--side-muted); }
+.cp-search:focus-within { box-shadow: inset 0 0 0 1px var(--thread-blue); }
+.cp-search svg { width: 14px; height: 14px; flex: none; stroke-width: 1.5; }
+.cp-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--side-fg); font: inherit; }
+.cp-search input::placeholder { color: var(--side-muted); }
+.cp-bar .thread-menu { top: 38px; right: 8px; }
+.cp-bar .thread-menu[hidden] { display: none; }
+.cp-bar .thread-menu button { gap: 6px; padding-left: 6px; }
+.cp-bar .thread-menu button::before { content: "✓"; width: 14px; text-align: center; visibility: hidden; }
+.cp-bar .thread-menu button[aria-checked="true"]::before { visibility: visible; }
+.cp-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
+.cp-row + .cp-row { margin-top: 2px; }
+.cp-row {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 12px 8px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast);
+}
+.cp-row:hover { background: var(--side-hover); }
+.cp-row[aria-current="true"] { background: var(--side-active); }
+.cp-row .avatar { margin-bottom: 6px; }
+.cp-row.resolved { opacity: 0.6; }
+.cp-where, .cp-time, .cp-replies { color: var(--side-muted); font-size: 12px; }
+.cp-where { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-meta { max-width: 100%; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.cp-name { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.cp-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.cp-text .tag { color: var(--thread-blue); }
+.cp-replies { margin-top: 2px; }
+.cp-empty { margin: 0; padding: 12px 8px; color: var(--side-muted); }
 
 /* ⋯ menus inside the thread. */
 .thread-menu {

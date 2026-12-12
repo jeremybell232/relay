@@ -445,9 +445,9 @@ function bounds() {
 
 function fit(box = bounds()) {
   if (!box) return;
-  // The sidebar floats over the canvas, so fit into the space to its right.
+  // The sidebars float over the canvas, so fit into the space between them.
   const side = sidebarShown() ? sidebar.offsetWidth : 0;
-  camera = zoomToBox(box, { width: viewport.clientWidth - side, height: viewport.clientHeight }, 80);
+  camera = zoomToBox(box, { width: viewport.clientWidth - side - panelWidth(), height: viewport.clientHeight }, 80);
   camera.x += side;
   applyCamera();
 }
@@ -1291,6 +1291,7 @@ function render() {
 function setTool(t) {
   tool = t;
   if (t !== "comment" && openThread === "draft") closeThread();
+  showCommentsPanel(t === "comment");
   if (t !== "note") {
     setHover(null);
     if (forcedLive.size) {
@@ -1381,8 +1382,11 @@ function revealNote(id) {
   const y = p.y * z + camera.y;
   const left = (sidebarShown() ? sidebar.offsetWidth : 0) + 24;
   const bottom = viewport.clientHeight - 120; // clear of the toolbar
-  const dx = x < left ? left - x : Math.min(0, viewport.clientWidth - 24 - (x + p.w * z));
+  const dx = x < left ? left - x : Math.min(0, viewport.clientWidth - panelWidth() - 24 - (x + p.w * z));
   const dy = y < 24 ? 24 - y + (bottom - 24) / 3 : y + p.h * z > bottom ? (bottom * 2) / 3 - (y + p.h * z) : 0;
+  slideView(dx, dy);
+}
+function slideView(dx, dy) {
   if (!dx && !dy) return;
   const start = performance.now();
   let done = 0;
@@ -4034,7 +4038,8 @@ const pinPoint = (at) => (at.snap && !doc.layout[at.snap] ? null : resolve(at));
 function renderComments() {
   if (!rep) return;
   const z = camera.z;
-  const threads = core.threadsOn(rep.state, doc.page.id).filter((t) => !t.resolved || t.id === openThread);
+  renderCommentsPanel();
+  const threads = core.threadsOn(rep.state, doc.page.id).filter((t) => !t.resolved || t.id === openThread || (panelOpen && showResolved));
   const seen = new Set();
   for (const t of threads) {
     const p = pinPoint(t.at);
@@ -4133,7 +4138,8 @@ function positionThread() {
   const h = threadEl.offsetHeight;
   // Right of the pin, its top level with the pin's top; flips left near the edge.
   let x = sx + 44;
-  if (x + w > innerWidth - 12) x = sx - w - 16;
+  const right = innerWidth - panelWidth() - 12;
+  if (x + w > right) x = sx - w - 16;
   const y = Math.max(12, Math.min(sy - 32, innerHeight - h - 12));
   threadEl.style.left = `${Math.max(12, x)}px`;
   threadEl.style.top = `${y}px`;
@@ -4324,8 +4330,8 @@ function tagPicker(box, ta, tags) {
 }
 
 // A comment's text, with the people it tags picked out.
-function commentText(c) {
-  const el = Object.assign(document.createElement("div"), { className: "comment-text" });
+function commentText(c, tag = "div") {
+  const el = Object.assign(document.createElement(tag), { className: "comment-text" });
   for (const part of core.splitMentions(c.text, c.mentions))
     el.append(typeof part === "string" ? part : tagSpan(part.text));
   return el;
@@ -4529,6 +4535,139 @@ function commentMenu(e, t, c, isFirst) {
   popMenu(e.currentTarget, items);
 }
 
+// ---- the comments panel
+//
+// Every thread in the file, newest first, on the right while the Comment tool is on, as
+// in Figma. Clicking one goes to its page, brings its pin into view and opens it.
+
+const panelEl = $("#comments-panel");
+const panelList = $("#comments-list");
+const panelSearch = $("#comments-search");
+const filterButton = $("#comments-filter");
+const filterMenu = $("#comments-filter-menu");
+let panelOpen = false;
+let showResolved = false; // their pins show too, while the panel's open
+let thisPageOnly = false;
+let panelKey = "";
+
+// How much of the canvas's right edge it covers.
+const panelWidth = () => (panelOpen && !uiHidden() ? panelEl.offsetWidth : 0);
+
+function showCommentsPanel(show) {
+  if (show === panelOpen) return;
+  panelOpen = show;
+  document.body.classList.toggle("comments-open", show);
+  panelEl.inert = !show;
+  closeFilter();
+  renderComments();
+}
+
+// The file's threads, each with its comments and its number (by when it was started;
+// deleted ones keep theirs, so numbers never shift). Not those whose page or snapshot
+// is gone, as they have nowhere to go.
+function allThreads() {
+  const s = rep.state;
+  const comments = new Map();
+  for (const c of Object.values(s.comments || {})) if (!c.deleted) comments.get(c.threadId)?.push(c) ?? comments.set(c.threadId, [c]);
+  const byTime = (a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1);
+  return Object.values(s.threads || {})
+    .sort(byTime)
+    .map((t, i) => ({ t, n: i + 1, comments: (comments.get(t.id) || []).sort(byTime) }))
+    .filter(({ t, comments }) => !t.deleted && comments.length && core.isLive(s, "pages", t.pageId) && (!t.at?.snap || (core.isLive(s, "placements", t.at.snap) && s.placements[t.at.snap].pageId === t.pageId)));
+}
+
+function renderCommentsPanel() {
+  if (!panelOpen || !rep) return;
+  const q = panelSearch.value.trim().toLowerCase();
+  const all = allThreads().filter(({ t }) => (showResolved || !t.resolved || t.id === openThread) && (!thisPageOnly || t.pageId === doc.page.id));
+  const found = all.filter(({ comments }) => !q || comments.some((c) => `${personOf(c.author).name}\n${c.text}`.toLowerCase().includes(q))).reverse();
+  const rows = found.map(({ t, n, comments: [first, ...replies] }) => {
+    knowAuthor(t.author);
+    const who = personOf(first.author);
+    return { id: t.id, author: first.author, name: who.name, color: who.color, where: `#${n} · ${rep.state.pages[t.pageId].name}`, when: ago(first.createdAt), c: first, text: first.text, replies: replies.length, resolved: !!t.resolved };
+  });
+  const empty = q ? "No comments match." : thisPageOnly ? "No comments on this page yet." : "No comments yet. Click anywhere on the canvas to add one.";
+  const key = JSON.stringify([rows, rows.length ? "" : empty]);
+  if (key !== panelKey) {
+    panelKey = key;
+    const focused = panelList.contains(document.activeElement) && document.activeElement.dataset.thread;
+    panelList.replaceChildren(
+      ...(rows.length ? rows.map(panelRow) : [Object.assign(document.createElement("p"), { className: "cp-empty", textContent: empty })]),
+    );
+    if (focused) panelList.querySelector(`[data-thread="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  for (const el of panelList.querySelectorAll(".cp-row")) el.setAttribute("aria-current", String(el.dataset.thread === openThread));
+}
+
+function panelRow(r) {
+  const row = Object.assign(document.createElement("button"), { type: "button", className: "cp-row" });
+  row.dataset.thread = r.id;
+  row.classList.toggle("resolved", r.resolved);
+  const span = (className, textContent) => Object.assign(document.createElement("span"), { className, textContent });
+  const meta = span("cp-meta", "");
+  meta.append(span("cp-name", r.name), span("cp-time", r.when));
+  const text = commentText(r.c, "span");
+  text.className = "cp-text";
+  row.append(avatar(r.author), span("cp-where", `${r.where}${r.resolved ? " · Resolved" : ""}`), meta, text);
+  if (r.replies) row.append(span("cp-replies", `${r.replies} ${r.replies === 1 ? "reply" : "replies"}`));
+  row.addEventListener("click", () => goToThread(r.id));
+  return row;
+}
+
+function goToThread(id) {
+  const t = liveThread(id);
+  if (!t) return;
+  if (t.pageId !== doc.page.id) showPage(t.pageId, { push: true });
+  // Slide there only if the pin isn't comfortably in view; the zoom stays as it is.
+  const p = pinPoint(t.at);
+  if (p) {
+    const left = sidebarShown() ? sidebar.offsetWidth : 0;
+    const right = viewport.clientWidth - panelWidth();
+    const x = p.x * camera.z + camera.x;
+    const y = p.y * camera.z + camera.y;
+    if (x < left + 24 || x > right - 60 || y < 60 || y > viewport.clientHeight - 100) slideView((left + right) / 2 - 160 - x, viewport.clientHeight / 3 - y);
+  }
+  openComment(id);
+}
+
+$("#comments-close").addEventListener("click", () => showCommentsPanel(false));
+panelSearch.addEventListener("input", () => {
+  renderCommentsPanel();
+  panelList.scrollTop = 0;
+});
+
+function closeFilter() {
+  filterMenu.hidden = true;
+  filterButton.setAttribute("aria-expanded", "false");
+}
+function drawFilter() {
+  const option = (label, on, toggle) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+    b.setAttribute("role", "menuitemcheckbox");
+    b.setAttribute("aria-checked", String(on));
+    b.addEventListener("click", () => {
+      toggle();
+      closeFilter();
+      filterButton.classList.toggle("on", showResolved || thisPageOnly);
+      renderComments();
+    });
+    return b;
+  };
+  filterMenu.replaceChildren(
+    option("Show resolved", showResolved, () => (showResolved = !showResolved)),
+    option("Only this page", thisPageOnly, () => (thisPageOnly = !thisPageOnly)),
+  );
+}
+filterButton.addEventListener("click", () => {
+  if (!filterMenu.hidden) return closeFilter();
+  drawFilter();
+  filterMenu.hidden = false;
+  filterButton.setAttribute("aria-expanded", "true");
+});
+addEventListener("pointerdown", (e) => {
+  if (!filterMenu.hidden && !filterMenu.contains(e.target) && !filterButton.contains(e.target)) closeFilter();
+}, true);
+
 // Clicking a pin opens its thread (with any tool); the canvas doesn't see the click.
 pinsEl.addEventListener("pointerdown", (e) => {
   const pin = e.target.closest(".cpin");
@@ -4539,7 +4678,7 @@ pinsEl.addEventListener("pointerdown", (e) => {
 });
 // A click elsewhere puts the open thread away (an unsent new comment is dropped).
 addEventListener("pointerdown", (e) => {
-  if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .cpin, .toolbar")) return;
+  if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .cpin, .toolbar, .comments-panel")) return;
   closeThread();
   if (tool === "comment" && e.target.closest?.("#viewport")) commentClickClosed = true;
 }, true);

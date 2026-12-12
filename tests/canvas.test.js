@@ -555,6 +555,72 @@ test("comments: typing @ lists people, picking one tags them, and the tag shows 
   await tab.close();
 });
 
+test("the comments panel: opens with the Comment tool, lists and finds threads, and goes to one", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Me", color: "#333" }, u1: { name: "Sam Lee", color: "#a00" } } }),`).replace("snapshots: {}, annotations: {} };", `snapshots: {}, annotations: {},
+    threads: {
+      a: { id: "a", pageId: "pm", at: { x: 40, y: 40 }, author: "me", createdAt: "2026-01-01T00:00:00Z" },
+      b: { id: "b", pageId: "pm", at: { x: 9000, y: 9000 }, author: "u1", createdAt: "2026-01-02T00:00:00Z" },
+      c: { id: "c", pageId: "pm", at: { x: 60, y: 60 }, author: "me", createdAt: "2026-01-03T00:00:00Z", resolved: true },
+      d: { id: "d", pageId: "p2", at: { x: 0, y: 0 }, author: "me", createdAt: "2026-01-04T00:00:00Z" },
+    },
+    comments: {
+      a1: { id: "a1", threadId: "a", text: "First", author: "me", createdAt: "2026-01-01T00:00:00Z" },
+      a2: { id: "a2", threadId: "a", text: "About padding", author: "u1", createdAt: "2026-01-01T01:00:00Z" },
+      b1: { id: "b1", threadId: "b", text: "Far away", author: "u1", createdAt: "2026-01-02T00:00:00Z" },
+      c1: { id: "c1", threadId: "c", text: "Done", author: "me", createdAt: "2026-01-03T00:00:00Z" },
+      d1: { id: "d1", threadId: "d", text: "Elsewhere", author: "me", createdAt: "2026-01-04T00:00:00Z" },
+    } };
+    state.pages.p2 = { id: "p2", name: "Second", sortKey: "W" };`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelector('#cards .card[data-id="mem1"]'));
+  const open = () => tab.eval(() => document.body.classList.contains("comments-open"));
+  const rows = () => tab.eval(() => [...document.querySelectorAll(".cp-row")].map((x) => `${x.querySelector(".cp-where").textContent}: ${x.querySelector(".cp-text").textContent}`));
+  assert.equal(await open(), false);
+  await tab.key("c");
+  assert.equal(await open(), true);
+  assert.deepEqual(await rows(), ["#4 · Second: Elsewhere", "#2 · Memory page: Far away", "#1 · Memory page: First"]);
+  assert.equal(await tab.eval(() => document.querySelector(".cp-row:last-child .cp-replies").textContent), "1 reply");
+  // Search looks in replies and names too.
+  const search = (q) => tab.eval((q) => {
+    const i = document.querySelector("#comments-search");
+    i.value = q;
+    i.dispatchEvent(new Event("input"));
+  }, q);
+  await search("PADDING");
+  assert.deepEqual(await rows(), ["#1 · Memory page: First"]);
+  await search("");
+  const filter = (n) => tab.eval((n) => {
+    document.querySelector("#comments-filter").click();
+    document.querySelectorAll("#comments-filter-menu button")[n].click();
+  }, n);
+  await filter(0); // resolved, on the canvas as well
+  assert.equal((await rows()).length, 4);
+  assert.equal(await tab.eval(() => !!document.querySelector('#pins [data-thread="c"]')), true);
+  await filter(1); // this page only
+  assert.deepEqual(await rows(), ["#3 · Memory page · Resolved: Done", "#2 · Memory page: Far away", "#1 · Memory page: First"]);
+  await filter(0);
+  await filter(1);
+  // Clicking one far away slides to it and opens it; one on another page goes there.
+  const go = (id) => tab.eval((id) => document.querySelector(`.cp-row[data-thread="${id}"]`).click(), id);
+  await go("b");
+  await new Promise((res) => setTimeout(res, 500));
+  const pin = await tab.eval(() => {
+    const p = document.querySelector('#pins [data-thread="b"]').getBoundingClientRect();
+    const t = document.querySelector("#thread").getBoundingClientRect();
+    return { in: p.left > 0 && p.top > 0 && p.bottom < innerHeight, clear: t.right <= innerWidth - 260, text: document.querySelector("#thread .comment-text").textContent };
+  });
+  assert.deepEqual(pin, { in: true, clear: true, text: "Far away" });
+  await go("d");
+  await tab.waitFor(() => document.querySelector("#thread .comment-text")?.textContent === "Elsewhere");
+  assert.match(await tab.eval(() => location.hash), /page=p2/);
+  await tab.eval(() => document.querySelector('[data-tool="select"]').click());
+  assert.equal(await open(), false);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

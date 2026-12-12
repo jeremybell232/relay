@@ -143,6 +143,30 @@
       Share
     </button>
 
+    <!-- Every comment in the file, on the right while the Comment tool is on (canvas.js: the comments panel) -->
+    <aside id="comments-panel" class="comments-panel" aria-label="Comments" inert>
+      <header class="side-head">
+        <span class="cp-title">Comments</span>
+        <button id="comments-close" class="icon-btn" aria-label="Hide comments" title="Hide comments">
+          <!-- Lucide: x -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </header>
+      <div class="cp-bar">
+        <label class="cp-search">
+          <!-- Lucide: search -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>
+          <input id="comments-search" type="text" placeholder="Search" aria-label="Search comments" autocomplete="off" spellcheck="false" />
+        </label>
+        <button id="comments-filter" class="icon-btn" aria-label="Filter comments" title="Filter comments" aria-haspopup="menu" aria-expanded="false">
+          <!-- Lucide: list-filter -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M7 12h10" /><path d="M10 18h4" /></svg>
+        </button>
+        <div id="comments-filter-menu" class="thread-menu" role="menu" hidden></div>
+      </div>
+      <div id="comments-list" class="cp-list"></div>
+    </aside>
+
     <!-- An open comment thread, or a new comment being written (canvas.js: comments) -->
     <div id="thread" class="thread" role="dialog" aria-label="Comment" hidden></div>
 
