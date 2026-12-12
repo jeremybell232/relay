@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { freshDb, addUser } from "./pg.mjs";
-import { createFolder, deleteFolder, moveFolder, moveProject, organization, pinProject, renameFolder } from "../../../packages/server/src/folders.js";
+import { createFolder, deleteFolder, moveFolder, moveProject, hiddenProjects, hideProject, organization, pinProject, renameFolder } from "../../../packages/server/src/folders.js";
 import { duplicateProject, trashProject } from "../../../packages/server/src/project-files.js";
 
 async function setup() {
@@ -99,4 +99,25 @@ test("pins are your own, for any file you can open", async () => {
   assert.deepEqual([guest.pins, guest.folders, guest.folderOf], [[file], [], {}]);
   await pin(carol, false);
   assert.deepEqual((await see(carol)).pins, []);
+});
+
+test("a file shared with you can be removed from view, without losing it", async () => {
+  const { db, alice, bob, eve, gil, file } = await setup();
+  const hide = (userId, on = true) => db.tx((q) => hideProject(q, { projectId: file, userId, on }));
+  const role = async () => (await db.q("select project_role_of($1, $2) as role", [file, gil]))[0].role;
+  await hide(gil);
+  await hide(gil);
+  assert.deepEqual([await hiddenProjects(db.q, gil), await hiddenProjects(db.q, alice), await role()], [[file], [], "editor"]);
+  // Not a team's own files, nor ones you can't open.
+  await assert.rejects(hide(bob), { status: 404 });
+  await assert.rejects(hide(eve), { status: 404 });
+  // Nobody else can tell.
+  assert.equal((await db.as(alice, (q) => q("select * from hidden_files"))).length, 0);
+  await hide(gil, false);
+  assert.deepEqual(await hiddenProjects(db.q, gil), []);
+  // Taken off the file and shared with again: it shows.
+  await hide(gil);
+  await db.q("delete from project_members where user_id = $1", [gil]);
+  await db.q("insert into project_members (project_id, user_id, role) values ($1, $2, 'editor')", [file, gil]);
+  assert.deepEqual(await hiddenProjects(db.q, gil), []);
 });

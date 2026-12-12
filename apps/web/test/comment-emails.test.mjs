@@ -43,6 +43,7 @@ async function setup() {
     w.queue.push({ msg, opts });
   };
   w.run = async (user, ops) => {
+    await new Promise((r) => setTimeout(r, 2)); // comments are told apart by when they were written
     const r = await applyBatch(db, { projectId: file, userId: ids[user], role: "editor", ops: ops.map((o) => ({ opId: `o${w.n++}`, clientId: "t", ...o })) });
     assert.deepEqual(r.rejected, []);
     await emailNewComments(file, r.accepted, "https://relay.test");

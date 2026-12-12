@@ -10,7 +10,7 @@ import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { ago } from "@/lib/ago";
 import { avatarColor } from "@/lib/avatar-color";
-import { addAccount, createFolder, createProject, createTeam, deleteFileForever, deleteFolder, duplicateFile, moveFile, moveFolder, pinFile, renameFile, renameFolder, restoreFile, switchAccount, trashFile } from "./actions";
+import { addAccount, createFolder, createProject, createTeam, deleteFileForever, deleteFolder, duplicateFile, hideFile, moveFile, moveFolder, pinFile, renameFile, renameFolder, restoreFile, switchAccount, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
 export type DashTeam = { id: string; name: string; role: Role };
@@ -279,6 +279,9 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
   const restore = (p: DashProject) => now(`Restored “${nameOf(p)}”`, { [p.id]: { deletedAt: null } }, () => restoreFile(p.id));
   const remove = (p: DashProject) =>
     now(`Moved “${nameOf(p)}” to the trash`, { [p.id]: { deletedAt: new Date().toISOString() } }, () => trashFile(p.id), () => restore(p));
+  // A file shared with you: off this page, though you can still open it.
+  const hide = (p: DashProject) =>
+    now(`Removed “${nameOf(p)}” from view`, { [p.id]: { gone: true } }, () => hideFile(p.id, true), () => now(`“${nameOf(p)}” is back`, { [p.id]: { gone: false } }, () => hideFile(p.id, false)));
   const removeForever = (p: DashProject) => {
     setMenu(null);
     if (!confirm(`Delete “${nameOf(p)}” for good?\n\nIts snapshots, pages and annotations are deleted too. This can't be undone.`)) return;
@@ -729,7 +732,7 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
           </div>
         ) : !shown.length && !shownFolders.length ? (
           <div className="dash-empty">
-            <p>{query.trim() ? "Nothing matches your search." : inShared ? "Nothing is shared with you yet." : inTrash ? "The trash is empty. Files you delete wait here for 30 days before they're deleted for good." : here ? "This folder is empty. Create something in it, or move files here." : "No files yet."}</p>
+            <p>{query.trim() ? "Nothing matches your search." : inShared ? "No files shared with you." : inTrash ? "The trash is empty. Files you delete wait here for 30 days before they're deleted for good." : here ? "This folder is empty. Create something in it, or move files here." : "No files yet."}</p>
           </div>
         ) : layout === "grid" ? (<>
           {!!shownFolders.length && (
@@ -858,9 +861,15 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
               <button role="menuitem" disabled={!teamEditor(menu.p)} onClick={() => duplicate(menu.p)}>
                 Duplicate
               </button>
-              <button role="menuitem" className="danger" disabled={!teamEditor(menu.p)} onClick={() => remove(menu.p)}>
-                Delete
-              </button>
+              {menu.p.shared ? (
+                <button role="menuitem" onClick={() => hide(menu.p)}>
+                  Remove from view
+                </button>
+              ) : (
+                <button role="menuitem" className="danger" disabled={!teamEditor(menu.p)} onClick={() => remove(menu.p)}>
+                  Delete
+                </button>
+              )}
             </>
           )}
         </div>

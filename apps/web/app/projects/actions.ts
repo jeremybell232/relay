@@ -100,6 +100,8 @@ export const moveFolder = async (folderId: string, parentId: string | null) => a
 export const deleteFolder = async (folderId: string) => asUser((userId) => db.tx((q) => folders.deleteFolder(q, { folderId, userId })));
 export const moveFile = async (projectId: string, folderId: string | null) => asUser((userId) => db.tx((q) => folders.moveProject(q, { projectId, folderId, userId })));
 export const pinFile = async (projectId: string, on: boolean) => asUser((userId) => db.tx((q) => folders.pinProject(q, { projectId, userId, on: !!on })));
+// A file shared with you, off your projects page (you keep your access), or back on it.
+export const hideFile = async (projectId: string, on: boolean) => asUser((userId) => db.tx((q) => folders.hideProject(q, { projectId, userId, on: !!on })));
 
 // The account menu's "Comment emails" switch: whether you get emails about new
 // comments and replies (lib/comment-emails.ts).

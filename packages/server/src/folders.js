@@ -104,6 +104,21 @@ export async function pinProject(q, { projectId, userId, on }) {
 }
 
 /**
+ * Takes a file shared with the caller off their projects page, or puts it back. Their
+ * access stays. Only for files shared on their own: a team's files belong on its page.
+ */
+export async function hideProject(q, { projectId, userId, on }) {
+  if (!ID.test(String(projectId))) throw fail(404, "No such project");
+  if (!on) return void (await q("delete from hidden_files where user_id = $1 and project_id = $2", [userId, projectId]));
+  const [share] = await q("select 1 from project_members where project_id = $1 and user_id = $2", [projectId, userId]);
+  if (!share) throw fail(404, "That file isn't shared with you");
+  await q("insert into hidden_files (project_id, user_id) values ($1, $2) on conflict do nothing", [projectId, userId]);
+}
+
+/** The ids of files the caller has removed from view. */
+export const hiddenProjects = async (q, userId) => (await q("select project_id from hidden_files where user_id = $1", [userId])).map((r) => r.project_id);
+
+/**
  * For the projects page: the folders of teams the caller is in, which folder each file is
  * in ({ [projectId]: folderId }), and the caller's pins, oldest first.
  */

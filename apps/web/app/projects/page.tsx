@@ -4,7 +4,7 @@ import { supabaseForUser } from "@/lib/supabase/server";
 import { thumbsFor } from "@/lib/project-thumb";
 import { db } from "@/lib/db";
 import { invitesFor } from "@relay/server/sharing.js";
-import { organization } from "@relay/server/folders.js";
+import { hiddenProjects, organization } from "@relay/server/folders.js";
 import { Dashboard, type DashFolder, type DashInvite, type DashProject, type DashTeam } from "./dashboard";
 
 export default async function Projects() {
@@ -18,12 +18,13 @@ export default async function Projects() {
     supabase.from("profiles").select("name, comment_emails").eq("id", auth.user.id).maybeSingle(),
   ]);
   // Row-level security: files shared with you on their own come too, with their team's name.
-  const [thumbs, { data: shares }, { data: allTeams }, invites, org] = await Promise.all([
+  const [thumbs, { data: shares }, { data: allTeams }, invites, org, hidden] = await Promise.all([
     thumbsFor(supabase, projects || []),
     supabase.from("project_members").select("project_id, role").eq("user_id", auth.user.id),
     supabase.from("orgs").select("id, name"),
     invitesFor(db.q, auth.user.email),
     organization(db.q, auth.user.id),
+    hiddenProjects(db.q, auth.user.id).catch((): string[] => []),
   ]);
 
   const teams: DashTeam[] = (orgs || []).map((o: any) => ({ id: o.id, name: o.name, role: o.memberships[0]?.role }));
@@ -43,7 +44,7 @@ export default async function Projects() {
     deletedAt: p.deleted_at,
     thumb: thumbs.get(p.id) ?? null,
     folderId: org.folderOf[p.id] ?? null,
-  })).filter((p) => !(p.shared && p.deletedAt)); // a shared file in its team's trash is just gone
+  })).filter((p) => !(p.shared && (p.deletedAt || hidden.includes(p.id)))); // a shared file in its team's trash is just gone, and so is one you've removed from view
 
   const meta = auth.user.user_metadata || {};
   const name = profile?.name || meta.full_name || meta.name || auth.user.email?.split("@")[0] || "You";
