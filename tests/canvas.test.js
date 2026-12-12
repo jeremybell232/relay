@@ -352,7 +352,16 @@ test("annotate a whole frame by its name, and an image where you click", { skip 
     return (await savedDoc()).pages[0].annotations.find((x) => x.text === text).at;
   };
   const whole = await annotate(`.card[data-id="${a.id}"] header .label`, 4, 6, "On the frame");
-  assert.deepEqual([whole.snap, whole.path, whole.rel], [a.id, [], { x: 0, y: 0 }]);
+  assert.deepEqual([whole.snap, whole.path, whole.whole], [a.id, [], true]);
+  // Drawn at the middle of the frame's left side, its card centred on that.
+  const drawn = await page.eval((id) => {
+    const box = (el) => el.getBoundingClientRect();
+    const f = box(document.querySelector(`.card[data-id="${id}"] .frame`));
+    const pin = box(document.querySelector("#handles .pin-hit, #shapes .pin-hit, #ink .pin-hit"));
+    const note = box(document.querySelector("#notes .note"));
+    return { dx: pin.x + pin.width / 2 - f.x, dy: pin.y + pin.height / 2 - (f.y + f.height / 2), card: note.y + note.height / 2 - (f.y + f.height / 2), left: note.right < f.x };
+  }, a.id);
+  assert.ok(Math.abs(drawn.dx) < 1 && Math.abs(drawn.dy) < 1 && Math.abs(drawn.card) < 1 && drawn.left, JSON.stringify(drawn));
 
   await giveFiles("paste", [{ name: "Photo.png", w: 400, h: 300 }]);
   await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2 && !document.querySelector(".adding"));

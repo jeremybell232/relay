@@ -863,6 +863,9 @@ const walk = (d, path) => path.reduce((el, i) => el?.children[i], d.documentElem
 // box carries ("Button · Sign in"), else its tag with its id or first class.
 const describe = (el) => !el ? "Frame" : el.dataset?.label || el.localName + (el.id ? `#${el.id}` : el.classList?.[0] ? `.${el.classList[0]}` : "");
 
+// An annotation about the frame as a whole (not a spot on an image): it's drawn at the
+// middle of the frame's left side, wherever it was clicked. `whole`: an image, by its name.
+const onWholeFrame = (p) => !!p.snap && !p.path?.length && (!!p.whole || snaps.get(p.snap)?.kind !== "image");
 const wholeFrame = (snap) => ({ snap, path: [], el: null, label: snaps.get(snap)?.kind === "image" ? "Image" : "Frame" });
 
 // What's under the pointer: the whole frame when it's on the frame's name.
@@ -1016,8 +1019,9 @@ function layoutNotes(notes) {
       continue;
     }
     // The dot sits on the element's edge facing the annotation, at its vertical centre.
-    // (On the whole frame, it sits right where it was put.)
-    const b = a.at.path?.length ? anchorBox(a.at) : null;
+    // On a spot on an image, it sits right there.
+    const whole = onWholeFrame(a.at);
+    const b = whole || a.at.path?.length ? anchorBox(a.at) : null;
     const anchor = b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : resolve(a.at);
     // Whichever side of the frame the element is closer to.
     const side = b
@@ -1026,7 +1030,7 @@ function layoutNotes(notes) {
     const pin = b ? { x: side === "left" ? b.x : b.x + b.w, y: anchor.y } : anchor;
     const key = `${a.at.snap}|${side}`;
     if (!columns.has(key)) columns.set(key, []);
-    columns.get(key).push({ a, pin, h, w, at, meta, side });
+    columns.get(key).push({ a, pin, h, w, at, meta, side, whole });
   }
   for (const column of columns.values()) {
     // A card's dashed line runs straight across when the element's height falls within
@@ -1039,7 +1043,8 @@ function layoutNotes(notes) {
     for (const it of column) {
       it.lo = it.pin.y - it.h + inset;
       it.hi = it.pin.y - inset;
-      it.pref = Math.min(Math.max(it.pin.y - LINE_Y * k, it.lo), it.hi); // first text line level with the element
+      // The first text line level with the element; about the whole frame, the card's middle.
+      it.pref = Math.min(Math.max(it.pin.y - (it.whole ? it.h / 2 : LINE_Y * k), it.lo), it.hi);
     }
 
     // 1. Choose which cards can be straight: down the column, each takes the highest
@@ -1321,7 +1326,7 @@ function editNote(id) {
       select(null); // and puts the card down, like committing a comment in Figma
     }
   };
-  el.focus();
+  el.focus({ preventScroll: true });
   getSelection().selectAllChildren(el);
   getSelection().collapseToEnd();
   el.addEventListener(
@@ -1348,6 +1353,32 @@ function editNote(id) {
     },
     { once: true },
   );
+}
+
+// Slides the view just far enough to show an annotation's card.
+function revealNote(id) {
+  const p = notePos.get(id);
+  if (!p) return;
+  const z = camera.z;
+  const x = p.x * z + camera.x;
+  const y = p.y * z + camera.y;
+  const left = (sidebarShown() ? sidebar.offsetWidth : 0) + 24;
+  const bottom = viewport.clientHeight - 120; // clear of the toolbar
+  const dx = x < left ? left - x : Math.min(0, viewport.clientWidth - 24 - (x + p.w * z));
+  const dy = y < 24 ? 24 - y + (bottom - 24) / 3 : y + p.h * z > bottom ? (bottom * 2) / 3 - (y + p.h * z) : 0;
+  if (!dx && !dy) return;
+  const start = performance.now();
+  let done = 0;
+  const step = () => {
+    const t = reducedMotion() ? 1 : Math.min(1, (performance.now() - start) / 240);
+    const k = 1 - (1 - t) ** 3;
+    camera = panBy(camera, dx * (k - done), dy * (k - done));
+    done = k;
+    markMoving();
+    applyCamera();
+    if (t < 1) requestAnimationFrame(step);
+  };
+  step();
 }
 
 // ------------------------------------------------------------------ pointer input
@@ -1399,8 +1430,7 @@ viewport.addEventListener("pointerdown", (e) => {
   if (tool === "note") {
     // Annotations belong to elements; a click on empty canvas does nothing.
     const hit = targetAt(e);
-    // By its name: at the frame's top corner.
-    const at = hit?.byName ? { snap: hit.snap, path: [], dx: 0, dy: 0, label: hit.label, rel: { x: 0, y: 0 } } : anchorAt(start);
+    const at = hit?.byName ? { snap: hit.snap, path: [], whole: true, dx: 0, dy: 0, label: hit.label, rel: { x: 0, y: 0 } } : anchorAt(start);
     if (!at.snap) return;
     pushHistory();
     const a = { id: uid(), type: "note", at, text: "" };
@@ -1409,6 +1439,7 @@ viewport.addEventListener("pointerdown", (e) => {
     select(null); // a new card isn't selected: no blue ring while or after you write it
     selectInTree(at); // and its element is selected in the sidebar's HTML tree
     editNote(a.id);
+    revealNote(a.id); // its card may be behind the sidebar, or down a tall frame
     e.preventDefault();
     return;
   }
@@ -1755,7 +1786,7 @@ async function pasteAnnotation(target) {
   const at = doc.layout[target.snap];
   if (!b || !at) return showToast("That element isn't loaded yet");
   const label = target.label;
-  const point = (dx, dy) => ({ snap: target.snap, path: target.path, dx, dy, label, rel: { x: b.x + dx - at.x, y: b.y + dy - at.y } });
+  const point = (dx, dy) => ({ snap: target.snap, path: target.path, ...(target.byName ? { whole: true } : {}), dx, dy, label, rel: { x: b.x + dx - at.x, y: b.y + dy - at.y } });
   const src = c.annotation;
   // The middle of an element; on a whole frame, where you right-clicked.
   const mid = { x: b.w / 2, y: b.h / 2 };
