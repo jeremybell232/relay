@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { R } from "./mark";
 import s from "./landing.module.css";
 
 // The landing page as a small relay: frames you can drag, and a comment tool that works on
@@ -271,7 +270,3 @@ function Card({ t, x, y, width, onSay, onClose, onRemove }: { t: Thread; x: numb
     </div>
   );
 }
-
-export const Giant = ({ className }: { className?: string }) => (
-  <svg className={className} viewBox="317 384 532 505" aria-hidden="true"><path d={R} fill="currentColor" fillRule="evenodd" /></svg>
-);

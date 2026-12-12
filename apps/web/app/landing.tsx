@@ -1,7 +1,7 @@
 import { Schibsted_Grotesk } from "next/font/google";
 import Link from "next/link";
 import { Fragment } from "react";
-import { Board, Giant } from "./board";
+import { Board } from "./board";
 import { Mark } from "./mark";
 import s from "./landing.module.css";
 
@@ -124,7 +124,6 @@ export function Landing() {
         </main>
 
         <footer className={s.end}>
-          <Giant className={s.giant} />
           <div>
             <h2>Bring the five screens you argue about most</h2>
             <Link href={SIGN_UP} className={s.button}>Start a canvas</Link>
