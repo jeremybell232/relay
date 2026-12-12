@@ -1398,7 +1398,7 @@ viewport.addEventListener("pointerdown", (e) => {
   if (!hit) {
     const base = e.shiftKey ? new Set(selectedSnaps) : new Set();
     if (!e.shiftKey && (selection || selectedSnaps.size)) select(null);
-    gesture = { type: "marquee", start, screen, base, moved: false };
+    gesture = { type: "marquee", start, base, moved: false };
     return;
   }
 
@@ -1436,7 +1436,10 @@ viewport.addEventListener("pointerdown", (e) => {
   gesture = { type: "move", kind, id, last: start, before: snapshotState(), moved: false };
 });
 
-viewport.addEventListener("pointermove", (e) => {
+viewport.addEventListener("pointermove", dragTo);
+// Also called when the view scrolls or zooms under a held pointer: what you're holding
+// stays under it.
+function dragTo(e) {
   if (!gesture || gesture.type === "draw") {
     // Drawing tools highlight the element an annotation would attach to.
     if (tool === "comment" && !spaceDown) {
@@ -1470,7 +1473,8 @@ viewport.addEventListener("pointermove", (e) => {
   }
   const p = toWorld(e);
   if (gesture.type === "marquee") {
-    const s0 = gesture.screen;
+    // Where it started, on screen now (the view may have scrolled since).
+    const s0 = { x: gesture.start.x * camera.z + camera.x, y: gesture.start.y * camera.z + camera.y };
     const s1 = local(e);
     if (!gesture.moved && Math.hypot(s1.x - s0.x, s1.y - s0.y) < 3) return;
     gesture.moved = true;
@@ -1547,7 +1551,7 @@ viewport.addEventListener("pointermove", (e) => {
       renderInk();
     }
   }
-});
+}
 
 function endGesture() {
   if (!gesture) return;
@@ -2035,7 +2039,7 @@ viewport.addEventListener(
     e.preventDefault();
     const w = normalizeWheel(e, viewport.clientHeight);
     // Inside the live card, the wheel scrolls the frozen page instead of the canvas.
-    const live = liveCard && e.target.closest(".card.live");
+    const live = !gesture && liveCard && e.target.closest(".card.live");
     if (live && !w.isZoom) {
       scrollInside(live, e, w.dx / camera.z, w.dy / camera.z);
       return;
@@ -2046,6 +2050,7 @@ viewport.addEventListener(
     } else camera = panBy(camera, -w.dx, -w.dy);
     markMoving();
     applyCamera(); // redraws annotations (next frame) if the zoom changed
+    if (gesture) dragTo(e);
   },
   { passive: false },
 );
