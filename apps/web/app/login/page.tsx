@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { LoginForm, type Provider } from "./login-form";
 import { isAdding } from "@/lib/accounts";
@@ -27,8 +26,6 @@ export async function generateMetadata({ searchParams }: Props) {
   return { title: (await searchParams).mode === "signup" ? "Sign up · relay" : "Log in · relay" };
 }
 
-const icon = (d: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
-
 export default async function Login({ searchParams }: Props) {
   const { next, error, mode } = await searchParams;
   // Adding an account to the one you're signed in to (the account menu's "Add account").
@@ -38,21 +35,14 @@ export default async function Login({ searchParams }: Props) {
       <aside className="visual" aria-hidden="true">
         <Link className="brand" href="/" tabIndex={-1}><Mark /><span>relay</span></Link>
         <div className="stage">
-          <div className="card">
-            <div className="tabs">
-              <span className="tab on">{icon(<path d="M4 19.5V12a8 8 0 1 1 8 8H4.5z" />)}Comment</span>
-              <span className="tab">{icon(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>)}Copy for AI agent</span>
+          <div className="scene">
+            <div className="frames">
+              <figure><figcaption><b>Home</b>1280</figcaption><div className="pg desk"><i /><i /><i className="hit"><em className="pin">A</em></i><i /></div></figure>
+              <figure><figcaption>390</figcaption><div className="pg phone"><i /><i /><i /><i /></div></figure>
             </div>
-            <div className="card-body">
-              <p><b>Ana</b> commented on <b>Watch a demo</b>. The link further down says it’s 2 minutes, so say that here too.</p>
-              <div className="targets">
-                <span className="target on"><i />Home</span>
-                <span className="target"><i />Pricing</span>
-                <span className="target"><i />Sign up</span>
-                <span className="target"><i />Members</span>
-              </div>
-              <div className="progress"><span /></div>
-              <div className="progress-meta"><span>Comments resolved</span><span>5 / 8</span></div>
+            <div className="thread">
+              <p><em>A</em><span><b>Ana</b> The link further down says it’s 2 minutes. Say that here too.</span></p>
+              <p><em className="kit">K</em><span><b>Kit</b> Good call. Changing it.</span></p>
             </div>
           </div>
         </div>
