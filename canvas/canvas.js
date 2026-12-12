@@ -3679,12 +3679,13 @@ function avatar(id, cls = "avatar") {
   return el;
 }
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "always" });
-function ago(iso) {
+const rtfShort = new Intl.RelativeTimeFormat("en", { numeric: "always", style: "short" }); // "7 hr. ago", for previews
+function ago(iso, f = rtf) {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   if (!isFinite(s) || s < 45) return "just now";
   for (const [unit, n] of [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])
-    if (s >= n) return rtf.format(-Math.floor(s / n), unit);
-  return rtf.format(-1, "minute");
+    if (s >= n) return f.format(-Math.floor(s / n), unit);
+  return f.format(-1, "minute");
 }
 
 const threadOf = (id) => rep?.state.threads?.[id];
@@ -3740,7 +3741,7 @@ function renderComments() {
     const face = personOf(t.author);
     pin.setAttribute("aria-label", `Comment by ${face.name}${first ? `: ${first.text}` : ""}`);
     // The pin's face, and the preview it opens into on hover.
-    const when = first ? ago(first.createdAt) : "";
+    const when = first ? ago(first.createdAt, rtfShort) : "";
     const replies = Math.max(0, all.length - 1);
     const key = [face.name, face.color, first?.text, when, replies].join("\u0000");
     if (pin.dataset.key !== key) {

@@ -563,14 +563,18 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
   color: #fff; font: 500 14px/1 var(--font-sans); pointer-events: none;
 }
 .cpin.draft { background: var(--thread-blue); box-shadow: 0 2px 8px #0d99ff55; cursor: default; }
-.cpin-preview { display: none; width: 220px; padding: 5px 9px 7px 0; pointer-events: none; }
-.cpin:hover:not(.open):not(.draft) { z-index: 1; box-shadow: 0 4px 16px #00000040, 0 0 0 0.5px #0000001f; }
+/* The preview: one small text size throughout; the name is only a little heavier, the
+   time and reply count only lighter in colour. */
+.cpin-preview { display: none; flex: 1; min-width: 0; pointer-events: none; font: 400 12px/16px var(--font-sans); }
+.cpin:hover:not(.open):not(.draft) { z-index: 1; width: 240px; padding: 12px 16px 12px 12px; gap: 10px; box-shadow: 0 4px 16px #00000033, 0 0 0 0.5px #0000001f; }
+.cpin:hover:not(.open):not(.draft) .cpin-avatar { width: 24px; height: 24px; margin-top: 2px; font-size: 12px; }
 .cpin:hover:not(.open):not(.draft) .cpin-preview { display: block; animation: cpin-open 100ms ease both; }
 @keyframes cpin-open { from { opacity: 0; } }
-.cpin-meta { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
-.cpin-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.cpin-time, .cpin-replies { color: var(--thread-muted); font-size: 12px; }
-.cpin-text { margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; white-space: pre-line; }
+.cpin-meta { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; min-width: 0; }
+.cpin-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.cpin-time { flex: none; }
+.cpin-time, .cpin-replies { color: var(--thread-muted); }
+.cpin-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; white-space: pre-line; }
 .cpin-replies { display: block; margin-top: 4px; }
 
 /* The thread: a white card with a header (Comment, ⋯, Resolve, Close), the comments,
