@@ -524,8 +524,8 @@ function cardFor(meta) {
   if (meta.viewport) {
     const dims = el.querySelector(".dims");
     const image = meta.kind === "image";
-    dims.append(Object.assign(document.createElement("span"), { textContent: image ? "Screen" : "Viewport" }), ` ${meta.viewport.w} × ${meta.viewport.h}`);
-    dims.title = image ? `Screen size in points (the image is ${meta.image?.w} × ${meta.image?.h} pixels)` : "Browser window size when this was captured";
+    dims.append(Object.assign(document.createElement("span"), { textContent: image ? (meta.source ? "Screen" : "Image") : "Viewport" }), ` ${meta.viewport.w} × ${meta.viewport.h}`);
+    dims.title = image ? `Size on the canvas (the image is ${meta.image?.w} × ${meta.image?.h} pixels)` : "Browser window size when this was captured";
   }
   el.querySelector(".time").textContent = timeFmt.format(new Date(meta.createdAt));
   return el;
@@ -814,6 +814,7 @@ function renderCards() {
   for (const el of [...cardsEl.children]) {
     if (!seen.has(el.dataset.id) && !el.classList.contains("dup-ghost")) el.remove(); // deleted, or on another page
   }
+  for (const el of world.querySelectorAll(".adding")) el.hidden = el.dataset.page !== doc.page.id;
   // Nothing at all yet: how to add the toolbar.
   const empty = $("#empty");
   empty.hidden = seen.size > 0 || snaps.size > 0; // only before the first snapshot; an empty page is just blank
@@ -1822,6 +1823,7 @@ function copySnapshots(cut = false) {
   if (!c) return false;
   const ids = c.items.map((it) => it.id);
   writeClip(c);
+  navigator.clipboard?.writeText(ids.map((id) => snaps.get(id)?.label || snaps.get(id)?.title || "Untitled").join("\n")).catch(() => {});
   showToast(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 snapshot" : `${ids.length} snapshots`}`);
   if (cut) deleteSnapshots(ids, "cut");
   return true;
@@ -1892,6 +1894,212 @@ async function pasteSnapshots(from = null, offset = null, at = null) {
   save();
   if (!idMap.size) showToast("Nothing to paste");
 }
+
+// ------------------------------------------------------------------ images
+//
+// Drop image files on the canvas, or paste an image. Each becomes a snapshot holding just
+// that image (packages/core/src/image.js), so it moves, copies, takes comments and undoes
+// like any frame. A stand-in shows the image in its place while it uploads.
+
+const MAX_IMAGE = 15 * 1024 * 1024; // bytes; bigger ones are re-encoded (a snapshot holds 25 MB)
+const MAX_IMAGE_SIDE = 8000; // pixels
+const MAX_IMAGE_SHOWN = 2000; // canvas points: a phone photo shouldn't dwarf the frames around it
+const IMAGE_GAP = 80;
+const stored = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]); // the rest are redrawn as one of these
+const canAddImages = () => !NO_EDIT && loaded && !!store?.addSnapshot;
+
+const toBlob = (c, type, q) => new Promise((done) => c.toBlob(done, type, q));
+function drawImage(img, w, h, background) {
+  const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const ctx = c.getContext("2d");
+  if (background) (ctx.fillStyle = background), ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, w, h);
+  return c;
+}
+
+// Pixels per point: 2 for a Retina screenshot (macOS says so in the PNG) or a "@2x" file.
+function imageScale(bytes, name) {
+  const at = name.match(/@([234])x\.\w+$/i);
+  if (at) return Number(at[1]);
+  for (let i = 8; i + 21 <= bytes.length && bytes[0] === 0x89; ) {
+    const len = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+    const type = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
+    if (type === "IDAT") break;
+    if (type === "pHYs") {
+      const perMetre = ((bytes[i + 8] << 24) | (bytes[i + 9] << 16) | (bytes[i + 10] << 8) | bytes[i + 11]) >>> 0;
+      return bytes[i + 16] === 1 && Math.round((perMetre * 0.0254) / 72) === 2 ? 2 : 1;
+    }
+    i += 12 + len;
+  }
+  return 1;
+}
+
+// Reads an image file: what to show at once, and (from `make`) the snapshot to upload.
+async function readImage(file, name) {
+  const url = URL.createObjectURL(file);
+  const img = Object.assign(new Image(), { src: url });
+  try {
+    await img.decode();
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const pw = img.naturalWidth || 800; // an SVG may not say
+  const ph = img.naturalHeight || 600;
+  const scale = Math.max(imageScale(bytes, name), Math.max(pw, ph) / MAX_IMAGE_SHOWN);
+  const size = { w: Math.max(1, Math.round(pw / scale)), h: Math.max(1, Math.round(ph / scale)) };
+  async function make() {
+    const title = name.replace(/\.\w+$/, "").replace(/@[234]x$/i, "") || "Image";
+    const type = core.imageSize(bytes)?.mime;
+    const big = bytes.length > MAX_IMAGE || Math.max(pw, ph) > MAX_IMAGE_SIDE;
+    // A photo's hidden details (where it was taken, which way up it is) aren't kept: it's
+    // redrawn the way it looks, without them.
+    const exif = type === "image/jpeg" && new TextDecoder("latin1").decode(bytes.subarray(0, 65536)).includes("Exif\0");
+    let data = bytes;
+    let dataScale = scale;
+    if (!stored.has(type) || big || exif) {
+      const svg = !type && /svg/.test(file.type);
+      const k = Math.min(svg ? 2 : 1, MAX_IMAGE_SIDE / Math.max(pw, ph));
+      const c = drawImage(img, Math.max(1, Math.round(pw * k)), Math.max(1, Math.round(ph * k)));
+      const blob = exif && !big ? await toBlob(c, "image/jpeg", 0.95) : svg ? await toBlob(c, "image/png") : await toBlob(c, "image/webp", 0.92);
+      data = new Uint8Array(await blob.arrayBuffer());
+      if (data.length > MAX_IMAGE) throw new Error("too big");
+      dataScale = scale * k;
+    }
+    const { html, meta } = core.imageSnapshot({ bytes: data, scale: dataScale, title });
+    // Its picture, for when it's small on screen. Safari can't write WebP: the cloud takes it then.
+    const pic = await toBlob(drawImage(img, meta.viewport.w, meta.viewport.h, "#fff"), "image/webp", 0.9);
+    return { html, meta, picture: pic?.type === "image/webp" ? pic : null };
+  }
+  return { url, size, make, done: () => URL.revokeObjectURL(url) };
+}
+
+let addingImages = 0;
+addEventListener("beforeunload", (e) => addingImages && e.preventDefault()); // still uploading
+
+// at: the world point to centre them on; otherwise the middle of what you're looking at.
+async function addImages(files, at = null) {
+  if (!canAddImages() || !files.length) return;
+  const pageId = doc.page.id;
+  if (!at) {
+    const side = sidebarShown() ? sidebar.offsetWidth : 0;
+    at = screenToWorld(camera, side + (viewport.clientWidth - side) / 2, viewport.clientHeight / 2);
+  }
+  addingImages++;
+  let failed = 0;
+  const items = [];
+  try {
+    const read = await Promise.all(files.map(({ file, name }) => readImage(file, name).catch((e) => (console.warn("[relay] couldn't read an image", e), null))));
+    for (const it of read) it ? items.push(it) : failed++;
+    // Side by side, the row centred on the point.
+    const width = items.reduce((w, it) => w + it.size.w, 0) + IMAGE_GAP * (items.length - 1);
+    const top = at.y - Math.max(0, ...items.map((it) => it.size.h)) / 2;
+    let x = at.x - width / 2;
+    for (const it of items) {
+      it.at = { x: Math.round(x), y: Math.round(top) };
+      x += it.size.w + IMAGE_GAP;
+      it.id = `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0")}`;
+      it.ghost = Object.assign(document.createElement("div"), { className: "adding" });
+      it.ghost.dataset.page = pageId;
+      it.ghost.hidden = pageId !== doc.page.id;
+      Object.assign(it.ghost.style, { transform: `translate(${it.at.x}px, ${it.at.y + HEADER}px)`, width: `${it.size.w}px`, height: `${it.size.h}px` });
+      it.ghost.append(Object.assign(new Image(), { src: it.url, alt: "", draggable: false }));
+      cardsEl.after(it.ghost);
+    }
+    // Upload them all, then put them on the canvas together, as one undo step.
+    await Promise.all(items.map(async (it) => {
+      try {
+        const { html, meta, picture } = await it.make();
+        it.create = await store.addSnapshot({ id: it.id, html, meta, picture });
+      } catch (e) {
+        console.warn("[relay] couldn't add an image", e);
+        failed++;
+      }
+    }));
+    const ready = items.filter((it) => it.create);
+    const page = doc.pages.find((p) => p.id === pageId) || doc.page;
+    if (ready.length) {
+      pushHistory();
+      for (const it of ready) {
+        recordFx({ type: "create", id: it.id });
+        page.layout[it.id] = it.at;
+      }
+      // Where they go is saved before they exist, so nobody else's canvas places them.
+      flush();
+      for (let i = 0; i < 60 && (sending || outbox.length); i++) await new Promise((r) => setTimeout(r, 50));
+      const metas = await Promise.all(ready.map((it) => it.create().catch((e) => (console.warn("[relay] couldn't add an image", e), null))));
+      metas.forEach((meta, i) => {
+        if (meta) return snaps.set(meta.id, meta);
+        failed++;
+        for (const p of doc.pages) delete p.layout[ready[i].id];
+      });
+      const ids = metas.filter(Boolean).map((m) => m.id);
+      if (ids.length && doc.page.id === pageId && !gesture && !editingNote) selectSnaps(ids);
+      render();
+      save();
+      // The stand-ins stay until the real ones have drawn.
+      await Promise.race([
+        new Promise((r) => setTimeout(r, 3000)),
+        Promise.all(ids.map(async (id) => {
+          for (;;) {
+            const card = cardsEl.querySelector(`.card[data-id="${id}"]`);
+            const img = card?.querySelector("img.preview");
+            if (!card || (img?.complete && img.naturalWidth) || card.querySelector("iframe")?.contentDocument?.images[0]?.complete) return;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        })),
+      ]);
+    }
+  } finally {
+    addingImages--;
+    for (const it of items) it.ghost?.remove(), it.done();
+    if (failed) showToast(failed === 1 ? "Couldn't add that image" : `Couldn't add ${failed} images`);
+  }
+}
+
+const isFileDrag = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+const imagesIn = (data) => [...(data?.files || [])].filter((f) => f.type.startsWith("image/"));
+let dropTimer;
+addEventListener("dragover", (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); // or the browser would open the file in place of the canvas
+  const ok = canAddImages();
+  e.dataTransfer.dropEffect = ok ? "copy" : "none";
+  if (!ok) return;
+  viewport.classList.add("dropping");
+  clearTimeout(dropTimer);
+  dropTimer = setTimeout(() => viewport.classList.remove("dropping"), 200); // dragover repeats while they're over the page
+});
+addEventListener("drop", (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  clearTimeout(dropTimer);
+  viewport.classList.remove("dropping");
+  if (!canAddImages()) return;
+  const files = imagesIn(e.dataTransfer);
+  if (!files.length) return showToast("Only images can be dropped here");
+  addImages(files.map((file) => ({ file, name: file.name })), viewport.contains(e.target) ? toWorld(e) : null);
+});
+
+// ⌘V: an image on the system clipboard, or else the frames copied here. Copying frames
+// also puts their names on the system clipboard, so whichever was copied last is pasted.
+let pasteTimer;
+addEventListener("paste", (e) => {
+  clearTimeout(pasteTimer);
+  if (NO_EDIT || e.target.closest?.("[contenteditable=true], input, textarea")) return;
+  const files = imagesIn(e.clipboardData);
+  if (files.length && canAddImages()) {
+    e.preventDefault();
+    // A copied picture (not a file) always arrives as "image.png".
+    return addImages(files.map((file) => ({ file, name: file.name === "image.png" ? "Pasted image.png" : file.name })));
+  }
+  if (readClip()?.items?.length) {
+    e.preventDefault();
+    pasteSnapshots();
+  }
+});
 
 // Deleting a snapshot moves it to the trash; undo restores it.
 function deleteSnapshots(ids, why = "delete") {
@@ -2293,9 +2501,11 @@ addEventListener("keydown", (e) => {
   if (mod && !e.shiftKey && !e.altKey && ["c", "x", "v"].includes(e.key.toLowerCase())) {
     const k = e.key.toLowerCase();
     if (k === "v") {
-      if (!readClip()?.items?.length) return;
-      e.preventDefault();
-      return pasteSnapshots();
+      // The paste event decides what (an image, or copied frames); it follows at once. If
+      // the browser sends none, paste the frames.
+      clearTimeout(pasteTimer);
+      if (readClip()?.items?.length) pasteTimer = setTimeout(pasteSnapshots, 80);
+      return;
     }
     if (selectedSnaps.size && copySnapshots(k === "x")) e.preventDefault();
     return;

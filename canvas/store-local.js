@@ -12,6 +12,8 @@
 //   subscribe(handlers)           → unsubscribe; handlers: ops(entries), snapshot(meta),
 //                                   restored(meta), updated(meta), deleted({id}), off(), reconnect()
 //   trash(id, why, opts)  restore(id) → meta|null  duplicate(id) → meta|null  rename(id, label) → meta|null
+//   addSnapshot({ id, html, meta, picture }) → uploads it; resolves to create() → meta,
+//                                   which puts it on everyone's canvas (no store.addSnapshot: can't add images)
 //   info()                        → { name?, root? }        shown in the panel header
 //   snapshotUrl(id)  pictureUrl(meta)  toolbarSnippet()
 
@@ -59,6 +61,11 @@ export function localStore(base = "") {
     restore: (id) => post(`/api/snapshots/${encodeURIComponent(id)}/restore`).then(json, () => null),
     duplicate: (id) => post(`/api/snapshots/${encodeURIComponent(id)}/duplicate`).then(json, () => null),
     rename: (id, label) => post(`/api/snapshots/${encodeURIComponent(id)}`, { label }, { method: "PATCH" }).then(json, () => null),
+    addSnapshot: async ({ id, html, meta }) => async () => {
+      const res = await post("/api/snapshots", { id, quiet: true, html, meta });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
     info: () => fetch(base + "/api/info").then(json, () => null),
     snapshotUrl: (id) => `${base}/snaps/${id}.html`,
     pictureUrl: (meta) => `${base}/snaps/${meta.id}.webp?v=${meta.preview.v}`,

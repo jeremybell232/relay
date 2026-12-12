@@ -524,6 +524,14 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 }
 @keyframes load-breathe { from { opacity: 0.45; } }
 
+/* An image on its way to the canvas, in its place; and the canvas while files are over it. */
+.adding { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--card); animation: adding 900ms ease-in-out infinite alternate; }
+.adding[hidden] { display: none; }
+.adding img { display: block; width: 100%; height: 100%; }
+@keyframes adding { from { opacity: 0.75; } to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .adding { animation: none; opacity: 0.6; } }
+#viewport.dropping::after { content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none; box-shadow: inset 0 0 0 2px var(--figma-blue); }
+
 /* ⌥-drag (Alt-drag) to copy: the originals' stand-ins stay put while the copies move. */
 #viewport.copying, #viewport.copying * { cursor: copy !important; }
 .card.dup-ghost { pointer-events: none; }

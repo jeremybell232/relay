@@ -21,7 +21,8 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const body = await req.json();
   await verifyHtml(orgId, body.html_sha);
   const meta = await insertSnapshot(id, userId, body);
-  await broadcast(id, "snapshot", meta);
+  // quiet: added on a canvas (an image), so other open canvases show it without jumping to it.
+  await broadcast(id, body.quiet ? "restored" : "snapshot", meta);
   if (!body.picture_sha) await queuePicture(id, meta.id);
   return NextResponse.json(meta, { status: 201 });
 });

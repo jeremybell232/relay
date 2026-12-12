@@ -552,7 +552,9 @@ async function handle(req, res) {
       }
     }
     if (typeof html !== "string" || !meta) return send(res, 400, { error: "Expected { html, meta } or { image, meta }" });
-    const id = newId();
+    // An image dropped on the canvas comes with its id: the canvas has its place ready.
+    const given = typeof body.id === "string" && body.id.length <= 64 && ID_RE.test(body.id) && !(await fs.stat(path.join(SNAPS, `${body.id}.json`)).catch(() => null));
+    const id = given ? body.id : newId();
     const record = {
       id,
       url: String(meta.url || ""),
@@ -580,7 +582,7 @@ async function handle(req, res) {
     }
     await fs.writeFile(path.join(SNAPS, `${id}.html`), html);
     await fs.writeFile(path.join(SNAPS, `${id}.json`), JSON.stringify(record, null, 2));
-    broadcast("snapshot", record);
+    broadcast(body.quiet ? "restored" : "snapshot", record); // quiet: no jumping to it
     queuePreview(id, true);
     refreshStaticCanvas();
     console.log(`  ◉ ${id}  ${record.label || record.title || record.url}`);

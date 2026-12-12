@@ -94,6 +94,31 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     restore: (id: string) => call(`/snapshots/${encodeURIComponent(id)}/restore`).then(json, () => null),
     duplicate: (id: string) => call(`/snapshots/${encodeURIComponent(id)}/duplicate`).then(json, () => null),
     rename: (id: string, label: string) => call(`/snapshots/${encodeURIComponent(id)}`, "PATCH", { label }).then(json, () => null),
+    // A new snapshot made here (an image): its files go straight to storage, then create()
+    // puts it on everyone's canvas.
+    async addSnapshot({ id, html, meta, picture }: { id: string; html: string; meta: any; picture: Blob | null }) {
+      const page = new TextEncoder().encode(html);
+      const pic = picture && new Uint8Array(await picture.arrayBuffer());
+      const sha = async (b: Uint8Array<ArrayBuffer>) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", b)), (x) => x.toString(16).padStart(2, "0")).join("");
+      const html_sha = await sha(page);
+      const picture_sha = pic ? await sha(pic) : null;
+      const res = await call("/snapshots/prepare", "POST", { html_sha, picture_sha });
+      const { uploads, error } = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(error || `HTTP ${res.status}`);
+      const put = async (up: { signedUrl: string } | undefined, body: Uint8Array<ArrayBuffer> | null, type: string) => {
+        if (!up || !body) return; // the team already has this file
+        const sent = await fetch(up.signedUrl, { method: "PUT", headers: { "content-type": type }, body });
+        if (!sent.ok) throw new Error(`Upload failed (${sent.status})`);
+      };
+      await Promise.all([put(uploads.html, page, "text/html; charset=utf-8"), put(uploads.webp, pic, "image/webp")]);
+      const { w, h } = meta.viewport;
+      return async () => {
+        const made = await call("/snapshots", "POST", { id, quiet: true, meta: { ...meta, pageHeight: h, ...(pic ? { preview: { w, h, r: 2 } } : {}) }, html_sha, picture_sha });
+        const body = await made.json().catch(() => ({}));
+        if (!made.ok) throw new Error(body.error || `HTTP ${made.status}`);
+        return body;
+      };
+    },
     info: async () => info,
     // Click the project's name in the panel header to rename it.
     renameProject: async (name: string) => {

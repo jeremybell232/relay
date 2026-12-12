@@ -100,6 +100,56 @@ test("copy and paste makes a new snapshot", { skip }, async () => {
   assert.equal((await serverIds()).length, 2);
 });
 
+// Drops (or pastes) made-up image files, the way the browser hands them over.
+const giveFiles = (how, files, at = { x: 700, y: 400 }) =>
+  page.eval(async (how, files, at) => {
+    const data = new DataTransfer();
+    for (const f of files) {
+      const c = Object.assign(document.createElement("canvas"), { width: f.w, height: f.h });
+      c.getContext("2d").fillRect(0, 0, f.w, f.h);
+      const blob = f.text ? new Blob([f.text]) : await new Promise((r) => c.toBlob(r, "image/png"));
+      data.items.add(new File([blob], f.name, { type: f.type || "image/png" }));
+    }
+    const el = how === "paste" ? document.body : document.querySelector("#viewport");
+    el.dispatchEvent(how === "paste" ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent("drop", { dataTransfer: data, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+  }, how, files, at);
+
+test("images: drop several, undo and redo them together", { skip }, async () => {
+  await fresh();
+  await giveFiles("drop", [{ name: "One.png", w: 300, h: 200 }, { name: "Two@2x.png", w: 400, h: 200 }, { name: "notes.txt", type: "text/plain", text: "hi" }]);
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2);
+  await settle();
+  const metas = (await r.api("GET", "/api/snapshots")).json;
+  assert.deepEqual(metas.map((m) => [m.title, m.kind, m.viewport.w, m.viewport.h]).sort(), [["One", "image", 300, 200], ["Two", "image", 200, 100]]);
+  const { layout } = (await savedDoc()).pages[0];
+  const [one, two] = ["One", "Two"].map((t) => layout[metas.find((m) => m.title === t).id]);
+  assert.equal(two.x - one.x, 380); // side by side
+  assert.equal(two.y, one.y);
+  await page.waitFor(() => !document.querySelector(".adding"));
+  await page.key("z", { meta: true });
+  await page.waitFor(() => !document.querySelector("#cards .card"));
+  await settle();
+  assert.deepEqual(await serverIds(), []);
+  await page.key("z", { meta: true, shift: true });
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2);
+  await settle();
+  assert.deepEqual((await savedDoc()).pages[0].layout, layout);
+  assert.deepEqual(page.errors, []);
+});
+
+test("images: paste one; SVGs are drawn, broken files refused", { skip }, async () => {
+  await fresh();
+  await giveFiles("paste", [{ name: "image.png", w: 120, h: 80 }]);
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 1);
+  await giveFiles("paste", [{ name: "logo.svg", type: "image/svg+xml", text: '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="40"><script>1</script><rect width="50" height="40"/></svg>' }]);
+  await page.waitFor(() => document.querySelectorAll("#cards .card").length === 2);
+  await giveFiles("paste", [{ name: "bad.png", text: "not an image" }]);
+  await page.waitFor(() => /Couldn't add that image/.test(document.querySelector("#toast").textContent));
+  await settle();
+  const metas = (await r.api("GET", "/api/snapshots")).json;
+  assert.deepEqual(metas.map((m) => [m.title, m.viewport.w, m.image.mime]).sort(), [["Pasted image", 120, "image/png"], ["logo", 50, "image/png"]]);
+});
+
 test("pages: add from the sidebar, and from the toolbar while open", { skip }, async () => {
   await fresh();
   await page.eval(() => document.querySelector("#add-page").click());
