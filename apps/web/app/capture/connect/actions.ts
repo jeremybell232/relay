@@ -5,7 +5,7 @@ import { canEdit, projectRole } from "@/lib/access";
 import { createProject } from "@/app/projects/actions";
 import { cleanOrigin, createCaptureToken } from "@relay/server/capture-tokens.js";
 
-// "New project" in the window: an empty file at the top of a team's files.
+// "New file" in the window: an empty file at the top of a team's files.
 export async function newProject(org: string, name: string): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   const form = new FormData();
   form.set("org", String(org));
@@ -15,7 +15,7 @@ export async function newProject(org: string, name: string): Promise<{ ok: true;
     return id ? { ok: true, id } : { ok: false, error: "Give it a name." };
   } catch (e) {
     console.error(e);
-    return { ok: false, error: "Couldn't make the project. Try again." };
+    return { ok: false, error: "Couldn't make the file. Try again." };
   }
 }
 

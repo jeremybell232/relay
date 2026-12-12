@@ -23,7 +23,7 @@ declare const chrome: any;
 //
 // The projects look as they do on the projects page: cards, latest first, with search,
 // and a first card that makes a new one.
-export function ConnectForm({ origin, extension, projects: saved, teams, initial, email }: { origin: string; extension: boolean; projects: Project[]; teams: Team[]; initial: string | null; email: string }) {
+export function ConnectForm({ origin, extension, projects: saved, teams, initial }: { origin: string; extension: boolean; projects: Project[]; teams: Team[]; initial: string | null }) {
   const [projects, setProjects] = useState(saved);
   const [picked, setPicked] = useState<string | null>(initial ?? saved[0]?.id ?? null);
   const [query, setQuery] = useState("");
@@ -31,7 +31,7 @@ export function ConnectForm({ origin, extension, projects: saved, teams, initial
     const q = query.trim().toLowerCase();
     return q ? projects.filter((p) => [p.name, p.team, p.folder].some((t) => t?.toLowerCase().includes(q))) : projects;
   }, [projects, query]);
-  // New project: its card turns into a name field, and a team if you have several.
+  // New file: its card turns into a name field, and a team if you have several.
   const [naming, setNaming] = useState(!saved.length && !!teams.length);
   const [name, setName] = useState("");
   const [team, setTeam] = useState((teams.find((t) => t.id === saved.find((p) => p.id === (initial ?? saved[0]?.id))?.teamId) ?? teams[0])?.id ?? "");
@@ -42,7 +42,7 @@ export function ConnectForm({ origin, extension, projects: saved, teams, initial
     if (!clean || making) return;
     setMaking(true);
     setMakeError(null);
-    const made = await newProject(team, clean).catch(() => ({ ok: false as const, error: "Couldn't make the project. Try again." }));
+    const made = await newProject(team, clean).catch(() => ({ ok: false as const, error: "Couldn't make the file. Try again." }));
     setMaking(false);
     if (!made.ok) return setMakeError(made.error);
     setProjects((all) => [{ id: made.id, name: clean, teamId: team, team: teams.find((t) => t.id === team)?.name ?? "", folder: null, updatedAt: new Date().toISOString(), thumb: null }, ...all]);
@@ -96,9 +96,9 @@ export function ConnectForm({ origin, extension, projects: saved, teams, initial
       <input type="hidden" name="project" value={picked ?? ""} />
       <header className="connect-head">
         <div>
-          <h1>Connect relay</h1>
+          <h1>Choose project</h1>
           <p>
-            {extension ? <>Choose where the <b>browser extension</b> adds your snapshots</> : <>Choose where snapshots of <b>{host}</b> go</>}
+            {extension ? "Your snapshots from the browser extension go here" : <>Snapshots of <b>{host}</b> go here</>}
           </p>
         </div>
         {projects.length > 0 && (
@@ -113,45 +113,49 @@ export function ConnectForm({ origin, extension, projects: saved, teams, initial
         <div className="dash-grid" role="radiogroup" aria-label="Project">
           {!query.trim() &&
             (naming ? (
-              <div className="dash-card connect-new naming">
-                <input
-                  autoFocus
-                  value={name}
-                  maxLength={120}
-                  placeholder="Project name"
-                  aria-label="Project name"
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.preventDefault(), make());
-                    if (e.key === "Escape") setNaming(false);
-                  }}
-                />
-                {teams.length > 1 && (
-                  <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team">
-                    {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                )}
-                {makeError && <p className="connect-error">{makeError}</p>}
-                <div className="connect-new-buttons">
-                  <button type="button" onClick={() => setNaming(false)}>Cancel</button>
-                  <button type="button" className="primary" disabled={!name.trim() || making} onClick={make}>{making ? "Creating…" : "Create"}</button>
+              // In place: the name where a card's name goes, the rest where its preview does.
+              <div className="dash-card connect-new naming" onBlur={(e) => !name.trim() && projects.length > 0 && !e.currentTarget.contains(e.relatedTarget) && setNaming(false)}>
+                <div className="dash-card-text">
+                  <input
+                    autoFocus
+                    value={name}
+                    maxLength={120}
+                    placeholder="File name"
+                    aria-label="File name"
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.preventDefault(), make());
+                      if (e.key === "Escape") (setNaming(false), setName(""));
+                    }}
+                  />
+                </div>
+                <div className="connect-new-area">
+                  {teams.length > 1 && (
+                    <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team">
+                      {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  )}
+                  <button type="button" disabled={!name.trim() || making} onClick={make}>{making ? "Creating…" : "Create"}</button>
                 </div>
               </div>
             ) : teams.length ? (
               <button type="button" className="dash-card connect-new" onClick={() => setNaming(true)}>
-                <Icon d="M5 12h14M12 5v14" size={16} />
-                New project
+                <span className="dash-card-text">
+                  <span className="dash-card-name">New file</span>
+                  <span className="dash-card-when">Start empty</span>
+                </span>
+                <span className="connect-new-area"><Icon d="M5 12h14M12 5v14" size={18} /></span>
               </button>
             ) : null)}
           {shown.map((p) => (
-            <label key={p.id} className={`dash-card${picked === p.id ? " menu-open" : ""}`}>
-              <input type="radio" checked={picked === p.id} onChange={() => setPicked(p.id)} />
+            <label key={p.id} className={`dash-card${picked === p.id && !naming ? " menu-open" : ""}`}>
+              <input type="radio" checked={picked === p.id && !naming} onChange={() => (setPicked(p.id), setNaming(false))} />
               <div className="dash-card-text">
                 <div className="dash-card-name">{p.name}</div>
                 <div className="dash-card-when" suppressHydrationWarning>{[`Edited ${ago(p.updatedAt)}`, p.folder, many && p.team].filter(Boolean).join(" · ")}</div>
               </div>
               <Preview thumb={p.thumb} />
-              {picked === p.id && <span className="connect-check"><Icon d="M20 6 9 17l-5-5" size={12} /></span>}
+              {picked === p.id && !naming && <span className="connect-check"><Icon d="M20 6 9 17l-5-5" size={12} /></span>}
             </label>
           ))}
         </div>
@@ -163,17 +167,7 @@ export function ConnectForm({ origin, extension, projects: saved, teams, initial
       </div>
 
       <footer className="connect-foot">
-        <p>
-          {result && !result.ok ? (
-            <span className="connect-error">{result.error}</span>
-          ) : (
-            <>
-              {extension ? "Lasts 30 days." : `Lasts 12 hours, on ${host} only.`} The project's team sees your snaps.
-              <br />
-              Signed in as {email}
-            </>
-          )}
-        </p>
+        <p className="connect-error" role="alert">{makeError || (result && !result.ok ? result.error : "")}</p>
         <button type="button" onClick={cancel}>Cancel</button>
         <button className="primary" disabled={pending || !picked || hidden || naming}>{pending ? "Connecting…" : "Connect"}</button>
       </footer>

@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { organization } from "@relay/server/folders.js";
 import { ConnectForm } from "./connect-form";
 
-export const metadata = { title: "Connect relay" };
+export const metadata = { title: "Choose project · relay" };
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -57,5 +57,5 @@ export default async function Connect({ searchParams }: Props) {
   // Teams you can make a project in.
   const teams = (orgs || []).filter((o) => edits(memberships?.find((m) => m.org_id === o.id)?.role)).map((o) => ({ id: o.id, name: o.name }));
 
-  return <ConnectForm origin={origin} extension={isExtension(origin)} projects={projects} teams={teams} initial={projects.some((p) => p.id === wanted) ? wanted : null} email={auth.user.email || ""} />;
+  return <ConnectForm origin={origin} extension={isExtension(origin)} projects={projects} teams={teams} initial={projects.some((p) => p.id === wanted) ? wanted : null} />;
 }
