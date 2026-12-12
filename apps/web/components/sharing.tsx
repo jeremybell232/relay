@@ -598,10 +598,26 @@ export function prefetchTeam(orgId: string) {
   if (!teamCache.has(orgId)) fetchTeam(orgId).catch(() => {});
 }
 
-export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; teamName?: string; onChanged: () => void }) {
+// The Settings page's heading and tabs: the team's, then your own account.
+export type SettingsTab = "members" | "settings" | "account";
+export function SettingsHead({ team, tab, onTab }: { team?: string; tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
+  const tabs: [SettingsTab, string][] = [["members", "Members"], ["settings", "Settings"], ["account", "Account"]];
+  return (
+    <header className="tset-head">
+      <h1>{tab === "account" ? "Your account" : team ? `${team} settings` : "Team settings"}</h1>
+      <nav className="tset-tabs" role="tablist">
+        {tabs.filter(([id]) => team || id === "account").map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => onTab(id)}>{label}</button>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+// The team's tabs, under SettingsHead.
+export function TeamSettings({ orgId, teamName, tab, onChanged }: { orgId: string; teamName?: string; tab: "members" | "settings"; onChanged: () => void }) {
   const [data, setData] = useState<TeamData | null>(() => teamCache.get(orgId) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"members" | "settings">("members");
   const [inviting, setInviting] = useState(false);
   const [query, setQuery] = useState<string | null>(null); // null: the search is closed
   const [name, setName] = useState(() => teamCache.get(orgId)?.team ?? teamName ?? "");
@@ -629,15 +645,7 @@ export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; te
 
   if (!data)
     return (
-      <div className="tset" aria-busy="true">
-        <header className="tset-head">
-          <h1>{teamName ? `${teamName} settings` : "Team settings"}</h1>
-          <nav className="tset-tabs" role="tablist">
-            <button role="tab" aria-selected className="on">Members</button>
-            <button role="tab" aria-selected={false} disabled>Settings</button>
-          </nav>
-        </header>
-        <div className="tset-body">
+        <div className="tset-body" aria-busy="true">
           {error ? (
             <p className="share-error">{error}</p>
           ) : (
@@ -654,7 +662,6 @@ export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; te
             </div>
           )}
         </div>
-      </div>
     );
 
   const owner = data.role === "owner";
@@ -694,14 +701,7 @@ export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; te
   };
 
   return (
-    <div className="tset">
-      <header className="tset-head">
-        <h1>{data.team} settings</h1>
-        <nav className="tset-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "members"} className={tab === "members" ? "on" : ""} onClick={() => setTab("members")}>Members</button>
-          <button role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>Settings</button>
-        </nav>
-      </header>
+    <>
       <div className="tset-body">
         {error && <p className="share-error">{error}</p>}
         {tab === "members" ? (
@@ -844,6 +844,6 @@ export function TeamSettings({ orgId, teamName, onChanged }: { orgId: string; te
           onClose={() => (setInviting(false), load())}
         />
       )}
-    </div>
+    </>
   );
 }

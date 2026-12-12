@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
-import { MembersDialog, ShareDialog, TeamSettings, prefetchTeam } from "@/components/sharing";
+import { MembersDialog, SettingsHead, ShareDialog, TeamSettings, prefetchTeam, type SettingsTab } from "@/components/sharing";
+import { AccountSettings, type Account } from "@/components/account-settings";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
 import { avatarColor } from "@/lib/avatar-color";
-import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, setCommentEmails, setMyName, signOut, trashFile } from "./actions";
+import { createProject, createTeam, deleteFileForever, duplicateFile, renameFile, restoreFile, trashFile } from "./actions";
 
 export type Role = "owner" | "admin" | "editor" | "commenter";
 export type DashTeam = { id: string; name: string; role: Role };
@@ -71,20 +72,8 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   useEffect(() => setPicked((p) => p ?? localStorage.getItem("relay:team")), []);
   const [addingTeam, setAddingTeam] = useState(false);
   const teamPick = useRef<HTMLDetailsElement>(null);
-  const [commentEmails, setCommentEmailsOn] = useState(user.commentEmails);
-  // Your name: edited in the account menu.
-  const [myName, setMyNameTo] = useState(user.name);
-  const [naming, setNaming] = useState(false);
-  const saveName = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const was = myName;
-    const next = String(new FormData(e.currentTarget).get("name") || "").trim();
-    closeMenus();
-    if (!next || next === was) return;
-    setMyNameTo(next);
-    const failed = () => (setMyNameTo(was), say("Couldn't save your name"));
-    setMyName(next).then((saved) => (saved ? setMyNameTo(saved) : failed()), failed);
-  };
+  const [account, setAccount] = useState<Account>(user);
+  const [tab, setTab] = useState<SettingsTab>("members");
   const closeMenus = () => document.querySelectorAll<HTMLDetailsElement>(".dash-side details[open]").forEach((d) => (d.open = false));
   // The sidebar's menus close when you click elsewhere or press Escape.
   useEffect(() => {
@@ -250,6 +239,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
     if (params.has("shared")) setView("shared");
     const settings = params.get("settings");
     if (settings && teams.some((t) => t.id === settings)) (setView("settings"), setPicked(settings));
+    if (params.has("account")) (setView("settings"), setTab("account"));
     if (localStorage.getItem("relay:dash-layout") === "list") setLayout("list");
   }, [teams]);
   const go = (v: string) => {
@@ -260,8 +250,15 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   // A team's settings page (members, name, file access), for the team in the sidebar.
   const openSettings = (id: string) => {
     pickTeam(id);
+    setTab("members");
     setView("settings");
     history.replaceState(null, "", `/projects?settings=${id}`);
+  };
+  // Your own settings: a tab there too, and behind your name in the sidebar.
+  const openAccount = () => {
+    setTab("account");
+    setView("settings");
+    history.replaceState(null, "", "/projects?account");
   };
   const pickLayout = (l: "grid" | "list") => {
     setLayout(l);
@@ -285,6 +282,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   const inTrash = view === "trash";
   const inShared = view === "shared";
   const inSettings = view === "settings";
+  const inAccount = inSettings && tab === "account";
   const anyShared = projects.some((p) => p.shared && !p.deletedAt);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -308,43 +306,10 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
   return (
     <div className="dash">
       <aside className="dash-side">
-        <details className="dash-account" onToggle={(e) => e.currentTarget.open || setNaming(false)}>
-          <summary>
-            <span className="dash-avatar" style={{ background: avatarColor(user.email || user.name) }}>{myName.slice(0, 1).toUpperCase()}</span>
-            <span className="dash-account-name">{myName}</span>
-            <Icon name="chevron" size={14} />
-          </summary>
-          <div className="dash-menu">
-            <div className="dash-menu-email">{user.email}</div>
-            {naming ? (
-              <form className="dash-menu-form dash-name-form" onSubmit={saveName}>
-                <input name="name" defaultValue={myName} placeholder="Your name" required maxLength={60} aria-label="Your name" autoFocus autoComplete="name" onFocus={(e) => e.currentTarget.select()} />
-                <button>Save</button>
-              </form>
-            ) : (
-              <button type="button" title="Shown on your comments, in emails and to your team" onClick={() => setNaming(true)}>Change name</button>
-            )}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={commentEmails}
-              className="dash-menu-switch"
-              title="Get an email when someone comments on a file you made, or replies in a thread you're in"
-              onClick={() => {
-                const next = !commentEmails;
-                setCommentEmailsOn(next);
-                setCommentEmails(next).then((ok) => ok || setCommentEmailsOn(!next), () => setCommentEmailsOn(!next));
-              }}
-            >
-              <span className="dash-menu-label">Comment emails</span>
-              <span className="switch" aria-hidden />
-            </button>
-            <a href="/account/password">Change password</a>
-            <form action={signOut}>
-              <button>Sign out</button>
-            </form>
-          </div>
-        </details>
+        <button className={`dash-account${inAccount ? " on" : ""}`} title="Your account" onClick={openAccount}>
+          <span className="dash-avatar" style={{ background: avatarColor(account.email || account.name) }}>{account.name.slice(0, 1).toUpperCase()}</span>
+          <span className="dash-account-name">{account.name}</span>
+        </button>
 
         <label className="dash-search">
           <Icon name="search" />
@@ -373,7 +338,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
             </summary>
             <div className="dash-menu" role="menu">
               {teams.map((t) => (
-                <button key={t.id} role="menuitemradio" aria-checked={t.id === current?.id} onClick={() => (closeMenus(), inSettings ? openSettings(t.id) : go(t.id))}>
+                <button key={t.id} role="menuitemradio" aria-checked={t.id === current?.id} onClick={() => (closeMenus(), inSettings && !inAccount ? openSettings(t.id) : go(t.id))}>
                   <span className="dash-menu-check">{t.id === current?.id && <Icon name="check" size={14} />}</span>
                   <span className="dash-menu-label">{t.name}</span>
                   <span className="dash-menu-hint">{ROLE_NAME[t.role] ?? t.role}</span>
@@ -397,7 +362,7 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
               <button className={view === current.id ? "on" : ""} onClick={() => go(current.id)}>
                 <Icon name="files" /> Files
               </button>
-              <button className={inSettings ? "on" : ""} onPointerEnter={() => prefetchTeam(current.id)} onFocus={() => prefetchTeam(current.id)} onClick={() => openSettings(current.id)}>
+              <button className={inSettings && !inAccount ? "on" : ""} onPointerEnter={() => prefetchTeam(current.id)} onFocus={() => prefetchTeam(current.id)} onClick={() => openSettings(current.id)}>
                 <Icon name="settings" /> Settings
               </button>
             </nav>
@@ -418,8 +383,21 @@ export function Dashboard({ user, teams, projects, invites }: { user: { name: st
       </aside>
 
       <main className="dash-main">
-        {inSettings && current ? (
-          <TeamSettings key={current.id} orgId={current.id} teamName={current.name} onChanged={() => router.refresh()} />
+        {inAccount || (inSettings && current) ? (
+          <div className="tset">
+            <SettingsHead team={current?.name} tab={tab} onTab={(t) => {
+              if (t === "account" || !current) return openAccount();
+              setTab(t);
+              history.replaceState(null, "", `/projects?settings=${current.id}`);
+            }} />
+            {inAccount || !current ? (
+              <div className="tset-body">
+                <AccountSettings account={account} onChange={(a) => setAccount((was) => ({ ...was, ...a }))} />
+              </div>
+            ) : (
+              <TeamSettings key={current.id} orgId={current.id} teamName={current.name} tab={tab as "members" | "settings"} onChanged={() => router.refresh()} />
+            )}
+          </div>
         ) : (<>
         <header className="dash-head">
           <h1>{title}</h1>
