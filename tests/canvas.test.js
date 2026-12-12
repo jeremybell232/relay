@@ -845,6 +845,73 @@ test("who's in the file: each person once, you first, and the rest counted", { s
   await tab.close();
 });
 
+test("a comment for an AI agent: its element outlined, named and described, and cropped from the picture", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  const page = `<!doctype html><html><body style="margin:0"><div class="bar"><button class="buy md:w-2" data-relay-x="1" style="position:absolute;left:100px;top:200px;width:120px;height:40px;margin:0;background-image:url(data:image/png;base64,${"A".repeat(80)})">Check  out</button><button class="buy">Other</button></div></body></html>`;
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Jo", color: "#333333" }, ana: { name: "Ana", color: "#15803d" } } }),`)
+    .replace(/const html = .*;/, () => `const html = ${JSON.stringify(page)};`)
+    .replace("docHeight: 600,", "docHeight: 600, preview: { v: 1, w: 800, h: 600, r: 2 },")
+    .replace('pictureUrl: () => ""', 'pictureUrl: () => { const c = document.createElement("canvas"); c.width = 1600; c.height = 1200; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 1600, 1200); return c.toDataURL(); }')
+    .replace('snapshotUrl: () => "data:text/html," + encodeURIComponent(html)', 'snapshotUrl: () => (window.__page ??= URL.createObjectURL(new Blob([html], { type: "text/html" })))')
+    .replace("annotations: {} };", `annotations: {}, threads: {}, comments: {} };
+      const at = { el: { snap: "mem1", path: [[1, 0, 0]], dx: 60, dy: 20, label: "button.buy", rel: { x: 160, y: 220 } }, free: { x: -100, y: 60 } };
+      for (const id of ["el", "free"]) {
+        state.threads[id] = { id, pageId: "pm", at: at[id], author: "ana", createdAt: "2026-01-01T00:00:00.000Z" };
+        state.comments[id + "1"] = { id: id + "1", threadId: id, text: "Make it green\\nand bigger", author: "ana", createdAt: "2026-01-01T00:00:00.000Z" };
+      }
+      state.comments.el2 = { id: "el2", threadId: "el", text: "Agreed", author: "me", createdAt: "2026-01-02T00:00:00.000Z" };`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => document.querySelectorAll("#pins .cpin").length === 2);
+  await tab.key("c");
+  const open = async (id) => {
+    await tab.eval((id) => {
+      document.querySelector(`.cp-row[data-thread="${id}"]`).click();
+      window.__copied = [];
+      navigator.clipboard.writeText = async (s) => void window.__copied.push(s);
+      navigator.clipboard.write = async ([i]) => void window.__copied.push(await i.getType("image/png"));
+    }, id);
+  };
+  const forAgent = async () => {
+    await tab.eval(() => {
+      document.querySelector('#thread [title="More options"]').click();
+      [...document.querySelectorAll(".thread-menu button")].find((b) => b.textContent.startsWith("Copy for AI agent")).click();
+    });
+    await tab.waitFor(() => document.querySelector(".agent-prompt")?.textContent);
+    return tab.eval(() => [document.querySelector(".agent-prompt").textContent, [...document.querySelectorAll(".agent footer button")].map((b) => b.textContent)]);
+  };
+  await open("el");
+  await tab.waitFor(() => document.querySelector("#thread-ink rect"));
+  assert.deepEqual(await tab.eval(() => [["x", "y", "width", "height"].map((k) => +document.querySelector("#thread-ink rect").getAttribute(k)), document.querySelector("#thread-ink text"), document.querySelector(".thread-on").textContent]), [[100, 200, 120, 40], null, "button.buy"]);
+  const [prompt, buttons] = await forAgent();
+  assert.deepEqual(buttons, ["Copy screenshot", "Copy prompt"]);
+  for (const part of ["> **Ana:** Make it green\n> and bigger\n>\n> **Jo:** Agreed", "- Page: http://example.test/ (Memory)", "- Browser window: 800 × 600", "- Element: `button.buy`, which reads “Check out”", "- Selector: `button.buy:nth-of-type(1)`", "- Place: 120 × 40 at 100, 200", "#comment=el", "outlined in blue", "url(&quot;data:…&quot;)"])
+    assert.ok(prompt.includes(part) || (part.startsWith("url") && prompt.includes("url(data:…)")), `${part}\n\n${prompt}`);
+  assert.ok(!prompt.includes("data-relay") && !prompt.includes("AAAA"));
+  // The screenshot: the picture at its own sharpness, blue on the element's edge, and nothing over what it says.
+  const shot = await tab.eval(async () => {
+    for (const b of document.querySelectorAll(".agent footer button")) b.click();
+    await new Promise((res) => setTimeout(res, 300));
+    const b = await createImageBitmap(window.__copied.find((c) => c instanceof Blob));
+    const c = new OffscreenCanvas(b.width, b.height);
+    const g = c.getContext("2d");
+    g.drawImage(b, 0, 0);
+    const px = (x, y) => [...g.getImageData(x * 2, y * 2, 1, 1).data].slice(0, 3).join();
+    return { size: [b.width, b.height], edge: px(98, 210), middle: px(160, 220), away: px(400, 400), text: window.__copied.some((c) => typeof c === "string" && c.startsWith("Please address")) };
+  });
+  assert.deepEqual(shot, { size: [1600, 1200], edge: "13,153,255", middle: "255,255,255", away: "255,255,255", text: true });
+  await tab.key("Escape");
+  await tab.waitFor(() => !document.querySelector(".agent"));
+  assert.deepEqual(await tab.eval(() => [document.querySelectorAll(".agent, .find-reader").length, document.querySelector("#thread").hidden]), [0, false], "only the window closes");
+  // On empty canvas: just the comment.
+  await open("free");
+  const [plain, only] = await forAgent();
+  assert.deepEqual([only, plain.includes("not on a page"), plain.includes("screenshot")], [["Copy prompt"], true, false]);
+  assert.equal(await tab.eval(() => document.querySelectorAll("#thread-ink *").length), 0);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();
