@@ -76,10 +76,10 @@ const PLACES: [string, ReactNode][] = [
   ["Phone sizes", <g key=""><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.500h2" /></g>],
 ];
 const SNAPPED: [string, string, string][] = [["Home", "ghl", "2 comments"], ["Pricing", "grg", "1 comment"], ["Sign up", "lhl", "3 comments"], ["Settings", "rlr", "No comments"], ["Members", "lrg", "1 comment"], ["Billing", "hgl", "No comments"]];
-const STEPS = [
-  ["Snap the page", "Press Snap at desktop, tablet and phone sizes. Each one becomes a frame on your canvas."],
-  ["Say what’s wrong", "Pin a comment to the element, talk it through, then copy the whole thread for your coding agent."],
-  ["Check the fix", "Snap the page again, look at both versions side by side and resolve the comment."],
+const USES = [
+  ["Exploration", "Snap every direction you’re trying and lay them out side by side. The team says what works, right on the design."],
+  ["Handoff", "Turn a comment into a prompt. It carries the conversation, the element’s HTML and a screenshot to your coding agent."],
+  ["QA", "Snap staging before you ship and mark what’s off. Snap it again after the fix, compare the two and resolve."],
 ];
 
 // What you see at relayhandoff.design when you're signed out. The layout, drawings and
@@ -209,36 +209,35 @@ export function Landing() {
           </article>
         </section>
 
-        <section className="route" id="steps" aria-labelledby="rt-heading">
+        <section className="route" id="uses" aria-labelledby="rt-heading">
           <div className="route-copy">
-            <p className="route-eyebrow">Three steps</p>
-            <h2 id="rt-heading">From “that looks off” to fixed</h2>
-            <p className="route-sub">No slide deck of screenshots, and no guessing which button someone meant.</p>
-            <div className="route-tabs" role="tablist" aria-label="How a fix happens" aria-orientation="vertical">
-              {STEPS.map(([name, text], i) => (
+            <p className="route-eyebrow">What it’s for</p>
+            <h2 id="rt-heading">From first idea to final check</h2>
+            <p className="route-sub">The same canvas and the same comments, at each point where a design changes hands.</p>
+            <div className="route-tabs" role="tablist" aria-label="What relay is for" aria-orientation="vertical">
+              {USES.map(([name, text], i) => (
                 <button key={name} type="button" role="tab" id={`rt-t${i}`} aria-controls={`rt-p${i}`} aria-selected={i === 0} tabIndex={i ? -1 : 0}><b>{name}</b><span className="desc"><span>{text}</span></span><i className="prog" /></button>
               ))}
             </div>
           </div>
           <div className="route-stage">
             <i className="field" />
-            <div className="rpanel p-place" role="tabpanel" id="rt-p0" aria-labelledby="rt-t0">
-              <div className="ui ui-doc" aria-hidden="true">
-                <div className="chrome"><i /><i /><i /><span className="mono">staging.acme.app</span></div>
-                <p className="doc-crumb mono">HOME</p>
-                <p className="doc-title">Ship the feature.</p>
-                <p className="doc-line w80" /><p className="doc-line w60" />
-                <div className="slot">
-                  <div className="clip old"><MiniPage pin={false} /><span className="mono tc">LIVE</span></div>
-                  <div className="clip new"><MiniPage pin={false} /><span className="mono tc">SNAPPED</span></div>
-                </div>
-                <p className="doc-line w70" />
+            <div className="rpanel p-explore" role="tabpanel" id="rt-p0" aria-labelledby="rt-t0">
+              <div className="ui ui-options" aria-hidden="true">
+                <div className="ui-row"><b>Home page ideas</b><span className="muted">4 frames</span></div>
+                <div className="options">{["left", "center", "split", "cards"].map((k, i) => (
+                  <figure key={k} className={k === "split" ? "picked" : undefined}>
+                    <span className={`idea ${k}`}><b /><b /><em /><i /><i /><i /></span>
+                    {k === "split" && <i className="cpin">A</i>}
+                    <figcaption className="mono">IDEA {"ABCD"[i]}</figcaption>
+                  </figure>
+                ))}</div>
               </div>
-              <div className="ui ui-places" aria-hidden="true">
-                <p className="ui-title">On your canvas</p>
-                <ul className="rows">{["Desktop", "Tablet", "Phone"].map((x, i) => <li key={x}><Ok /><span>{x}</span><em className="tag">{[1280, 768, 390][i]}</em></li>)}</ul>
+              <div className="ui ui-talk" aria-hidden="true">
+                <div className="say"><Avatar who="A" c={ANA} /><p><b>Ana</b> This one. The picture explains it faster.</p></div>
+                <div className="say"><Avatar who="S" c={SAM} /><p><b>Sam</b> Agreed, with the headline from A.</p></div>
               </div>
-              <p className="sr">A page is snapped at desktop, tablet and phone widths.</p>
+              <p className="sr">Four ideas for a home page side by side, with a comment on the third.</p>
             </div>
             <div className="rpanel p-post" role="tabpanel" id="rt-p1" aria-labelledby="rt-t1" hidden>
               <div className="ui ui-msg" aria-hidden="true">
@@ -257,16 +256,16 @@ export function Landing() {
             </div>
             <div className="rpanel p-gate" role="tabpanel" id="rt-p2" aria-labelledby="rt-t2" hidden>
               <div className="ui ui-gate" aria-hidden="true">
-                <div className="ui-row"><b>Watch a demo</b><span className="swap"><em className="tag pend held">Open</em><em className="tag good done">Resolved</em></span></div>
+                <div className="ui-row"><b>Staging</b><span className="muted">Home, 1280 wide</span><span className="swap"><em className="tag pend held">Open</em><em className="tag good done">Resolved</em></span></div>
                 <div className="pair">
-                  <figure><div className="mini"><MiniPage /></div><figcaption className="mono">HOME</figcaption></figure>
-                  <figure><div className="mini new"><MiniPage pin={false} fixed /></div><figcaption className="mono">HOME 2</figcaption></figure>
+                  <figure><div className="mini"><MiniPage /></div><figcaption className="mono">BEFORE</figcaption></figure>
+                  <figure><div className="mini new"><MiniPage pin={false} fixed /></div><figcaption className="mono">AFTER</figcaption></figure>
                 </div>
-                <div className="ui-row reviewer"><Avatar who="A" c={ANA} /><span>Ana asked for this</span></div>
+                <div className="ui-row reviewer"><Avatar who="A" c={ANA} /><span>Ana found this</span></div>
                 <div className="gate-btns"><span className="btn-a">Resolve</span><span className="btn-k">Reply</span></div>
                 <i className="cursor" />
               </div>
-              <p className="sr">The old and new versions sit side by side, and the comment is resolved.</p>
+              <p className="sr">Staging before and after a fix, side by side, and the comment about it resolved.</p>
             </div>
           </div>
         </section>
@@ -292,7 +291,7 @@ export function Landing() {
             <Link className="logo ft-logo" href="/" aria-label="relay home"><Mark /><span>relay</span></Link>
             <p className="ft-tag">Comments on the real page, where your team and your coding agent can both use them.</p>
           </div>
-          <nav className="ft-col" aria-label="Product"><h3>Product</h3><ul><li><a href="#how">How it works</a></li><li><a href="#steps">Three steps</a></li><li><a href={CHROME} target="_blank" rel="noopener">Chrome extension</a></li></ul></nav>
+          <nav className="ft-col" aria-label="Product"><h3>Product</h3><ul><li><a href="#how">How it works</a></li><li><a href="#uses">What it’s for</a></li><li><a href={CHROME} target="_blank" rel="noopener">Chrome extension</a></li></ul></nav>
           <nav className="ft-col" aria-label="Your account"><h3>Account</h3><ul><li><Link href={SIGN_UP}>Sign up</Link></li><li><Link href="/login">Log in</Link></li></ul></nav>
         </div>
         <div className="ft-bottom"><span>© 2026 relay</span><nav className="ft-links" aria-label="Legal"><Link href="/privacy">Privacy</Link></nav></div>
