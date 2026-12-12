@@ -751,6 +751,73 @@ test("resolving a comment hides it at once, unless resolved ones are showing", {
   await tab.close();
 });
 
+test("dragging a comment moves it; a click still opens it; only its author or an editor can", { skip }, async () => {
+  await fresh();
+  const open = async (extra = "") => {
+    const tab = await chrome.newPage();
+    await tab.beforeLoad(memoryStore(`${extra} people: async () => ({ me: "me", people: { me: { name: "Me", color: "#333" }, you: { name: "You", color: "#555" } } }),`).replace("annotations: {} };", `annotations: {}, threads: {}, comments: {} };
+      for (const [i, id] of ["me", "you"].entries()) {
+        state.threads[id] = { id, pageId: "pm", at: { x: -100, y: 60 + i * 150 }, author: id, createdAt: "2026-01-01T00:00:00.000Z" };
+        state.comments[id + "1"] = { id: id + "1", threadId: id, text: id, author: id, createdAt: "2026-01-01T00:00:00.000Z" };
+      }`));
+    await tab.goto(r.base + "/");
+    await tab.waitFor(() => document.querySelectorAll("#pins .cpin").length === 2 && document.querySelector('#cards .card[data-id="mem1"]'));
+    await new Promise((res) => setTimeout(res, 300));
+    return tab;
+  };
+  const pin = (tab, id) => tab.eval((id) => {
+    const b = document.querySelector(`#pins .cpin[data-thread="${id}"]`).getBoundingClientRect();
+    return { x: Math.round(b.x + 12), y: Math.round(b.bottom - 12) };
+  }, id);
+  const moves = (tab) => tab.eval(() => window.__memLog.map((e) => e.op).filter((o) => o.entity === "threads").map((o) => [o.kind, o.id, Object.keys(o.fields).join(), !!o.fields.at?.snap]));
+  const isOpen = (tab) => tab.eval(() => !document.querySelector("#thread").hidden);
+
+  const tab = await open();
+  // Onto empty canvas: it stays where it's dropped, and its thread stays shut.
+  const from = await pin(tab, "you");
+  const to = { x: from.x + 30, y: from.y + 60 };
+  await tab.drag(from, to);
+  const now = await pin(tab, "you");
+  assert.ok(Math.abs(now.x - to.x) <= 2 && Math.abs(now.y - to.y) <= 2, JSON.stringify({ to, now }));
+  assert.equal(await isOpen(tab), false);
+  // Onto a frame: it belongs to the frame from then on.
+  const frame = await tab.eval(() => {
+    const b = document.querySelector('#cards .card[data-id="mem1"] .frame').getBoundingClientRect();
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+  });
+  await tab.drag(await pin(tab, "me"), frame);
+  await tab.waitFor(() => window.__memLog.map((e) => e.op).filter((o) => o.entity === "threads").length === 2);
+  assert.deepEqual(await moves(tab), [["patch", "you", "at", false], ["patch", "me", "at", true]]);
+  // Escape part-way puts it back.
+  const before = await pin(tab, "you");
+  await tab.mouse("mouseMoved", before.x, before.y, { buttons: 0 });
+  await tab.mouse("mousePressed", before.x, before.y);
+  await tab.mouse("mouseMoved", before.x + 40, before.y + 40);
+  await tab.key("Escape");
+  await tab.mouse("mouseReleased", before.x + 40, before.y + 40);
+  assert.deepEqual(await pin(tab, "you"), before);
+  // A click opens and closes it, and moves nothing.
+  await tab.drag(before, before, 1);
+  assert.equal(await isOpen(tab), true);
+  await tab.drag(before, before, 1);
+  assert.equal(await isOpen(tab), false);
+  assert.equal((await moves(tab)).length, 2);
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+
+  // Someone who can only comment moves their own, not others'.
+  const guest = await open("commentOnly: true,");
+  const theirs = await pin(guest, "you");
+  await guest.drag(theirs, { x: theirs.x + 30, y: theirs.y + 60 });
+  assert.deepEqual(await pin(guest, "you"), theirs);
+  const own = await pin(guest, "me");
+  await guest.drag(own, { x: own.x + 30, y: own.y + 60 });
+  await guest.waitFor(() => window.__memLog.map((e) => e.op).some((o) => o.entity === "threads"));
+  assert.deepEqual(await moves(guest), [["patch", "me", "at", false]]);
+  assert.deepEqual(guest.errors, []);
+  await guest.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

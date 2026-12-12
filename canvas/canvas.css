@@ -581,8 +581,11 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 /* Unread: a blue bubble, until you open it. The preview it grows into is the usual card. */
 .cpin.unread { background: var(--thread-blue); }
 .cpin.unread .cpin-card { background: var(--thread-blue); transition: clip-path 200ms var(--ease-open), background 120ms ease; }
-.cpin.unread:hover .cpin-card { background: var(--thread-bg); }
+.cpin.unread:hover:not(.moving) .cpin-card { background: var(--thread-bg); }
 .cpin.unread:not(:hover) .cpin-avatar { background: transparent !important; } /* just the initial, so it's blue all over */
+.cpin.unread.moving .cpin-avatar { background: transparent !important; }
+/* Dragged: just the pin, on top of the others. */
+.cpin.moving { z-index: 2; cursor: grabbing; }
 .cpin.draft { background: var(--thread-blue); filter: drop-shadow(0 2px 5px #0d99ff55); cursor: default; }
 /* The preview is always laid out at full size, growing up and right from the pin's
    corner, and cut down to the teardrop until you hover: opening moves the cut, so it
@@ -600,10 +603,10 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 /* One small text size throughout; the name is only a little heavier, the time and reply
    count only lighter in colour. */
 .cpin-preview { display: block; min-width: 0; pointer-events: none; font: 400 12px/16px var(--font-sans); opacity: 0; transition: opacity 80ms ease; }
-.cpin:hover:not(.open):not(.draft) { z-index: 1; opacity: 1; transition: opacity 160ms ease, z-index 0s; }
-.cpin:hover:not(.open):not(.draft) .cpin-card { clip-path: inset(0 0 0 0 round 16px 16px 16px 0); transition-duration: 320ms; }
-.cpin:hover:not(.open):not(.draft) .cpin-avatar { left: 12px; top: 14px; transition-duration: 320ms; }
-.cpin:hover:not(.open):not(.draft) .cpin-preview { opacity: 1; transition: opacity 180ms ease 70ms; }
+.cpin:hover:not(.open):not(.draft):not(.moving) { z-index: 1; opacity: 1; transition: opacity 160ms ease, z-index 0s; }
+.cpin:hover:not(.open):not(.draft):not(.moving) .cpin-card { clip-path: inset(0 0 0 0 round 16px 16px 16px 0); transition-duration: 320ms; }
+.cpin:hover:not(.open):not(.draft):not(.moving) .cpin-avatar { left: 12px; top: 14px; transition-duration: 320ms; }
+.cpin:hover:not(.open):not(.draft):not(.moving) .cpin-preview { opacity: 1; transition: opacity 180ms ease 70ms; }
 @media (prefers-reduced-motion: reduce) { .cpin-card, .cpin-avatar { transition: none !important; } }
 .cpin-meta { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; min-width: 0; }
 .cpin-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }

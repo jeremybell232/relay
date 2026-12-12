@@ -4603,6 +4603,11 @@ function commentAnchor(w) {
   return { x: w.x, y: w.y };
 }
 const pinPoint = (at) => (at.snap && !doc.layout[at.snap] ? null : resolve(at));
+// A pin being dragged is where you're holding it.
+let pinDrag = null; // { id, pin, pointer, from, grab, at: null until it moves, live }
+const heldAt = (id) => (pinDrag?.id === id ? pinDrag.at : null);
+// Its author or an editor moves a comment (as the server checks).
+const canMove = (t) => !VIEW_ONLY && (isMine(t) || !NO_EDIT);
 
 function renderComments() {
   if (!rep) return;
@@ -4612,7 +4617,7 @@ function renderComments() {
   const threads = core.threadsOn(rep.state, doc.page.id).filter((t) => !t.resolved || t.id === openThread || (panelOpen && showResolved));
   const seen = new Set();
   for (const t of threads) {
-    const p = pinPoint(t.at);
+    const p = heldAt(t.id) || pinPoint(t.at);
     if (!p) continue;
     knowAuthor(t.author);
     seen.add(t.id);
@@ -4646,6 +4651,7 @@ function renderComments() {
       card.append(avatar(t.author, "cpin-avatar"), preview);
       pin.replaceChildren(card);
     }
+    pin.classList.toggle("moving", !!heldAt(t.id));
     pin.classList.toggle("open", openThread === t.id);
     pin.classList.toggle("resolved", !!t.resolved);
     pin.style.transform = `translate(${p.x}px, ${p.y}px) scale(${1 / z}) translateY(-100%)`;
@@ -4701,7 +4707,7 @@ function startDraft(at) {
 function positionThread() {
   if (!openThread || threadEl.hidden) return;
   const at = openThread === "draft" ? draft?.at : liveThread(openThread)?.at;
-  const p = at && pinPoint(at);
+  const p = heldAt(openThread) || (at && pinPoint(at));
   if (!p) return;
   const r = viewport.getBoundingClientRect();
   const sx = r.left + p.x * camera.z + camera.x;
@@ -5247,14 +5253,64 @@ addEventListener("pointerdown", (e) => {
   if (!filterMenu.hidden && !filterMenu.contains(e.target) && !filterButton.contains(e.target)) closeFilter();
 }, true);
 
-// Clicking a pin opens its thread (with any tool); the canvas doesn't see the click.
+// Clicking a pin opens its thread, and dragging moves it (with any tool); the canvas
+// doesn't see either.
 pinsEl.addEventListener("pointerdown", (e) => {
   const pin = e.target.closest(".cpin");
   if (!pin || pin.dataset.thread === "draft") return;
   e.stopPropagation();
   e.preventDefault();
-  openThread === pin.dataset.thread ? closeThread() : openComment(pin.dataset.thread);
+  if (e.button !== 0 || pinDrag) return;
+  const id = pin.dataset.thread;
+  const t = liveThread(id);
+  if (!t || !canMove(t)) return togglePin(id);
+  try {
+    pin.setPointerCapture(e.pointerId);
+  } catch {} // synthetic or already-released pointers can't be captured
+  // Held where you took it; from its open preview, by the pin itself, which is all that
+  // shows while it moves.
+  const r = pin.getBoundingClientRect();
+  const grab = { x: Math.min(Math.max(e.clientX - r.left, 0), 28), y: Math.max(Math.min(e.clientY - r.bottom, 0), -28) };
+  pinDrag = { id, pin, pointer: e.pointerId, from: { x: e.clientX, y: e.clientY }, grab, at: null, live: null };
 });
+const togglePin = (id) => (openThread === id ? closeThread() : openComment(id));
+pinsEl.addEventListener("pointermove", (e) => {
+  const d = pinDrag;
+  if (!d || e.pointerId !== d.pointer) return;
+  if (!d.at && Math.hypot(e.clientX - d.from.x, e.clientY - d.from.y) < 4) return;
+  const tip = { clientX: e.clientX - d.grab.x, clientY: e.clientY - d.grab.y };
+  d.at = toWorld(tip);
+  // It attaches to the element under its tip: that needs the live page.
+  const under = document.elementsFromPoint(tip.clientX, tip.clientY).map((el) => el.closest(".card")).find(Boolean)?.dataset.id;
+  if (under !== d.live) {
+    if (d.live) forcedLive.delete(d.live);
+    d.live = under && !forcedLive.has(under) ? under : null;
+    if (d.live) (forcedLive.add(d.live), scheduleDetail());
+  }
+  renderComments();
+});
+function endPinDrag(drop) {
+  const d = pinDrag;
+  if (!d) return;
+  pinDrag = null;
+  const t = liveThread(d.id);
+  if (drop && t) {
+    if (!d.at) togglePin(d.id);
+    else postOps([{ kind: "patch", entity: "threads", id: d.id, fields: { at: commentAnchor(d.at) } }]);
+  }
+  if (d.live) (forcedLive.delete(d.live), scheduleDetail());
+  renderComments();
+}
+pinsEl.addEventListener("pointerup", (e) => e.pointerId === pinDrag?.pointer && endPinDrag(true));
+pinsEl.addEventListener("pointercancel", (e) => e.pointerId === pinDrag?.pointer && endPinDrag(false));
+pinsEl.addEventListener("lostpointercapture", (e) => e.pointerId === pinDrag?.pointer && endPinDrag(false));
+// Escape puts it back.
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !pinDrag) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  endPinDrag(false);
+}, true);
 // A click elsewhere puts the open thread away (an unsent new comment is dropped).
 addEventListener("pointerdown", (e) => {
   if (!openThread || threadEl.contains(e.target) || e.target.closest?.("#pins .cpin, .toolbar, .comments-panel")) return;
