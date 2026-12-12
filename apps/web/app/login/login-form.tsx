@@ -1,6 +1,7 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { icon, PasswordField } from "./password-field";
 import { keepCurrentAccount } from "./actions";
 
 export type Provider = "google" | "azure" | "slack_oidc";
@@ -24,7 +25,6 @@ export function LoginForm(props: {
   const [mode, setMode] = useState<Mode>(props.initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [shown, setShown] = useState(false);
   const [wrong, setWrong] = useState<{ email?: string; password?: string }>({});
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -98,7 +98,6 @@ export function LoginForm(props: {
 
   const switchTo = (m: Mode) => {
     setMode(m);
-    setShown(false);
     setError("");
     setWrong({});
     setSent(null);
@@ -164,22 +163,12 @@ export function LoginForm(props: {
               <label htmlFor="password">Password</label>
               {mode === "signin" && <button type="button" className="link" onClick={() => switchTo("reset")}>Forgot password?</button>}
             </div>
-            <div className="input has-toggle">
-              {icon(<><rect x="4.5" y="10.5" width="15" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>, "lead")}
-              <input
-                ref={passwordRef} id="password" name="password" type={shown ? "text" : "password"} required
-                autoComplete={mode === "signup" ? "new-password" : "current-password"} placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
-                aria-describedby="password-error" aria-invalid={!!wrong.password || undefined} value={password}
-                onChange={(e) => { setPassword(e.target.value); if (wrong.password) setWrong({ ...wrong, password: passwordProblem(e.target.value) }); }}
-                onBlur={() => password && setWrong((w) => ({ ...w, password: passwordProblem(password) }))}
-              />
-              <button type="button" className="reveal" aria-label={shown ? "Hide password" : "Show password"} aria-controls="password" onClick={() => { setShown(!shown); passwordRef.current?.focus(); }}>
-                {shown
-                  ? icon(<><path d="M3 3l18 18" /><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>)
-                  : icon(<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>)}
-              </button>
-            </div>
-            <p className="error" id="password-error" aria-live="polite">{wrong.password}</p>
+            <PasswordField
+              ref={passwordRef} fresh={mode === "signup"} value={password} problem={wrong.password}
+              onChange={(v) => { setPassword(v); if (wrong.password) setWrong({ ...wrong, password: passwordProblem(v) }); }}
+              onBlur={() => password && setWrong((w) => ({ ...w, password: passwordProblem(password) }))}
+              key={mode}
+            />
           </div>
         )}
         {mode === "signup" && <p className="fine">How relay handles your data is in the <a href="/privacy">Privacy Policy</a>.</p>}
@@ -196,10 +185,6 @@ export function LoginForm(props: {
     </div>
   );
 }
-
-const icon = (d: ReactNode, className?: string, strokeWidth = 1.7) => (
-  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
-);
 
 function ProviderIcon({ provider }: { provider: Provider }) {
   if (provider === "google")

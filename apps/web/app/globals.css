@@ -35,16 +35,6 @@ a { color: inherit; }
 .shell button:disabled { opacity: 0.6; cursor: default; }
 .shell .snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }
 
-/* Set a new password. */
-.shell.auth { max-width: 400px; padding-top: 72px; }
-.shell .auth-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; }
-.shell .auth-card h1 { margin-bottom: 20px; }
-.shell .auth-card .auth-sub { margin: -12px 0 16px; }
-.shell .auth-form { display: grid; gap: 14px; }
-.shell .auth-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
-.shell .auth-form input { width: 100%; box-sizing: border-box; }
-.shell .auth-form .error { margin: 0; }
-.shell .auth-form > button { width: 100%; }
 .shell button.link { height: auto; padding: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 500; }
 .shell button.link:hover { text-decoration: underline; }
 
