@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Preview } from "@/components/project-preview";
-import { MembersDialog, SettingsHead, ShareDialog, TeamSettings, prefetchTeam, type SettingsTab } from "@/components/sharing";
+import { Dialog, MembersDialog, SettingsHead, ShareDialog, TeamSettings, prefetchTeam, type SettingsTab } from "@/components/sharing";
 import { AccountSettings, type Account } from "@/components/account-settings";
 import { announceAccount, reloadOnSwitch } from "@/lib/account-tabs";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
@@ -135,9 +135,9 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
   const search = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
   const router = useRouter();
-  // Right-click on a file or a folder: a menu at the pointer, kept on the page. `move`
-  // is its second step, picking a folder; `side` is for a file in the sidebar.
-  type Menu = { x: number; y: number; move?: boolean; side?: boolean } & ({ p: DashProject; f?: undefined } | { f: DashFolder; p?: undefined });
+  // Right-click on a file or a folder: a menu at the pointer, kept on the page. `side`
+  // is for a file in the sidebar.
+  type Menu = { x: number; y: number; side?: boolean } & ({ p: DashProject; f?: undefined } | { f: DashFolder; p?: undefined });
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuEl = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -200,15 +200,14 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
     if (!menu) return;
     const close = () => setMenu(null);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    const onScroll = (e: Event) => menuEl.current?.contains(e.target as Node) || close(); // its own list of folders scrolls
     addEventListener("pointerdown", close);
     addEventListener("keydown", onKey);
-    addEventListener("scroll", onScroll, true);
+    addEventListener("scroll", close, true);
     addEventListener("blur", close);
     return () => {
       removeEventListener("pointerdown", close);
       removeEventListener("keydown", onKey);
-      removeEventListener("scroll", onScroll, true);
+      removeEventListener("scroll", close, true);
       removeEventListener("blur", close);
     };
   }, [menu]);
@@ -312,6 +311,7 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
     walk(null, 0);
     return out;
   };
+  const [moving, setMoving] = useState<Named | null>(null); // the Move dialog's file or folder
   const whereIs = (item: Named) => (isFolder(item) ? item.parentId : item.folderId);
   const move = async (item: Named, to: string | null) => {
     setMenu(null);
@@ -558,20 +558,6 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
           )}
         </nav>
 
-        {!!pinned.length && (
-          <nav className="dash-nav dash-pins" aria-label="Pinned files">
-            <h2>Pinned</h2>
-            {pinned.map((p) => (
-              <div key={p.id} className="dash-pin" onContextMenu={(e) => openMenu(e, p, true)}>
-                <a href={`/p/${p.id}`} title={nameOf(p)} draggable={false}>
-                  <Icon name="file" /> <span>{nameOf(p)}</span>
-                </a>
-                <button aria-label={`Unpin ${nameOf(p)}`} title="Unpin" onClick={() => pin(p, false)}><Icon name="x" size={14} /></button>
-              </div>
-            ))}
-          </nav>
-        )}
-
         {/* One team at a time: pick it here, like the account menu, or make a new one. */}
         <div className="dash-team">
           <details className="dash-teampick" ref={teamPick} onToggle={(e) => !e.currentTarget.open && setAddingTeam(false)}>
@@ -618,6 +604,20 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
             <button className={inTrash ? "on" : ""} onClick={() => go("trash")}>
               <Icon name="trash" /> Trash
             </button>
+          </nav>
+        )}
+
+        {!!pinned.length && (
+          <nav className="dash-nav dash-pins" aria-label="Pinned files">
+            <h2>Pinned</h2>
+            {pinned.map((p) => (
+              <div key={p.id} className="dash-pin" onContextMenu={(e) => openMenu(e, p, true)}>
+                <a href={`/p/${p.id}`} title={nameOf(p)} draggable={false}>
+                  <Icon name="file" /> <span>{nameOf(p)}</span>
+                </a>
+                <button aria-label={`Unpin ${nameOf(p)}`} title="Unpin" onClick={() => pin(p, false)}><Icon name="x" size={14} /></button>
+              </div>
+            ))}
           </nav>
         )}
 
@@ -783,15 +783,7 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
 
       {menu && (
         <div ref={menuEl} className="dash-ctx" role="menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
-          {menu.move ? (
-            <div className="dash-ctx-places">
-              {[{ f: null, depth: 0 }, ...placesFor(menu.p ?? menu.f!).map((o) => ({ f: o.f as DashFolder | null, depth: o.depth + 1 }))].map(({ f, depth }) => (
-                <button key={f?.id ?? "top"} role="menuitem" disabled={whereIs(menu.p ?? menu.f!) === (f?.id ?? null)} style={{ paddingLeft: 10 + Math.min(depth, 6) * 14 }} onClick={() => move(menu.p ?? menu.f!, f?.id ?? null)}>
-                  {f ? nameOf(f) : "Files"}
-                </button>
-              ))}
-            </div>
-          ) : menu.f ? (
+          {menu.f ? (
             <>
               <button role="menuitem" onClick={() => (setMenu(null), openFolder(menu.f.teamId, menu.f.id))}>
                 Open
@@ -800,8 +792,8 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
               <button role="menuitem" disabled={!canOrganize(menu.f.teamId)} onClick={() => (setRenaming(menu.f.id), setMenu(null))}>
                 Rename
               </button>
-              <button role="menuitem" disabled={!canOrganize(menu.f.teamId) || (!placesFor(menu.f).length && !menu.f.parentId)} onClick={() => setMenu({ ...menu, move: true })}>
-                Move to folder…
+              <button role="menuitem" disabled={!canOrganize(menu.f.teamId) || (!placesFor(menu.f).length && !menu.f.parentId)} onClick={() => (setMoving(menu.f), setMenu(null))}>
+                Move folder…
               </button>
               <button role="menuitem" className="danger" disabled={!canOrganize(menu.f.teamId)} onClick={() => removeFolder(menu.f)}>
                 Delete folder
@@ -833,8 +825,8 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
               <button role="menuitem" onClick={() => pin(menu.p, !pins.includes(menu.p.id))}>
                 {pins.includes(menu.p.id) ? "Unpin from sidebar" : "Pin to sidebar"}
               </button>
-              <button role="menuitem" disabled={!teamEditor(menu.p) || !folders.some((f) => f.teamId === menu.p.teamId)} onClick={() => setMenu({ ...menu, move: true })}>
-                Move to folder…
+              <button role="menuitem" disabled={!teamEditor(menu.p) || !folders.some((f) => f.teamId === menu.p.teamId)} onClick={() => (setMoving(menu.p), setMenu(null))}>
+                Move file…
               </button>
               <hr />
               {!menu.side && (
@@ -854,6 +846,16 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
       )}
 
       {sharing && <ShareDialog projectId={sharing} onClose={() => setSharing(null)} onLeft={() => (setSharing(null), router.refresh())} />}
+      {moving && (
+        <MoveDialog
+          key={moving.id}
+          name={nameOf(moving)}
+          from={whereIs(moving)}
+          places={placesFor(moving).map(({ f, depth }) => ({ id: f.id, name: nameOf(f), depth }))}
+          onClose={() => setMoving(null)}
+          onMove={(to) => (setMoving(null), move(moving, to))}
+        />
+      )}
       {members && <MembersDialog orgId={members} onClose={() => (setMembers(null), router.refresh())} />}
 
       {toast && (
@@ -865,5 +867,36 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
         </div>
       )}
     </div>
+  );
+}
+
+// Where to move a file or a folder: its team's folders, as a list to pick from.
+function MoveDialog({ name, from, places, onClose, onMove }: { name: string; from: string | null; places: { id: string; name: string; depth: number }[]; onClose: () => void; onMove: (to: string | null) => void }) {
+  const [to, setTo] = useState(from);
+  const rows = [{ id: null as string | null, name: "Files", depth: 0 }, ...places.map((p) => ({ ...p, depth: p.depth + 1 }))];
+  return (
+    <Dialog small title={`Move “${name}”`} onClose={onClose}>
+      <form onSubmit={(e) => (e.preventDefault(), to !== from && onMove(to))}>
+        <div className="share-body">
+          <div className="share-card move-list" role="radiogroup" aria-label="Move to">
+            {rows.map((r) => (
+              <label key={r.id ?? "top"} className="move-row" style={{ paddingLeft: 8 + Math.min(r.depth, 6) * 16 }} onDoubleClick={() => r.id !== from && onMove(r.id)}>
+                <input type="radio" name="to" checked={to === r.id} autoFocus={r.id === from} onChange={() => setTo(r.id)} />
+                {r.id ? <FolderGlyph size={16} /> : <Icon name="files" size={14} />}
+                <span className="move-name">{r.name}</span>
+                {r.id === from && <span className="move-here">Here now</span>}
+              </label>
+            ))}
+          </div>
+        </div>
+        <footer className="share-foot">
+          <span />
+          <span className="share-buttons">
+            <button type="button" className="share-text-btn" onClick={onClose}>Cancel</button>
+            <button className="share-primary" disabled={to === from}>Move</button>
+          </span>
+        </footer>
+      </form>
+    </Dialog>
   );
 }

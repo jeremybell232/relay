@@ -39,7 +39,7 @@ const Check = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 6 9 17l-5-5" /></svg>
 );
 
-function Dialog({ title, sub, label, onClose, children }: { title: React.ReactNode; sub?: React.ReactNode; label?: string; onClose: () => void; children: React.ReactNode }) {
+export function Dialog({ title, sub, label, small, onClose, children }: { title: React.ReactNode; sub?: React.ReactNode; label?: string; small?: boolean; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector(".share-menu")) return; // an open menu closes first
@@ -51,7 +51,7 @@ function Dialog({ title, sub, label, onClose, children }: { title: React.ReactNo
   }, [onClose]);
   return (
     <div className="share-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="share" role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Share")}>
+      <div className={small ? "share small" : "share"} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Share")}>
         <header className="share-head">
           <h2>{title}</h2>
           {sub && <p>{sub}</p>}
