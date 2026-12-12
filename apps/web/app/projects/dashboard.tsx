@@ -7,6 +7,7 @@ import { AccountSettings, type Account } from "@/components/account-settings";
 import { announceAccount, reloadOnSwitch } from "@/lib/account-tabs";
 import { acceptInvite, declineInvite } from "@/app/sharing/actions";
 import type { Thumb } from "@/lib/project-thumb";
+import { ago } from "@/lib/ago";
 import { avatarColor } from "@/lib/avatar-color";
 import { addAccount, createFolder, createProject, createTeam, deleteFileForever, deleteFolder, duplicateFile, moveFile, moveFolder, pinFile, renameFile, renameFolder, restoreFile, switchAccount, trashFile } from "./actions";
 
@@ -62,17 +63,6 @@ const TRASH_DAYS = 30;
 const leftOf = (iso: string) => {
   const days = Math.ceil(TRASH_DAYS - (Date.now() - Date.parse(iso)) / 86400e3);
   return days > 1 ? `${days} days left` : "deleted within a day";
-};
-
-const ago = (iso: string) => {
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  if (s < 60) return "just now";
-  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
-  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
-  if (s < 86400 * 30) return rtf.format(-Math.floor(s / 86400), "day");
-  if (s < 86400 * 365) return rtf.format(-Math.floor(s / (86400 * 30)), "month");
-  return rtf.format(-Math.floor(s / (86400 * 365)), "year");
 };
 
 const ROLE_NAME: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Editor", commenter: "Viewer" };

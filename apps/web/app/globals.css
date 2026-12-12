@@ -32,19 +32,6 @@ a { color: inherit; }
 .shell button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
 .shell .muted { color: var(--muted); font-size: 13px; }
 .shell .error { color: #d92d20; font-size: 13px; }
-.shell .choices { display: grid; gap: 6px; max-height: 280px; overflow: auto; }
-.shell .choice { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 14px; transition: border-color 140ms; }
-.shell .choice:has(input:checked) { border-color: var(--accent); }
-.shell .choice input { height: auto; margin: 0; accent-color: var(--accent); }
-.shell .choice .name { font-weight: 500; }
-/* Connect window: each project with its preview, like the projects page. */
-.shell .choice.with-thumb { gap: 12px; padding: 8px 12px 8px 8px; }
-.shell .choice.with-thumb .dash-thumb { flex: none; width: 72px; height: 45px; border-radius: 4px; }
-.shell .choice.with-thumb input { order: 1; }
-.shell .choice.with-thumb .choice-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
-.shell .choice.with-thumb .name { font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell .choice.with-thumb .muted { font-size: 12px; }
-.shell .choices:has(.with-thumb) { max-height: 360px; }
 .shell button:disabled { opacity: 0.6; cursor: default; }
 .shell .snippet { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; overflow-x: auto; user-select: all; }
 
@@ -510,3 +497,45 @@ a.dash-row.menu-open { box-shadow: inset 0 0 0 1px var(--accent); }
 .move-row:has(:checked) svg { color: #3b82f6; }
 .move-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-here { flex: none; color: #8f8f8f; font-size: 12px; }
+
+/* The Connect window (app/capture/connect, 460px wide): the projects page's cards, smaller, to pick from. */
+body:has(.connect) { background: var(--card); }
+.connect { display: flex; flex-direction: column; height: 100dvh; font-size: 13px; }
+.connect :is(button, input, select) { font: inherit; color: inherit; }
+.connect-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 16px 12px; }
+.connect-head > div { min-width: 0; }
+.connect-head h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; }
+.connect-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.connect-head b { color: var(--fg); font-weight: 500; }
+.connect-head .dash-search { flex: 0 0 140px; height: 30px; padding: 0 9px; gap: 6px; margin: 0; background: #f2f2f2; }
+.connect-head .dash-search svg { flex: none; width: 14px; }
+.connect-head .dash-search input { font-size: 12.5px; }
+.connect-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
+.connect .dash-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.connect .dash-card { min-width: 0; border-radius: 7px; }
+.connect .dash-card-text { padding: 7px 8px 6px; }
+.connect .dash-card-name { font-size: 12px; line-height: 15px; }
+.connect .dash-card-when { margin: 0; font-size: 10.5px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect .dash-card .dash-thumb { margin: 0 3px 3px; }
+.connect .dash-card { position: relative; cursor: pointer; }
+.connect label.dash-card > input { position: absolute; opacity: 0; pointer-events: none; }
+.connect .dash-card:has(:focus-visible):not(.naming), .connect button.dash-card:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent) 45%, transparent); outline-offset: 2px; }
+.connect .menu-open .dash-card-name { padding-right: 18px; }
+.connect-check { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); color: #fff; }
+.connect-check svg { stroke-width: 3; }
+.connect .connect-new { min-height: 112px; align-items: center; justify-content: center; gap: 4px; font-size: 12px; border-style: dashed; border-color: #d4d4d4; background: none; color: var(--muted); }
+.connect button.connect-new:hover { border-color: #b5b5b5; background: #fafafa; color: var(--fg); }
+.connect .connect-new.naming { grid-column: span 2; align-items: stretch; gap: 8px; padding: 10px; border-style: solid; border-color: var(--border); background: #fafafa; color: var(--fg); cursor: default; }
+.connect-new :is(input, select) { width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; outline: none; background: var(--card); }
+.connect-new :is(input, select):focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); }
+.connect-new-buttons { display: flex; justify-content: flex-end; gap: 4px; }
+.connect :is(.connect-foot, .connect-new-buttons) button { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: #555; cursor: pointer; }
+.connect :is(.connect-foot, .connect-new-buttons) button:hover { background: #f0f0f0; color: var(--fg); }
+.connect :is(.connect-foot, .connect-new-buttons) button.primary { background: var(--fg); color: #fff; font-weight: 500; }
+.connect :is(.connect-foot, .connect-new-buttons) button.primary:hover { background: #000; }
+.connect :is(.connect-foot, .connect-new-buttons) button:disabled { opacity: 0.35; pointer-events: none; }
+.connect .connect-new-buttons button { height: 26px; padding: 0 9px; border-radius: 6px; font-size: 12px; }
+.connect-foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.connect-foot p { flex: 1; min-width: 0; margin: 0 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; }
+.connect-error { margin: 0; color: #d92d20; }
+.connect-empty { margin: 48px auto; max-width: 360px; text-align: center; color: var(--muted); }
