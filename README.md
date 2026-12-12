@@ -152,6 +152,7 @@ light/dark switch and the zoom level.
 | ⌘C / ⌘X / ⌘V (or right-click → Cut, Copy) | copy or cut the selected snapshots with their annotations; paste into the middle of the view, arrangement kept (again without moving the view nudges each one down and right; the first paste after a cut moves the originals) |
 | right-click a snapshot → Rename | rename it (in the sidebar, which opens if hidden) |
 | double-click a snapshot's name | rename it in place |
+| ⌘. (Ctrl+. on Windows) | hide the sidebar, toolbar and buttons so only the canvas shows; again to bring them back |
 | ⌘Z / ⇧⌘Z (or ⌘Y) | undo / redo (Ctrl on Windows): annotations, moves, deletes, pastes and duplicates, renames, tidying, reordering, and pages. Undo only takes away what you did in this tab: changes made meanwhile in another tab (a move, a rename, a new snapshot from the toolbar) stay. |
 
 Annotations work like Figma's. Each one is a card in a column just outside the snapshot, on the side

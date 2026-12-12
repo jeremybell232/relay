@@ -416,7 +416,7 @@ function bounds() {
 function fit(box = bounds()) {
   if (!box) return;
   // The sidebar floats over the canvas, so fit into the space to its right.
-  const side = document.body.classList.contains("sidebar-closed") ? 0 : sidebar.offsetWidth;
+  const side = sidebarShown() ? sidebar.offsetWidth : 0;
   camera = zoomToBox(box, { width: viewport.clientWidth - side, height: viewport.clientHeight }, 80);
   camera.x += side;
   applyCamera();
@@ -1844,7 +1844,7 @@ async function pasteSnapshots(from = null, offset = null, at = null) {
     // Paste: centred in the part of the canvas you're looking at (beside the sidebar),
     // arrangement kept. Pasting again without moving the view nudges each one down
     // and right, so they don't sit exactly on top of each other.
-    const side = document.body.classList.contains("sidebar-closed") ? 0 : sidebar.offsetWidth;
+    const side = sidebarShown() ? sidebar.offsetWidth : 0;
     const mid = screenToWorld(camera, side + (viewport.clientWidth - side) / 2, viewport.clientHeight / 2);
     const nudge = 24 / camera.z;
     const viewKey = `${Math.round(camera.x)},${Math.round(camera.y)},${camera.z}`;
@@ -2238,6 +2238,25 @@ function showToast(text) {
 }
 
 // ------------------------------------------------------------------ keyboard
+
+// ⌘. (Ctrl+. on Windows): hide everything but the canvas, and again to bring it back.
+// Works while typing and when you can only view. Not remembered: a reload shows it all.
+const uiHidden = () => document.body.classList.contains("ui-hidden");
+const sidebarShown = () => !uiHidden() && !document.body.classList.contains("sidebar-closed");
+function hideUi(hide) {
+  if (hide === uiHidden()) return;
+  document.body.classList.toggle("ui-hidden", hide);
+  closeMenu();
+  document.getElementById("tip").hidden = true;
+  if (hide) showToast(`Press ${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘." : "Ctrl+."} to show everything again`);
+  else toastEl.classList.remove("show");
+}
+addEventListener("keydown", (e) => {
+  if (e.key !== "." || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) hideUi(!uiHidden());
+}, true);
 
 addEventListener("keydown", (e) => {
   if (e.target.closest?.("[contenteditable=true], input, textarea")) {
@@ -2959,7 +2978,8 @@ function renameOnCanvas(id) {
 let renamingFrame = null;
 function renameFrame(id) {
   if (NO_EDIT || !snaps.has(id)) return;
-  if (document.body.classList.contains("sidebar-closed")) setSidebar(true); // renamed from the canvas
+  hideUi(false);
+  if (!sidebarShown()) setSidebar(true); // renamed from the canvas
   renamingFrame = id;
   renderSidebar();
   const input = framesEl.querySelector("input");
@@ -3477,7 +3497,7 @@ function hoverCardRow(id) {
   const row = id && framesEl.querySelector(`[data-snap="${id}"]`);
   const area = $(".frames-section").getBoundingClientRect();
   const r = row?.getBoundingClientRect();
-  const visible = r && !document.body.classList.contains("sidebar-closed") && r.top >= area.top && r.bottom <= area.bottom;
+  const visible = r && sidebarShown() && r.top >= area.top && r.bottom <= area.bottom;
   movePill(visible ? row : null);
 }
 cardsEl.addEventListener("pointerover", (e) => {
