@@ -1,11 +1,33 @@
 import { Figtree } from "next/font/google";
 import Link from "next/link";
+import { Fragment } from "react";
 import { Mark, R } from "./mark";
 import s from "./landing.module.css";
 
 const figtree = Figtree({ subsets: ["latin"], display: "swap" });
 const CHROME = "https://chromewebstore.google.com/detail/relay/hminfifaglcghcbgfkobbpibpkelnfne";
 const SIGN_UP = "/login?mode=signup";
+
+const HERO = ["see every screen", "one shared canvas for the product you\u2019re building"];
+const TINTS = ["#0d99ff", "#14b89c", "#f24e8a", "#ff9f1a", "#8b5cf6"];
+
+// A line whose letters drop into place one after another; about one in four lands in a
+// color and settles into the line's own. `from`: how many letters went before it.
+function Letters({ text, from = 0 }: { text: string; from?: number }) {
+  let i = from;
+  return text.split(" ").map((word, w) => (
+    <Fragment key={w}>
+      {w > 0 && " "}
+      <span className={s.word}>
+        {[...word].map((c) => {
+          const n = i++;
+          const tint = (n * 7 + 3) % 11 < 3 ? TINTS[n % TINTS.length] : null;
+          return <span key={n} className={tint ? `${s.letter} ${s.tinted}` : s.letter} style={{ "--i": n, "--tint": tint ?? undefined } as React.CSSProperties}>{c}</span>;
+        })}
+      </span>
+    </Fragment>
+  ));
+}
 
 // What you see at relayhandoff.design when you're signed out. The pictures are the real
 // canvas and toolbar with a made-up file: scripts/landing/shots.mjs retakes them.
@@ -33,9 +55,9 @@ export function Landing() {
       <main className={s.main}>
         <div className={s.slope} aria-hidden="true" />
         <section className={s.hero}>
-          <h1>
-            see every screen
-            <span>one shared canvas for the product you&rsquo;re building</span>
+          <h1 aria-label={`${HERO[0]}: ${HERO[1]}`}>
+            <span aria-hidden="true"><Letters text={HERO[0]} /></span>{" "}
+            <span aria-hidden="true"><Letters text={HERO[1]} from={HERO[0].length} /></span>
           </h1>
           <p className={s.lede}>
             relay copies real pages onto a canvas. Lay them side by side, comment on the exact button you mean, and hand the fix to your coding agent.

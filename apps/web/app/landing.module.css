@@ -33,7 +33,13 @@
 }
 .hero { position: relative; z-index: 1; max-width: 1128px; margin: 0 auto; padding: 44px 24px 112px; }
 .hero h1 { max-width: 660px; }
-.hero h1 span { display: block; color: var(--faint); }
+.hero h1 > span { display: block; }
+.hero h1 > span + span { color: var(--faint); }
+.word { white-space: nowrap; }
+.letter { display: inline-block; animation: letter 720ms cubic-bezier(0.4, 0, 0.2, 1) calc(90ms + var(--i) * 14ms) both; }
+.tinted { animation-name: tintedLetter; }
+@keyframes letter { from { opacity: 0; transform: translateY(-0.1em); } }
+@keyframes tintedLetter { from { opacity: 0; transform: translateY(-0.1em); color: var(--tint); } 58% { opacity: 1; transform: none; color: var(--tint); } }
 .lede { max-width: 600px; margin-top: 20px !important; color: #3d4551; text-wrap: pretty; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; margin: 28px 0 44px; }
 .button { display: inline-block; padding: 7px 16px 8px; border-radius: 5px; background: var(--ink); color: #fff !important; font-weight: 500; transition: background 140ms; }
@@ -128,4 +134,4 @@
   .foot { gap: 44px; padding: 56px 20px; min-height: 320px; }
   .giant { width: 380px; right: -150px; top: 70px; }
 }
-@media (prefers-reduced-motion: reduce) { .heroShot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .heroShot, .letter { animation: none; } }
