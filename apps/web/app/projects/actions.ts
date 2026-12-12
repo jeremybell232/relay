@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { endOthers, startAdding, switchTo, switchToNext } from "@/lib/accounts";
 import { revokeUserCaptureTokens } from "@relay/server/capture-tokens.js";
 import { deleteProjectForever, duplicateProject, renameProject, trashProject } from "@relay/server/project-files.js";
+import * as folders from "@relay/server/folders.js";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "team";
 
@@ -27,11 +28,12 @@ export async function createTeam(form: FormData): Promise<string | null> {
 export async function createProject(form: FormData): Promise<string | null> {
   const name = String(form.get("name") || "").trim().slice(0, 120);
   const orgId = String(form.get("org") || "");
+  const folder = String(form.get("folder") || "") || null; // of the same team: the database checks
   if (!name || !orgId) return null;
   const supabase = await supabaseForUser();
   const { data: user } = await supabase.auth.getUser();
   // Row-level security checks you're an editor or owner of the team.
-  const { data, error } = await supabase.from("projects").insert({ org_id: orgId, name, created_by: user.user?.id }).select("id").single();
+  const { data, error } = await supabase.from("projects").insert({ org_id: orgId, folder_id: folder, name, created_by: user.user?.id }).select("id").single();
   if (error) throw new Error(error.message);
   return data.id;
 }
@@ -90,6 +92,14 @@ export const trashFile = async (projectId: string) => asUser((userId) => db.tx((
 export const restoreFile = async (projectId: string) => asUser((userId) => db.tx((q) => trashProject(q, { projectId, userId, restore: true })));
 export const deleteFileForever = async (projectId: string) => asUser((userId) => db.tx((q) => deleteProjectForever(q, { projectId, userId })));
 export const renameFile = async (projectId: string, name: string) => asUser((userId) => db.tx((q) => renameProject(q, { projectId, userId, name })));
+
+// Folders, and files pinned to your sidebar (packages/server/src/folders.js).
+export const createFolder = async (orgId: string, parentId: string | null, name: string) => asUser((userId) => db.tx((q) => folders.createFolder(q, { orgId, parentId, userId, name })));
+export const renameFolder = async (folderId: string, name: string) => asUser((userId) => db.tx((q) => folders.renameFolder(q, { folderId, userId, name })));
+export const moveFolder = async (folderId: string, parentId: string | null) => asUser((userId) => db.tx((q) => folders.moveFolder(q, { folderId, parentId, userId })));
+export const deleteFolder = async (folderId: string) => asUser((userId) => db.tx((q) => folders.deleteFolder(q, { folderId, userId })));
+export const moveFile = async (projectId: string, folderId: string | null) => asUser((userId) => db.tx((q) => folders.moveProject(q, { projectId, folderId, userId })));
+export const pinFile = async (projectId: string, on: boolean) => asUser((userId) => db.tx((q) => folders.pinProject(q, { projectId, userId, on: !!on })));
 
 // The account menu's "Comment emails" switch: whether you get emails about new
 // comments and replies (lib/comment-emails.ts).

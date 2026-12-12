@@ -23,7 +23,7 @@ async function fileRole(q, projectId, userId) {
 const canEdit = (role) => role === "owner" || role === "admin" || role === "editor";
 
 /**
- * A copy of a project in the same team: its pages, layout and annotations, and its
+ * A copy of a project in the same team and folder: its pages, layout and annotations, and its
  * snapshots (rows only: the files are stored once per team and shared). Returns the
  * new project's id.
  */
@@ -33,8 +33,8 @@ export async function duplicateProject(q, { projectId, userId }) {
   if (p.deleted_at) throw fail(404, "No such project");
   const name = `${p.name} (copy)`.slice(0, 120);
   const [copy] = await q(
-    `insert into projects (org_id, name, state, seq, created_by)
-     select org_id, $2, state, 0, $3 from projects where id = $1
+    `insert into projects (org_id, folder_id, name, state, seq, created_by)
+     select org_id, folder_id, $2, state, 0, $3 from projects where id = $1
      returning id`,
     [projectId, name, userId],
   );
