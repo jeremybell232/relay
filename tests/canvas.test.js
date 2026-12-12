@@ -870,7 +870,7 @@ test("a comment for an AI agent: its element outlined, named and described, and 
       window.__copied = [];
       window.__types = [];
       navigator.clipboard.writeText = async (s) => void window.__copied.push(s);
-      navigator.clipboard.write = async ([i]) => void (window.__copied.push(await i.getType("image/png")), window.__types.push([...i.types].sort().join()));
+      navigator.clipboard.write = async ([i]) => void (window.__copied.push(await i.getType("image/png"), await (await i.getType("text/plain")).text()), window.__types.push([...i.types].sort().join()));
     }, id);
   };
   const forAgent = async () => {
@@ -885,7 +885,7 @@ test("a comment for an AI agent: its element outlined, named and described, and 
   await tab.waitFor(() => document.querySelector("#thread-ink rect"));
   assert.deepEqual(await tab.eval(() => [["x", "y", "width", "height"].map((k) => +document.querySelector("#thread-ink rect").getAttribute(k)), document.querySelector("#thread-ink text"), document.querySelector(".thread-on").textContent]), [[100, 200, 120, 40], null, "button.buy"]);
   const [prompt, buttons] = await forAgent();
-  assert.deepEqual(buttons, ["Copy screenshot", "Copy prompt", "Copy both"]);
+  assert.deepEqual(buttons, ["Copy prompt"]);
   for (const part of ["> **Ana:** Make it green\n> and bigger\n>\n> **Jo:** Agreed", "- Page: http://example.test/ (Memory)", "- Browser window: 800 × 600", "- Element: `button.buy`, which reads “Check out”", "- Selector: `button.buy:nth-of-type(1)`", "- Place: 120 × 40 at 100, 200", "#comment=el", "outlined in blue", "url(&quot;data:…&quot;)"])
     assert.ok(prompt.includes(part) || (part.startsWith("url") && prompt.includes("url(data:…)")), `${part}\n\n${prompt}`);
   assert.ok(!prompt.includes("data-relay") && !prompt.includes("AAAA"));
@@ -900,7 +900,7 @@ test("a comment for an AI agent: its element outlined, named and described, and 
     const px = (x, y) => [...g.getImageData(x * 2, y * 2, 1, 1).data].slice(0, 3).join();
     return { size: [b.width, b.height], edge: px(98, 210), middle: px(160, 220), away: px(400, 400), text: window.__copied.some((c) => typeof c === "string" && c.startsWith("Please address")), types: window.__types };
   });
-  assert.deepEqual(shot, { size: [1600, 1200], edge: "13,153,255", middle: "255,255,255", away: "255,255,255", text: true, types: ["image/png", "image/png,text/plain"] });
+  assert.deepEqual(shot, { size: [1600, 1200], edge: "13,153,255", middle: "255,255,255", away: "255,255,255", text: true, types: ["image/png,text/plain"] });
   await tab.key("Escape");
   await tab.waitFor(() => !document.querySelector(".agent"));
   assert.deepEqual(await tab.eval(() => [document.querySelectorAll(".agent, .find-reader").length, document.querySelector("#thread").hidden]), [0, false], "only the window closes");
