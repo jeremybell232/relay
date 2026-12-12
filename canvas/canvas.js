@@ -112,10 +112,18 @@ function save() {
   saveTimer = setTimeout(flush, 300);
 }
 
+// A note with nothing written in it. One being written here isn't sent until it has text;
+// one from somebody else's canvas (where it's being written) isn't shown here
+// (normalise), and that must never count as deleting it.
+const isBlankNote = (a) => a?.type === "note" && !a.text?.trim();
+const keepsBlankNotes = (op) =>
+  op.entity !== "annotations" ||
+  !((op.kind === "create" && isBlankNote(op.fields)) || (op.kind === "delete" && isBlankNote(docBase.annotations[op.id])));
+
 // Turns what changed in `doc` into ops, now. Returns them.
 function commit() {
   if (!loaded || VIEW_ONLY || !core) return [];
-  let ops = core.diff(docBase, core.fromV2Over(docBase, doc), TAB_ID);
+  let ops = core.diff(docBase, core.fromV2Over(docBase, doc), TAB_ID).filter(keepsBlankNotes);
   if (COMMENT_ONLY) ops = ops.filter((op) => op.entity === "annotations"); // all a viewer may change
   if (!ops.length) return ops;
   const inv = core.invert(ops, docBase, TAB_ID);
@@ -136,7 +144,13 @@ function flush() {
   savePrefs();
   if (refreshWanted) refresh();
 }
-addEventListener("pagehide", flush);
+addEventListener("pagehide", () => {
+  // Leaving in the middle of writing a note: keep what's there.
+  const a = editingNote && ann(editingNote);
+  const text = a && notesEl.querySelector(`[data-id="${a.id}"] .note-text`)?.innerText.replace(/\n$/, "");
+  if (text?.trim()) a.text = text;
+  flush();
+});
 // For tests: true once every change made here has been sent and confirmed.
 window.relayCanvasIdle = () => loaded && !dirty && !sending && !retryTimer && !outbox.length;
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
@@ -222,7 +236,9 @@ function refresh(force = false, { keep = true } = {}) {
   doc.page.camera = camera;
   const cameras = Object.fromEntries(doc.pages.map((p) => [p.id, p.camera]));
   const here = doc.page.id;
+  const writing = editingNote && ann(editingNote); // maybe not sent yet
   doc = normalise(core.toV2(rep.state, { activePage: here, cameras }));
+  if (writing && doc.page.id === here && !ann(writing.id)) doc.annotations.push(writing);
   docBase = structuredClone(rep.state);
   if (doc.page.id !== here) showPage(doc.pages[0].id, { keep: true });
   if (selection?.kind === "ann" && !ann(selection.id)) setSel(null);

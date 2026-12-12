@@ -327,6 +327,51 @@ test("notes: add one, undo removes it, redo brings it back", { skip }, async () 
   assert.deepEqual(await notes(), ["Fix this"]);
 });
 
+test("a note being written isn't deleted by another open canvas", { skip }, async () => {
+  await fresh();
+  const a = await r.snap({ label: "Shared", page: "p1" });
+  await page.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  await settle();
+  const other = await chrome.newPage(r.base + "/");
+  await other.waitFor((id) => document.querySelector(`#cards .card[data-id="${id}"]`), { args: [a.id] });
+  const saved = async () => (await savedDoc()).pages[0].annotations.map((x) => x.text);
+
+  // Someone with an older canvas sends the note while it's still empty, then its text.
+  const op = (kind, fields, n) => r.api("POST", "/api/ops", { clientId: "old", ops: [{ opId: `old:${n}`, clientId: "old", kind, entity: "annotations", id: "oldnote", fields }] });
+  await op("create", { type: "note", at: { x: 0, y: 0 }, text: "", pageId: "p1" }, 1);
+  await new Promise((res) => setTimeout(res, 800));
+  await op("patch", { text: "From an older tab" }, 2);
+  await page.waitFor(() => [...document.querySelectorAll("#notes .note")].some((n) => n.textContent === "From an older tab"));
+  assert.deepEqual(await saved(), ["From an older tab"]);
+
+  // Written here, slowly, with the other canvas open.
+  await page.key("y");
+  const at = await page.eval((id) => {
+    const b = document.querySelector(`.card[data-id="${id}"] header .label`).getBoundingClientRect();
+    return { x: b.x + 4, y: b.y + 6 };
+  }, a.id);
+  await page.mouse("mouseMoved", at.x, at.y, { buttons: 0 });
+  await page.mouse("mousePressed", at.x, at.y);
+  await page.mouse("mouseReleased", at.x, at.y);
+  await page.waitFor(() => document.querySelector("#notes [contenteditable=true]"));
+  await new Promise((res) => setTimeout(res, 900)); // long enough to save and come back
+  assert.deepEqual(await saved(), ["From an older tab"], "an empty note isn't sent");
+  await page.eval(() => {
+    const el = document.querySelector("#notes [contenteditable=true]");
+    el.textContent = "Written slowly";
+    el.blur();
+  });
+  await settle();
+  await other.waitFor(() => [...document.querySelectorAll("#notes .note")].some((n) => n.textContent === "Written slowly"));
+  await new Promise((res) => setTimeout(res, 800));
+  assert.deepEqual((await saved()).sort(), ["From an older tab", "Written slowly"]);
+  // Still one undo step.
+  await page.key("z", { meta: true });
+  await settle();
+  assert.deepEqual(await saved(), ["From an older tab"]);
+  await other.close();
+});
+
 test("annotate a whole frame by its name, and an image where you click", { skip }, async () => {
   await fresh();
   const a = await r.snap({ label: "Whole", page: "p1" });
