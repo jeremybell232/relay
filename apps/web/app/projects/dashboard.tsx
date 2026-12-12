@@ -655,11 +655,11 @@ export function Dashboard({ user, others, teams, projects: saved, folders: saved
                 </summary>
                 <div className="dash-menu" role="menu">
                   <button role="menuitem" disabled={creating} onClick={() => newFile(target.id)}>
-                    <span className="dash-menu-check"><Icon name="file" size={14} /></span>
+                    <span className="dash-menu-check"><Icon name="file" size={16} /></span>
                     <span className="dash-menu-label">File</span>
                   </button>
                   <button role="menuitem" disabled={creating} onClick={() => newFolder(target.id)}>
-                    <span className="dash-menu-check"><Icon name="folder" size={14} /></span>
+                    <span className="dash-menu-check"><Icon name="folder" size={16} /></span>
                     <span className="dash-menu-label">Folder</span>
                   </button>
                 </div>
