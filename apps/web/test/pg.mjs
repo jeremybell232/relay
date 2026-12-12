@@ -13,7 +13,7 @@ create role anon nologin; create role authenticated nologin; create role service
 create schema auth; create schema realtime; create schema storage;
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', last_sign_in_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-create table realtime.messages (topic text, payload jsonb);
+create table realtime.messages (topic text, extension text, payload jsonb);
 create function realtime.topic() returns text language sql stable as $$ select current_setting('realtime.topic', true) $$;
 alter table realtime.messages enable row level security;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -24,7 +24,7 @@ export async function freshDb() {
   const pg = new PGlite();
   await pg.exec(SUPABASE_STUBS);
   for (const f of (await fs.readdir(MIGRATIONS)).sort()) await pg.exec(await fs.readFile(path.join(MIGRATIONS, f), "utf8"));
-  await pg.exec("grant select, insert, update, delete on all tables in schema public to authenticated; grant select on realtime.messages to authenticated;");
+  await pg.exec("grant select, insert, update, delete on all tables in schema public to authenticated; grant select, insert on realtime.messages to authenticated;");
   // Serialised transactions, like row locks would make them.
   let chain = Promise.resolve();
   const db = {

@@ -4501,7 +4501,78 @@ async function loadPeople() {
   me = r.me;
   people = r.people || {};
   renderComments();
+  joinFile();
 }
+
+// ---- who's in the file
+//
+// Everyone with it open, once each however many tabs, you first. Their name and colour
+// are the ones the server gives; for someone here through the link, who it doesn't list,
+// what they say.
+
+const HERE_MAX = 4; // avatars before "+2"
+const hereEl = $("#here");
+let here = null; // who the store says is in, once you are: [{ id, name, color }]
+function joinFile() {
+  if (!here && me && store.here) {
+    here = [];
+    store.here({ id: me, name: personOf(me).name, color: personOf(me).color }, (who) => {
+      here = who;
+      for (const w of who) knowAuthor(w.id);
+      renderHere();
+    });
+  }
+  renderHere();
+}
+function renderHere() {
+  if (!here) return;
+  const all = new Map([[me, { ...personOf(me), name: `${personOf(me).name} (you)` }]]);
+  for (const w of here)
+    if (w?.id && !all.has(w.id))
+      all.set(w.id, people[w.id] || { name: String(w.name || "Someone").slice(0, 80), color: /^#[0-9a-f]{6}$/i.test(w.color) ? w.color : "#8a8a8a" });
+  const list = [...all.values()];
+  const key = JSON.stringify(list.map((p) => [p.name, p.color]));
+  if (hereEl.dataset.key === key) return;
+  hereEl.dataset.key = key;
+  const shown = list.length > HERE_MAX + 1 ? list.slice(0, HERE_MAX) : list;
+  const rest = list.slice(shown.length);
+  const face = (text, label, color) => {
+    const li = Object.assign(document.createElement("li"), { className: "avatar", textContent: text });
+    li.dataset.tip = label;
+    li.setAttribute("aria-label", label);
+    if (color) li.style.background = color;
+    return li;
+  };
+  const faces = shown.map((p) => face(initial(p.name), p.name, p.color));
+  if (rest.length) {
+    const more = face(`+${rest.length}`, rest.map((p) => p.name).join(", "));
+    more.classList.add("more");
+    faces.push(more);
+  }
+  if (hereEl.matches(":hover")) hideHereTip();
+  // Those already showing stay as they are; only someone new fades in.
+  const old = new Map([...hereEl.children].map((el) => [el.outerHTML, el]));
+  const next = faces.map((el) => old.get(el.outerHTML) || el);
+  for (const el of [...hereEl.children]) if (!next.includes(el)) el.remove();
+  next.forEach((el, i) => hereEl.children[i] !== el && hereEl.insertBefore(el, hereEl.children[i] || null));
+  hereEl.hidden = false;
+}
+const hideHereTip = () => {
+  tip.hidden = true;
+  tip.classList.remove("below");
+};
+hereEl.addEventListener("pointerover", (e) => {
+  const el = e.target.closest("[data-tip]");
+  if (!el) return;
+  tip.replaceChildren(el.dataset.tip);
+  tip.classList.add("below");
+  tip.hidden = false;
+  const r = el.getBoundingClientRect();
+  placeTip(r);
+  tip.style.top = `${Math.round(r.bottom + 8)}px`;
+});
+hereEl.addEventListener("pointerleave", hideHereTip);
+
 // Someone new commented (or joined): look their name up again, at most every 10s.
 function knowAuthor(id) {
   if (id && !people[id] && store?.people && Date.now() - peopleAsked > 10000) loadPeople();

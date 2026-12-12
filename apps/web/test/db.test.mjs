@@ -47,6 +47,24 @@ test("realtime: only members may listen to a project's channel", async () => {
   assert.equal(await canListen(eve), false);
 });
 
+test("presence: anyone signed in who can open a file is seen in it, and can send nothing else there", async () => {
+  const { db, alice, bob, eve, project } = await setup();
+  const send = (user, topic, extension = "presence") =>
+    db.as(user, async (q, t) => {
+      await t.query(`select set_config('realtime.topic', $1, true)`, [topic]);
+      await q("insert into realtime.messages (topic, extension) values ($1, $2)", [topic, extension]);
+      return (await q("select 1 from realtime.messages where topic = $1", [topic])).length > 0;
+    }).catch(() => false);
+  const here = `here:${project}`;
+  assert.deepEqual([await send(alice, here), await send(bob, here), await send(eve, here)], [true, true, false]);
+  await db.q("update projects set link_access = 'view' where id = $1", [project]);
+  assert.equal(await send(eve, here), true, "through its link");
+  // Not messages, and nothing on the channel live edits come on.
+  assert.deepEqual([await send(alice, here, "broadcast"), await send(alice, `project:${project}`), await send(alice, "here:nope")], [false, false, false]);
+  await db.q("update projects set deleted_at = now() where id = $1", [project]);
+  assert.equal(await send(alice, here), false, "in the trash");
+});
+
 test("ops: numbered in order, logged, resends ignored, roles enforced", async () => {
   const { db, alice, bob, project } = await setup();
   const a = op("create", "pages", "p1", { name: "One", sortKey: "V" });

@@ -818,6 +818,33 @@ test("dragging a comment moves it; a click still opens it; only its author or an
   await guest.close();
 });
 
+test("who's in the file: each person once, you first, and the rest counted", { skip }, async () => {
+  await fresh();
+  const tab = await chrome.newPage();
+  await tab.beforeLoad(memoryStore(`people: async () => ({ me: "me", people: { me: { name: "Jo", color: "#333333" }, ana: { name: "Ana", color: "#15803d" } } }),
+    here: (me, cb) => { window.__me = me; window.__here = cb; },`));
+  await tab.goto(r.base + "/");
+  await tab.waitFor(() => window.__here);
+  const shown = (who) => tab.eval((who) => {
+    if (who) window.__here(who);
+    return [...document.querySelectorAll("#here li")].map((li) => [li.textContent, li.dataset.tip, li.style.background]);
+  }, who);
+  const me = ["J", "Jo (you)", "rgb(51, 51, 51)"];
+  const ana = ["A", "Ana", "rgb(21, 128, 61)"];
+  assert.deepEqual(await tab.eval(() => window.__me), { id: "me", name: "Jo", color: "#333333" });
+  assert.deepEqual(await shown(), [me], "you, before anyone else");
+  // Two tabs are one person, and a name the server gives wins over what they say.
+  assert.deepEqual(await shown([{ id: "ana", name: "Not Ana", color: "#000000" }, { id: "me" }, { id: "ana" }]), [me, ana]);
+  // Here through the link: what they say, but a colour is only ever a colour.
+  assert.deepEqual(await shown([{ id: "x", name: "Guest", color: "url(http://evil.test/)" }]), [me, ["G", "Guest", "rgb(138, 138, 138)"]]);
+  const many = ["b", "c", "d", "e", "f"].map((id) => ({ id, name: id, color: "#111111" }));
+  assert.deepEqual((await shown(many)).map((p) => p[0]), ["J", "B", "C", "D", "+2"]);
+  assert.equal((await shown(many)).at(-1)[1], "e, f");
+  assert.deepEqual(await shown([]), [me], "offline, or they've gone");
+  assert.deepEqual(tab.errors, []);
+  await tab.close();
+});
+
 test("a store you can only view: the canvas is view-only, and Share asks the store", { skip }, async () => {
   await fresh();
   const tab = await chrome.newPage();

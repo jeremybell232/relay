@@ -55,6 +55,20 @@ export function cloudStore(projectId: string, supabase: SupabaseClient, info: { 
     snapshots: () => fetch(`${base}/snapshots`).then((r) => r.json()),
     // You and everyone's names and avatar colours, for comments.
     people: () => fetch(`${base}/people`).then(json, () => null),
+    // Who else is in the file: says you are, and calls back with everyone there (one entry
+    // per open tab, the longest here first) as they come and go; nobody while offline.
+    // Names and colours are only what each says of themself.
+    here(me: { id: string; name: string; color: string }, onChange: (who: any[]) => void) {
+      const channel = supabase.channel(`here:${projectId}`, { config: { private: true } });
+      const at = Date.now();
+      channel.on("presence", { event: "sync" }, () => onChange(Object.values(channel.presenceState<any>()).flat().sort((a, b) => a.at - b.at)));
+      supabase.realtime.setAuth().then(() =>
+        channel.subscribe((status) => {
+          if (status === "SUBSCRIBED") channel.track({ ...me, at });
+          else onChange([]);
+        }),
+      );
+    },
     // Which comments you've read: { since, threads }, and saving changes to it.
     reads: () => fetch(`${base}/reads`).then(json, () => null),
     saveReads: (threads: Record<string, string>) => call("/reads", "PUT", { threads }, true).then((r) => r.ok, () => false),

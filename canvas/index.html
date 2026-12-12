@@ -147,11 +147,15 @@
       <button id="find-close" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
     </div>
 
-    <button id="share" class="share-btn" hidden>
-      <!-- Lucide: user-plus -->
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
-      Share
-    </button>
+    <!-- Top right: who's in the file, and Share -->
+    <div class="corner">
+      <ul id="here" class="here" aria-label="In this file" hidden></ul>
+      <button id="share" class="share-btn" hidden>
+        <!-- Lucide: user-plus -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
+        Share
+      </button>
+    </div>
 
     <!-- Every comment in the file, on the right while the Comment tool is on (canvas.js: the comments panel) -->
     <aside id="comments-panel" class="comments-panel" aria-label="Comments" inert>

@@ -17,6 +17,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
     `with ids as (
        select m.user_id as id from projects p join memberships m on m.org_id = p.org_id where p.id = $1
        union select pm.user_id from project_members pm where pm.project_id = $1
+       union select $2::uuid where $2::uuid is not null
        union select (c.value->>'author')::uuid from projects p, jsonb_each(coalesce(p.state->'comments', '{}'::jsonb)) c
          where p.id = $1 and c.value->>'author' ~ '^[0-9a-f-]{36}$'
        union select (t.value->>'author')::uuid from projects p, jsonb_each(coalesce(p.state->'threads', '{}'::jsonb)) t
@@ -25,7 +26,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
      select pr.id, pr.name, pr.email,
             (public.project_role_of($1, pr.id) is not null or exists (select 1 from projects p where p.id = $1 and p.link_access = 'view')) as here
        from ids join profiles pr on pr.id = ids.id`,
-    [id],
+    [id, userId ?? null],
   );
   const people: Record<string, { name: string; color: string; here: boolean }> = {};
   for (const r of rows) people[r.id] = { name: r.name || (r.email ? String(r.email).split("@")[0] : "Someone"), color: avatarColor(r.email || r.id), here: r.here };

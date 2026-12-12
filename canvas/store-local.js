@@ -14,6 +14,8 @@
 //   trash(id, why, opts)  restore(id) → meta|null  duplicate(id) → meta|null  rename(id, label) → meta|null
 //   addSnapshot({ id, html, meta, picture }) → uploads it; resolves to create() → meta,
 //                                   which puts it on everyone's canvas (no store.addSnapshot: can't add images)
+//   here(me, onChange)            → says you're in the file; onChange([{ id, name, color }]) as people
+//                                   come and go (no store.here: no avatars beside Share)
 //   info()                        → { name?, root? }        shown in the panel header
 //   snapshotUrl(id)  pictureUrl(meta)  toolbarSnippet()
 
