@@ -3,6 +3,9 @@
     "app/api/queues/pictures/route.ts": {
       "memory": 2048,
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "pictures" }]
+    },
+    "app/api/queues/comment-emails/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "comment-emails", "retryAfterSeconds": 120, "maxDeliveries": 10 }]
     }
   }
 }

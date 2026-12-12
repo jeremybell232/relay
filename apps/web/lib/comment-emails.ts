@@ -1,16 +1,15 @@
 // Emails about new comments and replies (see commentNotices in packages/server for who
-// gets one). Sent after the ops are saved, never holding up the request. Each person
-// gets at most one email per thread every 10 minutes, only while they can still see the
-// file, and only if they haven't turned these emails off. Being tagged (@) in a new
-// comment always sends one.
+// hears about one, and comment-batches.js for when). Runs after the ops are saved, never
+// holding up the request. What's new on a file goes to each person in one email, only
+// while they can still see the file, and only if they haven't turned these emails off.
 import crypto from "node:crypto";
-import { commentNotices } from "@relay/server/cloud-project.js";
+import { send } from "@vercel/queue";
 import { splitMentions } from "@relay/core";
+import { commentNotices } from "@relay/server/cloud-project.js";
+import { WAIT_MINUTES, addNotices, dueNotices, returnNotices } from "@relay/server/comment-batches.js";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { canEmail, esc, sendEmail } from "@/lib/email";
-
-const QUIET_MINUTES = 10;
 
 // A link that turns someone's comment emails off, without signing in: signed so only
 // relay can make one.
@@ -22,58 +21,129 @@ export const validUnsubscribe = (userId: string, token: string) => {
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 };
 
+const TOPIC = "comment-emails"; // app/api/queues/comment-emails
+type Batch = { projectId: string; userId: string; origin: string };
+type Notice = { id: string; comment_id: string; kind: string };
+
 export async function emailNewComments(projectId: string, entries: { seq: number; op: any; tagged?: string[] }[], origin: string) {
   if (!canEmail() || !entries.some((e) => e.op.entity === "comments" && (e.op.kind === "create" || e.tagged))) return;
-  const [project] = await db.q("select name, state, created_by, link_access from projects where id = $1 and deleted_at is null", [projectId]);
+  const project = await fileOf(projectId);
   if (!project) return;
-  const state = typeof project.state === "string" ? JSON.parse(project.state) : project.state;
-  const notices = commentNotices(state, entries, { creator: project.created_by });
-  for (const n of notices) {
-    const [author] = await db.q("select coalesce(nullif(name, ''), split_part(email, '@', 1)) as name from profiles where id = $1", [n.author]);
-    const who = author?.name || "Someone";
-    // Still on the file and wants these. Ids are compared as text: a tag's comes from
-    // the browser. Someone with only the file's link has to have commented here already,
-    // so a tag can't email just anyone.
-    const here = project.link_access === "view" ? fileCommenters(state) : [];
-    const people = await db.q(
-      `select pr.id, pr.email from profiles pr
-        where pr.id::text = any($2::text[]) and pr.comment_emails and pr.email is not null
-          and (public.project_role_of($1, pr.id) is not null or pr.id::text = any($3::text[]))`,
-      [projectId, [...n.to, ...n.tagged], here],
-    );
-    for (const person of people) {
-      const isTag = n.tagged.includes(person.id);
-      // One email per thread every few minutes, except that a new comment tagging you
-      // always reaches you.
-      const due = await db.q(
-        `insert into comment_emails_sent (user_id, project_id, thread_id) values ($1, $2, $3)
-         on conflict (user_id, project_id, thread_id) do update set sent_at = now()
-           where comment_emails_sent.sent_at < now() - make_interval(mins => $4)
-         returning 1`,
-        [person.id, projectId, n.threadId, isTag && !n.isEdit ? 0 : QUIET_MINUTES],
-      );
-      if (!due.length) continue;
-      const link = `${origin}/p/${projectId}#comment=${encodeURIComponent(n.threadId)}`;
-      const unsubscribe = `${origin}/unsubscribe?u=${person.id}&t=${unsubscribeToken(person.id)}`;
-      await sendEmail(person.email, commentEmail({ who, file: project.name, text: n.text, mentions: n.mentions, isReply: n.isReply, isTag, link, unsubscribe }));
-    }
+  const news = new Map<string, { commentId: string; kind: "comment" | "reply" | "tag" }[]>();
+  for (const n of commentNotices(project.state, entries, { creator: project.created_by })) {
+    const add = (id: string, kind: "comment" | "reply" | "tag") => news.set(id, [...(news.get(id) || []), { commentId: n.commentId, kind }]);
+    for (const id of n.to) add(id, n.isReply ? "reply" : "comment");
+    for (const id of n.tagged) add(id, "tag");
+  }
+  const people = await recipients(projectId, project, [...news.keys()]);
+  for (const { id: userId } of people) {
+    const batch = { projectId, userId, origin };
+    const { send: now, wait } = await addNotices(db, { projectId, userId, notices: news.get(userId)! });
+    if (now.length && !(await deliver(batch, now))) await later(batch);
+    if (wait) await later(batch);
   }
 }
 
-const fileCommenters = (state: any): string[] => [
-  ...new Set([...Object.values<any>(state.threads || {}), ...Object.values<any>(state.comments || {})].map((x) => x.author).filter(Boolean)),
-] as string[];
+// Sends the batch in a while. If it can't be put off, better now than never.
+async function later(batch: Batch) {
+  try {
+    await send(TOPIC, batch, { delaySeconds: WAIT_MINUTES * 60 });
+  } catch (e) {
+    console.error("couldn't schedule comment emails; sending now", e);
+    await deliver(batch, await dueNotices(db, { ...batch, force: true }));
+  }
+}
 
-export function commentEmail({ who, file, text: comment, mentions, isReply, isTag, link, unsubscribe }: { who: string; file: string; text: string; mentions: { id: string; name: string }[]; isReply: boolean; isTag: boolean; link: string; unsubscribe: string }) {
-  const did = isTag ? "tagged you in a comment" : isReply ? "replied" : "commented";
-  const why = isTag ? "you were tagged" : isReply ? "you're in this comment thread" : "you made this file";
-  const subject = `${who} ${did} on ${file}`;
-  const quote = comment.length > 600 ? `${comment.slice(0, 600)}…` : comment;
-  const rich = splitMentions(quote, mentions).map((p: any) => (typeof p === "string" ? esc(p) : `<span style="color:#0d99ff">${esc(p.text)}</span>`)).join("");
+// A batch's time has come (the queue calls this). Throws if the email didn't go, so the
+// queue tries again.
+export async function sendBatch(batch: Batch) {
+  if (!(await deliver(batch, await dueNotices(db, batch)))) throw new Error("comment email not sent");
+}
+
+// One email with all of these, as the comments read now (edited since, or deleted).
+// False if it should be tried again; the notices are waiting again then.
+async function deliver({ projectId, userId, origin }: Batch, notices: Notice[]): Promise<boolean> {
+  if (!notices.length) return true;
+  try {
+    const project = await fileOf(projectId);
+    const [person] = project ? await recipients(projectId, project, [userId]) : [];
+    if (!project || !person) return true;
+    const items = notices
+      .map((n) => ({ kind: n.kind, c: project.state.comments?.[n.comment_id] }))
+      .filter(({ c }) => c && !c.deleted && project.state.threads?.[c.threadId] && !project.state.threads[c.threadId].deleted)
+      .sort((a, b) => (a.c.createdAt < b.c.createdAt ? -1 : 1));
+    if (!items.length) return true;
+    const names = new Map(
+      (await db.q("select id, coalesce(nullif(name, ''), split_part(email, '@', 1)) as name from profiles where id::text = any($1::text[])", [items.map((i) => i.c.author)])).map((r) => [r.id, r.name]),
+    );
+    const unsubscribe = `${origin}/unsubscribe?u=${userId}&t=${unsubscribeToken(userId)}`;
+    const email = commentEmail({
+      file: project.name,
+      items: items.map(({ kind, c }) => ({ who: names.get(c.author) || "Someone", kind, text: c.text, mentions: c.mentions || [], threadId: c.threadId })),
+      link: (threadId) => `${origin}/p/${projectId}${threadId ? `#comment=${encodeURIComponent(threadId)}` : ""}`,
+      unsubscribe,
+    });
+    if (await sendEmail(person.email, email)) return true;
+  } catch (e) {
+    console.error("comment email failed", e);
+  }
+  await returnNotices(db, notices);
+  return false;
+}
+
+async function fileOf(projectId: string) {
+  const [p] = await db.q("select name, state, created_by, link_access from projects where id = $1 and deleted_at is null", [projectId]);
+  return p ? { ...p, state: typeof p.state === "string" ? JSON.parse(p.state) : p.state } : null;
+}
+
+// Which of these people can be emailed about the file: they're still on it and want
+// these. Ids are compared as text: a tag's comes from the browser. Someone with only the
+// file's link has to have commented here already, so a tag can't email just anyone.
+async function recipients(projectId: string, project: any, ids: string[]): Promise<{ id: string; email: string }[]> {
+  if (!ids.length) return [];
+  const all = [...Object.values<any>(project.state.threads || {}), ...Object.values<any>(project.state.comments || {})];
+  const here = project.link_access === "view" ? [...new Set(all.map((x) => x.author).filter(Boolean))] : [];
+  return db.q(
+    `select pr.id, pr.email from profiles pr
+      where pr.id::text = any($2::text[]) and pr.comment_emails and pr.email is not null
+        and (public.project_role_of($1, pr.id) is not null or pr.id::text = any($3::text[]))`,
+    [projectId, ids, here],
+  );
+}
+
+type Item = { who: string; kind: string; text: string; mentions: { id: string; name: string }[]; threadId: string };
+const MOST = 20; // comments shown in one email
+const WHY: Record<string, string> = { tag: "you were tagged", reply: "you're in this comment thread", comment: "you made this file" };
+
+// "Sam commented on Checkout", or for several "Sam and Ana left 6 comments on Checkout".
+export function commentEmail({ file, items, link, unsubscribe }: { file: string; items: Item[]; link: (threadId?: string) => string; unsubscribe: string }) {
+  const one = items.length === 1;
+  const who = [...new Set(items.map((i) => i.who))];
+  const names = who.length > 3 ? `${who[0]}, ${who[1]} and ${who.length - 2} others` : who.length > 1 ? `${who.slice(0, -1).join(", ")} and ${who.at(-1)}` : who[0];
+  const tagged = items.some((i) => i.kind === "tag");
+  const did = !one ? `left ${items.length} comments` : items[0].kind === "tag" ? "tagged you in a comment" : items[0].kind === "reply" ? "replied" : "commented";
+  const subject = `${names} ${did} on ${file}${!one && tagged ? " and tagged you" : ""}`;
+  const why = one || items.every((i) => i.kind === items[0].kind && i.kind !== "reply") ? WHY[items[0].kind] : "you're part of these conversations";
+  const cut = (t: string) => (t.length > 600 ? `${t.slice(0, 600)}…` : t);
+  const rich = (i: Item) => splitMentions(cut(i.text), i.mentions).map((p: any) => (typeof p === "string" ? esc(p) : `<span style="color:#0d99ff">${esc(p.text)}</span>`)).join("");
+  const button = (href: string, label: string) => `<a href="${esc(href)}" style="display:inline-block;padding:8px 14px;border-radius:6px;background:#1e1e1e;color:#fff;text-decoration:none">${label}</a>`;
+
+  // Thread by thread, in the order they came.
+  const shown = items.slice(0, MOST);
+  const more = items.length - shown.length;
+  const threads = [...new Set(shown.map((i) => i.threadId))].map((id) => ({ id, items: shown.filter((i) => i.threadId === id) }));
+  const card = 'style="margin:0 0 12px;padding:12px 14px;border-radius:10px;background:#f5f5f5"';
+  const body = one
+    ? `<p style="margin:0 0 16px;padding:12px 14px;border-radius:10px;background:#f5f5f5;white-space:pre-wrap">${rich(items[0])}</p>
+<p>${button(link(items[0].threadId), items[0].kind === "reply" ? "View reply" : "View comment")}</p>`
+    : `${threads
+        .map((t) => `<div ${card}>${t.items.map((i) => `<p style="margin:0 0 8px"><strong style="font-weight:500">${esc(i.who)}</strong><br><span style="white-space:pre-wrap">${rich(i)}</span></p>`).join("")}<a href="${esc(link(t.id))}" style="color:#0d99ff;text-decoration:none">View thread</a></div>`)
+        .join("\n")}${more ? `<p>And ${more} more.</p>` : ""}
+<p>${button(link(), "Open file")}</p>`;
   const html = `<div style="font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1e1e1e;max-width:480px">
-<p><strong>${esc(who)}</strong> ${did} on <strong>${esc(file)}</strong>:</p>
-<p style="margin:0 0 16px;padding:12px 14px;border-radius:10px;background:#f5f5f5;white-space:pre-wrap">${rich}</p>
-<p><a href="${esc(link)}" style="display:inline-block;padding:8px 14px;border-radius:6px;background:#1e1e1e;color:#fff;text-decoration:none">${isReply && !isTag ? "View reply" : "View comment"}</a></p>
+<p><strong>${esc(names)}</strong> ${did} on <strong>${esc(file)}</strong>${!one && tagged ? " and tagged you" : ""}:</p>
+${body}
 <p style="color:#8f8f8f;font-size:12px">You're getting this because ${why}. <a href="${esc(unsubscribe)}" style="color:#8f8f8f">Turn off comment emails</a></p></div>`;
-  return { subject, html, text: `${subject}:\n\n${quote}\n\n${link}\n\nTurn off comment emails: ${unsubscribe}`, unsubscribe };
+  const plain = one ? `${cut(items[0].text)}\n\n${link(items[0].threadId)}` : `${threads.map((t) => `${t.items.map((i) => `${i.who}: ${cut(i.text)}`).join("\n")}\n${link(t.id)}`).join("\n\n")}${more ? `\n\nAnd ${more} more: ${link()}` : ""}`;
+  return { subject, html, text: `${subject}:\n\n${plain}\n\nTurn off comment emails: ${unsubscribe}`, unsubscribe };
 }
