@@ -21,6 +21,28 @@ const MiniPage = ({ pin = true, fixed = false }) => (
   <span className="pg"><b /><b /><em className={pin ? "on" : undefined}>{fixed ? "Watch a 2-minute demo" : "Watch a demo"}{pin && <i className="cpin">A</i>}</em></span>
 );
 
+// The example product in the feature cards: a plans page where the yearly price is wrong.
+const PLANS: [string, string, number][] = [["Starter", "1 editor", 0], ["Team", "Up to 10 editors", 15], ["Business", "Unlimited editors", 24]];
+const Plans = ({ sam = false, tag = false }) => (
+  <span className="picker">
+    <span className="picker-top"><b>Choose a plan</b><span className="switch"><span>Monthly</span><span className="on">Yearly −20%{sam && <i className="cpin sam">S</i>}</span></span></span>
+    {PLANS.map(([name, who, price]) => (
+      <span key={name} className={name === "Team" ? "plan on" : "plan"}><i /><b>{name}</b><small>{who}</small><em className={name === "Team" ? "off" : undefined}>${price}{name === "Team" && <>{tag && <q>span.price</q>}<i className="cpin">A</i></>}</em></span>
+    ))}
+    <u>Continue with Team</u>
+  </span>
+);
+// Its other pages, small: each is laid out again at the width of the frame it's in.
+const BODY: Record<string, ReactNode> = {
+  Home: <><strong>Plan work without the meetings</strong><p /><u>Start free</u><i className="pic" /></>,
+  Plans: <><strong>Choose a plan</strong><span className="tri"><i /><i className="on" /><i /></span><u>Continue</u></>,
+  "Sign up": <><strong>Create your account</strong><i className="blank" /><i className="blank" /><u>Sign up</u></>,
+  Settings: <><strong>Settings</strong>{[1, 0, 1, 1].map((on, i) => <span key={i} className="opt"><p /><i className={on ? "on" : undefined} /></span>)}</>,
+  Members: <><strong>Members</strong>{[0, 1, 2, 3].map((i) => <span key={i} className="who"><i /><p /><b /></span>)}</>,
+  Billing: <><strong>Billing</strong><span className="sum">$96</span>{[0, 1, 2].map((i) => <span key={i} className="opt"><p /><b /></span>)}</>,
+};
+const SITE: [string, string, number][] = [["Home", "2 comments", 2], ["Plans", "3 comments", 3], ["Sign up", "1 comment", 1], ["Settings", "No comments", 0], ["Members", "1 comment", 1], ["Billing", "No comments", 0]];
+
 // The headline drops in a letter at a time.
 function Line({ text, from }: { text: string; from: number }) {
   let i = from;
@@ -75,7 +97,6 @@ const PLACES: [string, ReactNode][] = [
   ["Behind a login", <g key=""><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></g>],
   ["Phone sizes", <g key=""><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.500h2" /></g>],
 ];
-const SNAPPED: [string, string, string][] = [["Home", "ghl", "2 comments"], ["Pricing", "grg", "1 comment"], ["Sign up", "lhl", "3 comments"], ["Settings", "rlr", "No comments"], ["Members", "lrg", "1 comment"], ["Billing", "hgl", "No comments"]];
 const USES = [
   ["Exploration", "Snap every direction you’re trying and lay them out side by side. The team says what works, right on the design."],
   ["Handoff", "Annotate the design with what a picture can’t say: states, sizes, behavior. Every note is tied to its element, and any comment copies to your coding agent as a prompt."],
@@ -149,9 +170,11 @@ export function Landing() {
                 <span className="mp-ico"><svg className="mp-spin" viewBox="0 0 20 20">{[[10, 2.5], [15.3, 4.7], [17.5, 10], [15.3, 15.3], [10, 17.5], [4.7, 15.3], [2.5, 10], [4.7, 4.7]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.6" opacity={1 - i * .12} />)}</svg><Ok className="mp-ok" /></span>
                 <span className="mp-txt"><span className="mp-run">Snapping <b>staging.acme.app</b> <em><span data-count="18">18</span>/18</em></span><span className="mp-done"><b>6 pages</b> in <b>3 sizes</b></span></span>
               </div>
-              <ul className="map-flows">{SNAPPED.map(([name, art, said], i) => (
+              <ul className="map-flows">{SITE.map(([name, said, n], i) => (
                 <li key={name} className="mf" style={{ "--i": i } as React.CSSProperties}>
-                  <span className="mf-th">{[...art].map((k, j) => <span key={j}><i className={`ph ${k}`}>{Array.from({ length: { g: 4, r: 2, l: 3, h: 1 }[k]! }, (_, n) => <b key={n} />)}</i></span>)}</span>
+                  <span className="mf-th">{["desk", "tab", "phone"].map((size) => (
+                    <span key={size} className={size}><span className="site"><span className="bar-top"><i /><i /><i /></span>{BODY[name]}</span></span>
+                  ))}{n > 0 && <i className="cpin">A</i>}</span>
                   <span className="mf-ft"><span><b>{name}</b><small>{said}</small></span></span>
                 </li>
               ))}</ul>
@@ -162,18 +185,11 @@ export function Landing() {
           <article className="bc">
             <div className="bc-head"><div><h2>Comment on the element itself</h2><p className="bc-sub">relay outlines whatever you point at. Your comment stays pinned to it.</p></div></div>
             <div className="bc-art art-retake" aria-hidden="true"><i className="field" />
-              <div className="ui ui-pr">
-                <div className="ui-row"><b>Home</b><span className="muted">Hero</span><em className="tag">HTML</em></div>
-                <ul className="rows tree">
-                  <li><span className="mono">h1</span><span className="muted">Ship the feature.</span></li>
-                  <li className="sel"><span className="mono">a.btn-line</span><span>Watch a demo</span></li>
-                  <li><span className="mono">p.proof</span><span className="muted">Records on your…</span></li>
-                </ul>
-              </div>
+              <div className="ui ui-page"><Plans tag /></div>
               <div className="ui ui-take">
-                <div className="say"><Avatar who="A" c={ANA} /><p><b>Ana</b> The link further down says it’s 2 minutes. Say that here too.</p></div>
-                <div className="say"><Avatar who="K" c={KIT} /><p><b>Kit</b> Good call. Changing it.</p></div>
-                <p className="ui-foot"><span className="tag hot">On a.btn-line</span><span className="mono">2 MIN AGO</span></p>
+                <div className="say"><Avatar who="A" c={ANA} /><p><b>Ana</b> Yearly is on, but this is still the monthly price.</p></div>
+                <div className="say"><Avatar who="K" c={KIT} /><p><b>Kit</b> Good catch. It should say $12.</p></div>
+                <p className="ui-foot"><span className="tag hot">On span.price</span><span className="mono">2 MIN AGO</span></p>
               </div>
             </div>
             <span className="bc-ring" aria-hidden="true"><i /></span>
@@ -184,8 +200,8 @@ export function Landing() {
             <div className="bc-art art-docs" aria-hidden="true"><i className="field" />
               <div className="ui ui-article">
                 <div className="ui-row"><b>Copy for AI agent</b></div>
-                <div className="clip"><MiniPage /></div>
-                <div className="prompt mono"><p>Please address this design feedback.</p><p>&gt; Ana: The link further down says it’s 2 minutes.</p><p>Page: staging.acme.app</p><p>Element: a.btn-line</p></div>
+                <div className="clip crop"><Plans /></div>
+                <div className="prompt mono"><p>Please address this design feedback.</p><p>&gt; Ana: Yearly is on, but this is still the monthly price.</p><p>Page: staging.acme.app/plans</p><p>Element: span.price “$15”</p></div>
                 <div className="ui-row ui-foot"><span className="mono muted">PROMPT + IMAGE</span><span className="btn-a">Copy prompt</span></div>
               </div>
             </div>
@@ -196,22 +212,18 @@ export function Landing() {
             <div className="bc-head"><div><h2>Everyone looking at the same thing</h2><p className="bc-sub">Share a link and anyone can look without an account. Frames move and replies arrive as they happen.</p></div></div>
             <div className="bc-art art-drawer" aria-hidden="true"><i className="field" />
               <div className="ui ui-app">
-                <div className="chrome"><i /><i /><i /><span className="mono">Acme website</span></div>
-                <div className="app-body">
-                  <p className="ui-title">Share</p>
-                  <ul className="rows people">
-                    <li><Avatar who="K" c={KIT} /><span>Kit Marlow</span><em className="tag">Owner</em></li>
-                    <li><Avatar who="A" c={ANA} /><span>Ana Ruiz</span><em className="tag">Can edit</em></li>
-                    <li><Avatar who="S" c={SAM} /><span>Sam Rivera</span><em className="tag">Can edit</em></li>
-                    <li><Avatar who="↗" c="#a49b8e" /><span>Anyone with the link</span><em className="tag">Can view</em></li>
-                  </ul>
-                </div>
+                <div className="file-top"><b>Acme website</b><span className="faces"><Avatar who="K" c={KIT} /><Avatar who="A" c={ANA} /><Avatar who="S" c={SAM} /></span><span className="btn-a">Share</span></div>
+                <div className="file"><span className="file-frame"><small>Plans</small><Plans sam /></span><span className="file-frame phone"><small>Plans, phone</small><span className="site"><span className="bar-top"><i /><i /><i /></span>{BODY.Plans}</span></span></div>
               </div>
               <div className="ui ui-drawer">
-                <div className="ui-row"><b>Comments</b><span className="muted">3 open</span></div>
-                <p className="new-on mono"><i />JUST NOW</p>
-                <div className="clip sm"><MiniPage /></div>
-                <ul className="rows art-list"><li>Show Slack here?</li><li>Start this unticked</li><li>Tighter on phones</li></ul>
+                <div className="ui-row"><b>Share</b></div>
+                <ul className="rows people">
+                  <li><Avatar who="K" c={KIT} /><span>Kit Marlow</span><em className="tag">Owner</em></li>
+                  <li><Avatar who="A" c={ANA} /><span>Ana Ruiz</span><em className="tag">Can edit</em></li>
+                  <li><Avatar who="S" c={SAM} /><span>Sam Rivera</span><em className="tag">Can edit</em></li>
+                  <li><Avatar who="↗" c="#a49b8e" /><span>Anyone with the link</span><em className="tag">Can view</em></li>
+                </ul>
+                <span className="btn-a">Copy link</span>
               </div>
             </div>
             <span className="bc-ring" aria-hidden="true"><i /></span>
