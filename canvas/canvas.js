@@ -4148,8 +4148,44 @@ function composer({ placeholder, onSend, value = "", cls = "", tags = threadDraf
   ta.setAttribute("aria-label", placeholder);
   const sendBtn = Object.assign(document.createElement("button"), { type: "button", className: "send", innerHTML: ICON_SEND, title: "Send" });
   sendBtn.setAttribute("aria-label", "Send");
-  box.append(ta, sendBtn);
+  // A text box can't colour part of its text, so its own text is see-through and the
+  // same words are drawn behind it, with the people tagged in blue, like links.
+  const field = Object.assign(document.createElement("div"), { className: "field" });
+  const ink = Object.assign(document.createElement("div"), { className: "ink" });
+  ink.setAttribute("aria-hidden", "true");
+  field.append(ink, ta);
+  box.append(field, sendBtn);
+  const parts = () => core.splitMentions(ta.value, core.findMentions(ta.value, tags, taggable()));
+  const draw = () => {
+    ink.replaceChildren(...parts().map((p) => (typeof p === "string" ? p : tagSpan(p.text))), "\u200b"); // (keeps a last empty line)
+    ink.scrollTop = ta.scrollTop;
+  };
+  ta.addEventListener("scroll", () => (ink.scrollTop = ta.scrollTop));
+  // Deleting any of a tag deletes all of it. Through the browser's own delete, so undo
+  // brings it back.
+  const deleteTag = (e) => {
+    if (!(e.key === "Backspace" || e.key === "Delete") || e.metaKey || e.ctrlKey || e.isComposing) return false;
+    let [from, to] = [ta.selectionStart, ta.selectionEnd];
+    const caret = from === to;
+    if (caret && e.key === "Backspace" && picker.justPicked(from)) from--; // with the space picking added
+    let at = 0;
+    let hit = false;
+    for (const p of parts()) {
+      const [s, end] = [at, (at += (p.text ?? p).length)];
+      if (typeof p === "string") continue;
+      const touches = !caret ? from < end && to > s : e.key === "Backspace" ? from > s && from <= end : from >= s && from < end;
+      if (!touches) continue;
+      hit = true;
+      [from, to] = [Math.min(from, s), Math.max(to, end)];
+    }
+    if (!hit) return false;
+    e.preventDefault();
+    ta.setSelectionRange(from, to);
+    document.execCommand("delete");
+    return true;
+  };
   const fit = () => {
+    draw();
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
     sendBtn.disabled = !ta.value.trim();
@@ -4167,7 +4203,7 @@ function composer({ placeholder, onSend, value = "", cls = "", tags = threadDraf
   });
   ta.addEventListener("keydown", (e) => {
     e.stopPropagation(); // the canvas's shortcuts stay out of the way while typing
-    if (picker.key(e)) return;
+    if (picker.key(e) || deleteTag(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       go();
@@ -4181,6 +4217,8 @@ function composer({ placeholder, onSend, value = "", cls = "", tags = threadDraf
   box._ta = ta;
   return { box, ta, sendBtn, fit, picker };
 }
+
+const tagSpan = (text) => Object.assign(document.createElement("span"), { className: "tag", textContent: text });
 
 // Who you can tag: everyone on the file but you, by name.
 const taggable = () =>
@@ -4200,6 +4238,7 @@ function tagPicker(box, ta, tags) {
   let active = 0;
   let from = 0; // where the @ is
   let dismissed = -1; // the @ whose list Escape put away
+  let picked = -1; // where the caret was left by picking someone, until something's typed
   const close = () => {
     list.hidden = true;
     list.remove();
@@ -4216,15 +4255,13 @@ function tagPicker(box, ta, tags) {
     ta.setAttribute("aria-activedescendant", `${list.id}-${i}`);
   };
   const pick = (p) => {
-    const before = ta.value.slice(0, from);
-    const after = ta.value.slice(ta.selectionStart).replace(/^ /, "");
-    const put = `@${p.name} `;
+    const end = ta.selectionStart + (ta.value[ta.selectionStart] === " " ? 1 : 0);
     tags.push(p);
-    ta.value = before + put + after;
     ta.focus({ preventScroll: true });
-    ta.setSelectionRange(before.length + put.length, before.length + put.length);
+    ta.setSelectionRange(from, end);
     close();
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    document.execCommand("insertText", false, `@${p.name} `); // (like typing: undo works)
+    picked = ta.selectionStart;
   };
   const update = () => {
     const typed = ta.selectionStart === ta.selectionEnd && store?.people && /(?:^|[\s([{"'/])@([^@\n]{0,40})$/.exec(ta.value.slice(0, ta.selectionStart));
@@ -4234,6 +4271,7 @@ function tagPicker(box, ta, tags) {
     }
     from = ta.selectionStart - typed[1].length - 1;
     if (dismissed === from) return close();
+    if (tags.some((p) => p.name.toLowerCase() === typed[1].toLowerCase())) return close(); // already picked
     const q = typed[1].toLowerCase();
     // Names starting with what's typed first, then any word in the name that does.
     const all = taggable();
@@ -4281,14 +4319,15 @@ function tagPicker(box, ta, tags) {
   ta.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && update());
   ta.addEventListener("click", update);
   ta.addEventListener("blur", close);
-  return { update, key };
+  ta.addEventListener("input", () => (picked = -1));
+  return { update, key, justPicked: (caret) => caret === picked && ta.value[caret - 1] === " " };
 }
 
 // A comment's text, with the people it tags picked out.
 function commentText(c) {
   const el = Object.assign(document.createElement("div"), { className: "comment-text" });
   for (const part of core.splitMentions(c.text, c.mentions))
-    el.append(typeof part === "string" ? part : Object.assign(document.createElement("span"), { className: "tag", textContent: part.text }));
+    el.append(typeof part === "string" ? part : tagSpan(part.text));
   return el;
 }
 

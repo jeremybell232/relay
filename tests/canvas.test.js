@@ -538,6 +538,12 @@ test("comments: typing @ lists people, picking one tags them, and the tag shows 
   await tab.key("Enter"); // picks, doesn't send
   assert.equal(await tab.eval(() => document.querySelector("#thread textarea").value), "Hi @Sam Lee ");
   assert.equal(await tab.eval(() => window.__memLog.length), 0);
+  const box = () => tab.eval(() => [document.querySelector("#thread textarea").value, document.querySelector("#thread .ink .tag")?.textContent]);
+  assert.deepEqual(await box(), ["Hi @Sam Lee ", "@Sam Lee"], "the name is picked out as you write");
+  await tab.key("Backspace"); // the whole name at once
+  assert.deepEqual(await box(), ["Hi ", null]);
+  await type("@le");
+  await tab.key("Enter");
   await type("please");
   await tab.key("Enter");
   await tab.waitFor(() => window.__memLog.some((e) => e.op.entity === "comments"));
