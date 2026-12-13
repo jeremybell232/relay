@@ -113,7 +113,7 @@ export function Landing() {
                 <Link className="pill" href={SIGN_UP}>Start a canvas</Link>
                 <a className="btn-line" href={CHROME} target="_blank" rel="noopener">Add to Chrome</a>
               </div>
-              <p className="proof"><span className="proof-dot" aria-hidden="true" />Works on localhost, on staging and behind a login</p>
+              <p className="proof"><span className="proof-dot" aria-hidden="true" />Works on localhost, in staging and behind a login</p>
             </div>
           </div></div>
         </header>
